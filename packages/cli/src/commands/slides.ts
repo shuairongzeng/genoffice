@@ -4,6 +4,7 @@ import { flagBool, flagString } from '../args'
 import {
   applyOps,
   describeDeck,
+  listDeckComments,
   PREVIEW_CHARS,
   inlineLocalFiles,
   openDeck,
@@ -52,6 +53,11 @@ export const slidesCommand: CommandDef = {
       name: 'layouts',
       description:
         'read: also list the deck layouts (name, index, placeholders) for addSlideWithLayout',
+    },
+    {
+      name: 'comments',
+      description:
+        'read: list review comments (slide, slideId, authorId, idx, author, date, text); authorId and idx are what deleteComment takes',
     },
     {
       name: 'max-chars',
@@ -182,6 +188,7 @@ async function read(
     detail: {
       ...deck,
       units: `${unitsNote(unit)}; slide ids s_<n> and element ids e_* are durable op targets; layouts[].name/index feed addSlideWithLayout`,
+      ...(flagBool(args, 'comments') ? { comments: listDeckComments(opened) } : {}),
     },
   }
 }

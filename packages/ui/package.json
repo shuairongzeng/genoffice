@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./ai-panel-prefs": "./src/ai-panel-prefs.ts",
+    "./command-key": "./src/command-key.ts",
     "./ai-permission-mode": "./src/ai-permission-mode.ts",
     "./chat-retention": "./src/chat-retention.ts",
     "./tokens.css": "./src/tokens.css",
@@ -47,6 +48,7 @@
     "@genoffice/i18n": "*",
     "@genoffice/pptx-render": "*",
     "@genoffice/agent-core": "*",
-    "@genoffice/ai-provider": "*"
+    "@genoffice/ai-provider": "*",
+    "katex": "^0.18.2"
   }
 }

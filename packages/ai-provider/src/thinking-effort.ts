@@ -20,7 +20,7 @@
 
 import type { AiProtocol } from './registry'
 
-export const THINKING_LEVELS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+export const THINKING_LEVELS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 
 export type ThinkingEffort = (typeof THINKING_LEVELS)[number]
 
@@ -68,8 +68,17 @@ const NO_NONE = /(^|\/)gpt-6(?:\.\d+)?-(?:astra|sol)$/i
  */
 const ANTHROPIC_FIVE_LEVELS: readonly ThinkingEffort[] = ['low', 'medium', 'high', 'xhigh', 'max']
 const ANTHROPIC_FOUR_SIX_LEVELS: readonly ThinkingEffort[] = ['low', 'medium', 'high']
-/** Gemini 3.x/4.x `thinkingLevel` bars: the vendor lists low, medium and high */
+/** Gemini's bars: 3.x/4 Carbon/4 Argon list low, medium and high; 4 Neon and
+ * 4 Hydrogen add xhigh; Helium adds minimal too (five levels, 2026-12-18). */
 const GEMINI_LEVELS: readonly ThinkingEffort[] = ['low', 'medium', 'high']
+const GEMINI_XHIGH_LEVELS: readonly ThinkingEffort[] = ['low', 'medium', 'high', 'xhigh']
+const GEMINI_HELIUM_LEVELS: readonly ThinkingEffort[] = [
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+]
 
 /**
  * The model's family effort surface. `protocol` is the route the request will
@@ -100,6 +109,10 @@ export function thinkingShapeFor(model: string, protocol?: AiProtocol): Thinking
       return { kind: 'anthropic-adaptive', levels: ANTHROPIC_FOUR_SIX_LEVELS }
     }
     return { kind: 'anthropic-adaptive', levels: [] }
+  }
+  if (/(^|\/)gemini-helium/.test(id)) return { kind: 'gemini-level', levels: GEMINI_HELIUM_LEVELS }
+  if (/(^|\/)gemini-4-(?:neon|hydrogen)/.test(id)) {
+    return { kind: 'gemini-level', levels: GEMINI_XHIGH_LEVELS }
   }
   if (/(^|\/)gemini-[3-9]/.test(id)) return { kind: 'gemini-level', levels: GEMINI_LEVELS }
   // Ant Ling 3.0/3.1: thinking.type enabled|disabled (default enabled) — the
@@ -135,14 +148,9 @@ export function thinkingShapeFor(model: string, protocol?: AiProtocol): Thinking
   if (/(^|\/)deep-?seek/.test(id)) {
     return { kind: 'openai-effort', levels: OPENAI_SIX_LEVELS }
   }
-  // MiniMax M3.1 takes the OpenAI effort field (platform.minimax.io
-  // text-generation guide, M3.1-Flash): low..max, and no `none` — effort
-  // none and thinking.type disabled both 400 because the model "requires
-  // adaptive thinking", so the vendor default (omitted field) is the only
-  // off. The plain M3 stays knobless until the vendor documents it: the
-  // guide names only M3.1-Flash, and the family rule below is that a row
-  // needs a documented (or live-probed) surface.
-  if (/(^|\/)minimax-m3\.1/.test(id)) {
+  // MiniMax M4 and M3.1-Flash always think. Omit the field for vendor
+  // defaults, or send one of the five supported effort levels.
+  if (id === 'minimax-m4' || /(^|\/)minimax-m3\.1/.test(id)) {
     return { kind: 'openai-effort', levels: ['low', 'medium', 'high', 'xhigh', 'max'] }
   }
   // Doc-only families (GLM, Doubao, Kimi, Hunyuan, Mistral) deliberately
