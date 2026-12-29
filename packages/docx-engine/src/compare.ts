@@ -1057,6 +1057,8 @@ function comparableText(text: string, rules: Rules): string {
   return x
 }
 
+const WORDS = /\S+|\s+/g
+
 /** the paragraphs between two anchors: pair the ones that resemble each other */
 function pairRegion<U extends { text: string }>(left: U[], right: U[], rules: Rules): Aligned<U>[] {
   if (!left.length) return right.map((u) => ({ kind: 'added' as const, right: u }))
@@ -1643,10 +1645,8 @@ function runStarts(runs: Run[]): number[] {
   return out
 }
 
-/** the formatting of the run a token starts in */
-function styleOf(runs: Run[], starts: number[], token: Token): string {
-  const index = runIndexAt(starts, token.start)
-  const run = index >= 0 ? runs[index] : undefined
+/** the formatting of a run, serialized as a cacheable key */
+function styleKey(run: Run | undefined): string {
   if (!run) return ''
   return JSON.stringify([
     run.styleId ?? null,
@@ -1669,6 +1669,12 @@ function styleOf(runs: Run[], starts: number[], token: Token): string {
     run.charScalePct ?? null,
     run.rtl ?? false,
   ])
+}
+
+/** the formatting of the run a token starts in */
+function styleOf(runs: Run[], starts: number[], token: Token): string {
+  const index = runIndexAt(starts, token.start)
+  return styleKey(index >= 0 ? runs[index] : undefined)
 }
 
 /** the code of the field the token starts in; null outside a field */

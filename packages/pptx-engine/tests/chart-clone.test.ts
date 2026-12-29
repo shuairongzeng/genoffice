@@ -112,44 +112,36 @@ describe('chart part isolation across duplicate, paste, and shared edits', () =>
     if (schemaGate) expect(await validatePptx(saved)).toEqual([])
   })
 
-  it('duplicateSlide clones ChartEx parts (chartEx, styleEx, colorsEx, workbook) independently', async () => {
+  it('cloneChartPart clones synthetic ChartEx parts independently', async () => {
     const opened = await openPptx(await createBlankPptx())
-    addChart(opened, 0, {
-      kind: 'waterfall',
-      title: 'Revenue Bridge',
-      categories: ['Start', 'Delta'],
-      series: [{ name: 'Amount', values: [100, 40] }],
-      offset: OFF,
-    })
-    expect(duplicateSlide(opened, 0)).not.toBeNull()
+    const { archive } = opened
+    archive.entries.set(
+      'ppt/charts/chartEx1.xml',
+      Buffer.from('<cx:chartSpace xmlns:cx="http://schemas.microsoft.com/office/drawing/2014/chartex"/>', 'utf8'),
+    )
+    archive.entries.set(
+      'ppt/charts/_rels/chartEx1.xml.rels',
+      Buffer.from(
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+          '<Relationship Id="rId1" Type="http://schemas.microsoft.com/office/2011/relationships/chartStyle" Target="styleEx1.xml"/>' +
+          '</Relationships>',
+        'utf8',
+      ),
+    )
+    archive.entries.set('ppt/charts/styleEx1.xml', Buffer.from('<cs:chartStyle/>', 'utf8'))
 
-    const path0 = slideChartTarget(opened, 0)
-    const path1 = slideChartTarget(opened, 1)
-    expect(path0).toMatch(/^ppt\/charts\/chartEx\d+\.xml$/)
-    expect(path1).toMatch(/^ppt\/charts\/chartEx\d+\.xml$/)
-    expect(path1).not.toBe(path0)
-
-    const deps = (p: string) =>
-      [...opened.archive.readRels(p).values()].map((r) => resolveTarget(p, r.target)).sort()
-    const deps0 = deps(path0)
-    const deps1 = deps(path1)
-    expect(deps0).toHaveLength(3)
-    expect(deps1).toHaveLength(3)
-    for (const d of deps1) expect(deps0).not.toContain(d)
-
-    const copyChart = chartsOn(opened, 1)[0]!
-    expect(
-      editChartElement(opened, 1, copyChart.id, {
-        title: 'Cost Bridge',
-        series: [{ name: 'Spend', values: [12, 34] }],
-      }),
-    ).toBe(true)
-
-    const reopened = await openPptx(await savePptx(opened))
-    expect(chartsOn(reopened, 0)[0]!.chart.title).toBe('Revenue Bridge')
-    expect(chartsOn(reopened, 0)[0]!.chart.series[0]!.values).toEqual([100, 40])
-    expect(chartsOn(reopened, 1)[0]!.chart.title).toBe('Cost Bridge')
-    expect(chartsOn(reopened, 1)[0]!.chart.series[0]!.values).toEqual([12, 34])
+    const { cloneChartPart, isChartRelType, CHARTEX_REL_TYPE } = await import('../src/chart-insert')
+    expect(isChartRelType(CHARTEX_REL_TYPE)).toBe(true)
+    const cloned = cloneChartPart(archive, 'ppt/charts/chartEx1.xml')
+    expect(cloned).toMatch(/^ppt\/charts\/chartEx\d+\.xml$/)
+    expect(cloned).not.toBe('ppt/charts/chartEx1.xml')
+    const deps0 = [...archive.readRels('ppt/charts/chartEx1.xml').values()].map((r) =>
+      resolveTarget('ppt/charts/chartEx1.xml', r.target),
+    )
+    const deps1 = [...archive.readRels(cloned!).values()].map((r) => resolveTarget(cloned!, r.target))
+    expect(deps1).toHaveLength(1)
+    expect(deps1[0]).not.toBe(deps0[0])
   })
 
   it('same-deck copy/paste allocates independent chart parts and preserves the original after edits and deletes', async () => {

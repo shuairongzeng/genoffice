@@ -1778,14 +1778,14 @@ function shiftThresholds(
   ops: readonly StructuralOp[],
   qualifiedOnly = false,
 ): string {
-  const shifts = rowColumnShifts(ops)
+  const shifts = rowColumnOps(ops).map((op) => ({ shift: toShift(op), axis: axisOf(op) }))
   // The rules come after the cells, and those can be hundreds of megabytes.
   const start = Math.max(worksheetXml.lastIndexOf('</sheetData>'), 0)
   const rules = worksheetXml.slice(start)
   const shifted = rewriteThresholds(rules, (threshold) =>
     shifts.reduce((formula, { shift, axis }) => {
       try {
-        return shiftFormulaText(formula, sheetName, shift, axis, qualifiedOnly, STAYS)
+        return shiftFormulaText(formula, sheetName, shift, axis, qualifiedOnly)
       } catch (error) {
         if (!(error instanceof StructuralShiftError)) throw error
         return shift.swap ? formula : '#REF!'
