@@ -118,6 +118,7 @@ import {
 } from '@univerjs/core'
 import { FormulaExecutedStateType } from '@univerjs/engine-formula'
 import { FindReplaceController, IFindReplaceService } from '@univerjs/find-replace'
+import { SheetsSelectionsService } from '@univerjs/sheets'
 import { ILayoutService } from '@univerjs/ui'
 import { UniverSheetsConditionalFormattingPreset } from '@univerjs/preset-sheets-conditional-formatting'
 import UniverPresetSheetsConditionalFormattingEnUS from '@univerjs/preset-sheets-conditional-formatting/locales/en-US'
@@ -4031,16 +4032,18 @@ export function App({
     window.addEventListener('pointerup', finishSelectionPointer, true)
     window.addEventListener('pointercancel', finishSelectionPointer, true)
     window.addEventListener('blur', cancelSelectionPointer)
-    const selectionDisposable = runtime.univerAPI.addEvent(
-      runtime.univerAPI.Event.SelectionChanged,
-      () => {
+    // The facade only forwards SelectionChanged at Steady. Read the same
+    // stream directly so the first selection already updates the ribbon.
+    const selectionSub = runtime.univer
+      .__getInjector()
+      .get(SheetsSelectionsService)
+      .selectionChanged$.subscribe(() => {
         if (selectionDragRef.current) selectionDragRef.current.selectionChanged = true
         else if (!selectionAskSettling) setAiSelectionAskAnchor(null)
         refreshSelectionFormatRef.current()
         // A grid click ends any floating-visual selection.
         clearVisualSelection()
-      },
-    )
+      })
     // Style edits (ribbon, dialog, undo/redo, AI apply) all land as these
     // mutations; re-reading the selection keeps the ribbon echo current.
     const formatEchoDisposable = runtime.univerAPI.addEvent(
@@ -4166,7 +4169,7 @@ export function App({
       calcEndDisposable.dispose()
       journalDisposable.dispose()
       structuralDisposable.dispose()
-      selectionDisposable.dispose()
+      selectionSub.unsubscribe()
       formatEchoDisposable.dispose()
       clickDisposable.dispose()
       if (contentTimer) clearTimeout(contentTimer)
