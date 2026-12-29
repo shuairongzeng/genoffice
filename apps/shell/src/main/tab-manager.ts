@@ -193,9 +193,10 @@ export class TabManager {
   private spareViewKind: TabKind | null = null
   private spareViewAttached = false
   private spareViewTimer: ReturnType<typeof setTimeout> | null = null
-  /** delayed reveal for dropped Docs tabs so the previous tab stays painted until first load */
+  /** delayed reveal for dropped Docs tabs so the previous painted tab stays visible until first load */
   private pendingDocsReveal: {
     tabId: string
+    visibleTabId: string
     view: WebContentsView
     timer: ReturnType<typeof setTimeout>
     cleanup: () => void
@@ -1255,10 +1256,10 @@ export class TabManager {
       ...(deferDocs ? { loading: true } : {}),
     })
     if (deferDocs) {
-      // Cancel any previous deferred reveal so repeated drops never leak timers
-      // or leave an earlier tab stuck with its loading flag set.
+      // Preserve whichever tab was actually painted before cancelling any prior
+      // deferred reveal, so back-to-back drops never hide it behind an unloaded tab.
+      const previousVisibleId = this.pendingDocsReveal?.visibleTabId ?? this.activeId
       this.cancelPendingDocsReveal()
-      const previousActiveId = this.activeId
       const wc = view.webContents
       const onLoaded = (): void => this.finishPendingDocsReveal(id)
       const onGone = (): void => this.finishPendingDocsReveal(id)
@@ -1268,6 +1269,7 @@ export class TabManager {
       wc.once('render-process-gone', onGone)
       this.pendingDocsReveal = {
         tabId: id,
+        visibleTabId: previousVisibleId,
         view,
         timer,
         cleanup: () => {
@@ -1276,9 +1278,9 @@ export class TabManager {
         },
       }
       this.activeId = id
-      // Keep the previous tab visible while the newly dropped Docs bundle loads.
+      // Keep the previously visible painted tab on screen while the newly dropped Docs bundle loads.
       for (const t of this.tabs) {
-        t.view?.setVisible(t.id === previousActiveId)
+        t.view?.setVisible(t.id === previousVisibleId)
       }
       const bounds = this.contentBounds()
       if (isSettledRect(bounds)) view.setBounds(bounds)
@@ -1852,6 +1854,9 @@ export class TabManager {
       this.split = null
     }
     if (this.pendingDocsReveal?.tabId === id) this.cancelPendingDocsReveal()
+    else if (this.pendingDocsReveal?.visibleTabId === id) {
+      this.finishPendingDocsReveal(this.pendingDocsReveal.tabId)
+    }
     if (this.htmlFullScreenId === id) this.htmlFullScreenId = null
     const [removed] = this.tabs.splice(idx, 1)
     if (removed.filePath && !removed.present)
@@ -2041,6 +2046,9 @@ export class TabManager {
     }
     this.tabs.splice(idx, 1)
     if (this.pendingDocsReveal?.tabId === id) this.cancelPendingDocsReveal()
+    else if (this.pendingDocsReveal?.visibleTabId === id) {
+      this.finishPendingDocsReveal(this.pendingDocsReveal.tabId)
+    }
     if (this.htmlFullScreenId === id) this.htmlFullScreenId = null
     const view = tab.view
     view.setVisible(false)

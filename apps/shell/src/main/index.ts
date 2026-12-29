@@ -5418,6 +5418,7 @@ function registerHomeIpc(): void {
     // the kb read gate's round-scope whitelist reads the same store the
     // desktop's alias channels own (desktop-ipc's layout file), fresh per call
     desktopAliases: () => readDesktopLayout(app.getPath('userData')).aliases,
+    getProjectStore: () => getSharedProjectStoreFromMain(),
     runEditorCommand: (kind, command, tabId) => {
       // the home:run-command rail: home-ipc already validated the pair's shape;
       // the dispatch table owns pair validity (listed ⇒ runnable) and resolves

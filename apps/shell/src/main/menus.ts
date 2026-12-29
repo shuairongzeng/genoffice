@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { app, BrowserWindow, dialog, Menu, nativeImage } from 'electron'
 import type { MenuItemConstructorOptions, NativeImage, WebContents } from 'electron'
-import { showOpenDialogWithMemory } from '@genoffice/electron-utils'
+import { sharedPathGrants, showOpenDialogWithMemory } from '@genoffice/electron-utils'
 import { changeUiScale } from './ui-scale'
 import { TabManager } from './tab-manager'
 import { focusedDetachedTab, isDetachedEditorWindow } from './detached-windows'
@@ -266,7 +266,10 @@ export async function openFileViaDialog(host: MenuHost): Promise<void> {
     ],
     properties: ['openFile', 'multiSelections'],
   })
-  if (!result.canceled) for (const path of result.filePaths) host.openDocumentPath(path)
+  if (!result.canceled) {
+    sharedPathGrants().grant(win.webContents.id, result.filePaths)
+    for (const path of result.filePaths) host.openDocumentPath(path)
+  }
 }
 
 /** every module's File menu gets a way back to the launcher */

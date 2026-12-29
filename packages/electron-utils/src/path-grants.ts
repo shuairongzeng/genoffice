@@ -6,7 +6,7 @@
  * (dialog pick, OS file drop, or clipboard file paste), or that it sits beside
  * the view's own open document.
  */
-import { dirname, isAbsolute, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 
 /** Maximum granted paths retained per WebContents (FIFO eviction). */
 const MAX_GRANTS_PER_VIEW = 200
@@ -65,5 +65,5 @@ export function createPathGrants(): PathGrants {
 export function isBesideDocument(docPath: string | undefined, filePath: string): boolean {
   if (!docPath || !filePath || docPath.includes('\0') || filePath.includes('\0')) return false
   const rel = relative(dirname(resolve(docPath)), resolve(filePath))
-  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
 }

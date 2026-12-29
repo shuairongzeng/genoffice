@@ -101,6 +101,7 @@ describe('collectLaunchPaths', () => {
   })
 
   it('skips a malformed or NUL-bearing file:// URL without losing the other files', () => {
+    const probed: string[] = []
     expect(
       collectLaunchPaths(
         [
@@ -109,12 +110,24 @@ describe('collectLaunchPaths', () => {
           'file:///tmp/a%2Fb.docx',
           'file:///tmp/evil%00.docx',
           'file://remote-host/share/doc.docx',
+          String.raw`\\offline-share.invalid\docs\secret.docx`,
           'first.docx',
         ],
-        { launchPaths: ['file:///tmp/%zz.docx', 'second.docx'] },
-        (path) => path === 'first.docx' || path === 'second.docx',
+        {
+          launchPaths: [
+            'file:///tmp/%zz.docx',
+            'file://evil.example/share/doc.docx',
+            String.raw`\\offline-share.invalid\docs\payload.docx`,
+            'second.docx',
+          ],
+        },
+        (path) => {
+          probed.push(path)
+          return path === 'first.docx' || path === 'second.docx'
+        },
       ),
     ).toEqual(['first.docx', 'second.docx'])
+    expect(probed.some((p) => p.includes('remote-host') || p.includes('offline-share'))).toBe(false)
   })
 
   it('still drops a path nothing opens', () => {

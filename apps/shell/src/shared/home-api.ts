@@ -1734,6 +1734,16 @@ export interface HomeApi {
    * once. Answers the picked paths.
    */
   kbPickSourceFiles?(): Promise<string[]>
+  /** Export a single knowledge-base conversation as JSON (save dialog in default save dir). */
+  kbExportChat?(request: {
+    projectId: string
+    chatId: string
+    title?: string
+  }): Promise<{ ok: boolean; canceled?: boolean; path?: string; error?: string }>
+  /** Export all knowledge-base conversations in a project as a DeepSeek-style ZIP archive. */
+  kbExportAllChats?(request: {
+    projectId: string
+  }): Promise<{ ok: boolean; canceled?: boolean; path?: string; count?: number; error?: string }>
   /** one page of a corpus file's parsed text (path must be in the corpus
    *  scope). `onlyPaths` (the round scope) replaces the settings scope for
    *  the call and widens the gate to a selected file the index missed, when
@@ -2677,6 +2687,10 @@ export const HOME_CHANNELS = {
   kbReindex: 'kb:reindex',
   /** renderer ↔ main: the add-files picker (star + index at once) */
   kbPickSourceFiles: 'kb:pick-source-files',
+  /** renderer ↔ main: export one knowledge-base conversation as JSON */
+  kbExportChat: 'kb:export-chat',
+  /** renderer ↔ main: export all knowledge-base conversations as ZIP */
+  kbExportAllChats: 'kb:export-all-chats',
   /** renderer → main: record an always-allow into the app-session set */
   aiSessionAllowAdd: 'home:ai-session-allow-add',
   /** renderer → main: Home reports which dock targets are open (the overlay

@@ -2625,7 +2625,7 @@ describe('round 1 shell stability regressions', () => {
     expect(docsView.webContents.close).not.toHaveBeenCalled()
   })
 
-  it('defers revealing a dropped Docs tab until load and cancels stale reveal on a second drop (#3466, #3474)', () => {
+  it('defers revealing a dropped Docs tab until load and preserves the painted tab on back-to-back drops (#3466, #3474)', () => {
     vi.useFakeTimers()
     try {
       manager.openSheetsTab('/tmp/current.xlsx')
@@ -2642,6 +2642,10 @@ describe('round 1 shell stability regressions', () => {
       expect(manager.list().find((t) => t.id === firstId)?.loading).toBeUndefined()
       expect(manager.list().find((t) => t.id === secondId)?.loading).toBe(true)
       expect(firstView.webContents.removeListener).toHaveBeenCalled()
+      // Back-to-back drop must keep current.xlsx visible instead of flashing unloaded one.docx.
+      expect(currentView.setVisible).toHaveBeenLastCalledWith(true)
+      expect(firstView.setVisible).toHaveBeenLastCalledWith(false)
+      expect(secondView.setVisible).toHaveBeenLastCalledWith(false)
 
       const secondLoaded = secondView.webContents.once.mock.calls.find(
         ([event]) => event === 'did-finish-load',
@@ -2649,6 +2653,7 @@ describe('round 1 shell stability regressions', () => {
       ;(secondLoaded![1] as () => void)()
       expect(manager.list().find((t) => t.id === secondId)?.loading).toBeUndefined()
       expect(secondView.setVisible).toHaveBeenLastCalledWith(true)
+      expect(currentView.setVisible).toHaveBeenLastCalledWith(false)
     } finally {
       vi.useRealTimers()
     }

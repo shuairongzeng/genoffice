@@ -140,7 +140,7 @@ describe('listChats carries the library fields', () => {
     expect(family?.pinned).toBe(true)
     expect(family?.docPath).toBeUndefined()
     const bound = metas.find((m) => m.chatId === ids.chatId)
-    expect(bound?.docPath).toBe(realpathSync(doc))
+    expect(bound?.docPath).toBe(realpathSync.native(doc))
     expect(bound?.firstQuestion).toBe('a doc turn')
   })
 

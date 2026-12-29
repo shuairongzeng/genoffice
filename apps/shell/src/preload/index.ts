@@ -1520,6 +1520,23 @@ const homeApi: HomeApi = {
   async kbPickSourceFiles() {
     return (await ipcRenderer.invoke(HOME_CHANNELS.kbPickSourceFiles)) as string[]
   },
+  async kbExportChat(request) {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.kbExportChat, request)) as {
+      ok: boolean
+      canceled?: boolean
+      path?: string
+      error?: string
+    }
+  },
+  async kbExportAllChats(request) {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.kbExportAllChats, request)) as {
+      ok: boolean
+      canceled?: boolean
+      path?: string
+      count?: number
+      error?: string
+    }
+  },
   // Home's open-target report, fire-and-forget on change only: main caches
   // it and pushes the cached state to the doc-mode overlay's dock renderer
   reportDockOpen(state) {

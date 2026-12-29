@@ -8,8 +8,17 @@ import {
   DEFAULT_SAVE_DIR_KEY,
   GITHUB_REPO_URL,
   isUsableSaveDir,
+  sharedPathGrants,
   showOpenDialogWithMemory,
+  showSaveDialogWithMemory,
 } from '@genoffice/electron-utils'
+import type { ProjectStore } from '@genoffice/project-store'
+import {
+  buildConversationExport,
+  buildConversationsZip,
+  safeExportBase,
+  timestampStamp,
+} from './kb-export'
 import { atomicWriteFile } from './atomic-write'
 import { openEditorOf as openEditorGuard } from './open-editor-guard'
 import { readAppSettings, writeAppSetting } from './app-settings'
@@ -205,6 +214,8 @@ export interface HomeFileIpcHost {
   isAnyRoot: (path: string) => boolean
   /** the desktop's stored alias paths (desktop-layout.json), for the kb read gate's location whitelist */
   desktopAliases: () => readonly string[]
+  /** shared project store for knowledge-base conversation exports */
+  getProjectStore?: () => ProjectStore | null
   ensureFolderWatchers: () => void
   droppedFilesDeps: () => DroppedFilesDeps
   /** the bundled genoffice CLI runner (index's lazy singleton) */
@@ -290,7 +301,7 @@ function statEntries(paths: string[]): Promise<RecentEntry[]> {
 export interface KbWorkbenchHandlers {
   list: () => Promise<unknown>
   search: (raw: unknown) => Promise<unknown>
-  read: (raw: unknown) => Promise<unknown>
+  read: (raw: unknown, senderId?: number) => Promise<unknown>
   createDocument: (raw: unknown) => Promise<unknown>
   editFile: (raw: unknown) => Promise<unknown>
   deleteFile: (raw: unknown) => Promise<unknown>
@@ -417,13 +428,18 @@ export function createKbWorkbenchHandlers(host: HomeFileIpcHost): KbWorkbenchHan
       return onlyPaths ? { hits, notIndexed: await notIndexedPaths(store, onlyPaths) } : hits
     },
 
-    read: async (raw: unknown): Promise<unknown> => {
+    read: async (raw: unknown, senderId?: number): Promise<unknown> => {
       const req = (raw && typeof raw === 'object' ? raw : {}) as {
         path?: unknown
         offset?: unknown
         onlyPaths?: unknown
       }
       const path = typeof req.path === 'string' ? req.path : ''
+      const granted = typeof senderId === 'number' && sharedPathGrants().has(senderId, path)
+      // Reject ungranted UNC/device paths before any filesystem or index lookup can stall on SMB.
+      if (!path || (!isSafeRevealPath(path) && !granted)) {
+        throw new Error('path is not in the knowledge base')
+      }
       const offsetRaw = Number(req.offset)
       const offset = Number.isFinite(offsetRaw) ? Math.floor(offsetRaw) : 0
       const onlyPaths = parseKbOnlyPaths(req.onlyPaths)
@@ -448,7 +464,8 @@ export function createKbWorkbenchHandlers(host: HomeFileIpcHost): KbWorkbenchHan
                 false)
       const locationAllowed =
         onlyPaths !== null && !inCorpus
-          ? host.insideAnyRoot(path) ||
+          ? granted ||
+            host.insideAnyRoot(path) ||
             host.desktopAliases().includes(path) ||
             readRecentFiles().includes(path) ||
             starred
@@ -802,7 +819,7 @@ export function registerHomeFileIpc(host: HomeFileIpcHost): void {
     return { removed }
   })
 
-  ipcMain.handle('kb:pick-source-files', async (): Promise<unknown> => {
+  ipcMain.handle('kb:pick-source-files', async (event): Promise<unknown> => {
     // the add-files verb: the picker the folder-root add uses, multi-file.
     // Starring is the honest onboarding — a starred file is a corpus source
     // the index picks up at once (indexNow), not a copy anywhere
@@ -811,6 +828,9 @@ export function registerHomeFileIpc(host: HomeFileIpcHost): void {
       properties: ['openFile', 'multiSelections'],
     })
     const picked = result.canceled ? [] : result.filePaths
+    if (picked.length > 0 && typeof event.sender?.id === 'number') {
+      sharedPathGrants().grant(event.sender.id, picked)
+    }
     for (const path of picked) toggleStarredFile(path)
     if (picked.length > 0) {
       await host.indexNow(picked)
@@ -819,7 +839,96 @@ export function registerHomeFileIpc(host: HomeFileIpcHost): void {
     return picked
   })
 
-  ipcMain.handle('kb:read', (_event, raw: unknown) => kbHandlers.read(raw))
+  ipcMain.handle('kb:read', (event, raw: unknown) => kbHandlers.read(raw, event.sender?.id))
+
+  ipcMain.handle(HOME_CHANNELS.kbExportChat, async (event, raw: unknown) => {
+    const win = host.getShellWindow()
+    if (!win || win.isDestroyed() || event.sender !== win.webContents) {
+      return { ok: false, error: 'unauthorized' }
+    }
+    const req = (raw && typeof raw === 'object' ? raw : {}) as {
+      projectId?: unknown
+      chatId?: unknown
+      title?: unknown
+    }
+    const projectId = typeof req.projectId === 'string' ? req.projectId.trim() : ''
+    const chatId = typeof req.chatId === 'string' ? req.chatId.trim() : ''
+    if (
+      !projectId ||
+      !chatId ||
+      projectId.length > 200 ||
+      chatId.length > 200 ||
+      /[\\/\0]/.test(projectId) ||
+      /[\\/\0]/.test(chatId)
+    ) {
+      return { ok: false, error: 'invalid-args' }
+    }
+    const store = host.getProjectStore?.()
+    if (!store) return { ok: false, error: 'store-unavailable' }
+    const messages = store.loadChat(projectId, chatId, 10_000)
+    const metas = store.listChats(projectId)
+    const meta = metas.find((m) => m.chatId === chatId)
+    const title =
+      (typeof req.title === 'string' && req.title.trim()) || meta?.title || chatId
+    const exportedAt = new Date().toISOString()
+    const payload = buildConversationExport({
+      projectId,
+      chatId,
+      title,
+      updatedAt: meta?.updatedAt ?? exportedAt,
+      messages,
+      exportedAt,
+    })
+    const defaultName = `${safeExportBase(title, chatId)}-${timestampStamp(exportedAt)}.json`
+    const saved = await showSaveDialogWithMemory(dialog, win, {
+      defaultPath: join(defaultSaveDir(), defaultName),
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    })
+    if (saved.canceled || !saved.filePath) return { ok: false, canceled: true }
+    try {
+      await atomicWriteFile(saved.filePath, Buffer.from(`${JSON.stringify(payload, null, 2)}\n`, 'utf8'))
+      sharedPathGrants().grant(win.webContents.id, [saved.filePath])
+      return { ok: true, path: saved.filePath }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+
+  ipcMain.handle(HOME_CHANNELS.kbExportAllChats, async (event, raw: unknown) => {
+    const win = host.getShellWindow()
+    if (!win || win.isDestroyed() || event.sender !== win.webContents) {
+      return { ok: false, error: 'unauthorized' }
+    }
+    const req = (raw && typeof raw === 'object' ? raw : {}) as { projectId?: unknown }
+    const projectId = typeof req.projectId === 'string' ? req.projectId.trim() : ''
+    if (!projectId || projectId.length > 200 || /[\\/\0]/.test(projectId)) {
+      return { ok: false, error: 'invalid-args' }
+    }
+    const store = host.getProjectStore?.()
+    if (!store) return { ok: false, error: 'store-unavailable' }
+    const exportedAt = new Date().toISOString()
+    const metas = store.listChats(projectId)
+    const conversations = metas.map((meta) => ({
+      chatId: meta.chatId,
+      title: meta.title || meta.firstQuestion || meta.chatId,
+      updatedAt: meta.updatedAt ?? exportedAt,
+      messages: store.loadChat(projectId, meta.chatId, 10_000),
+    }))
+    const defaultName = `genoffice-kb-conversations-${timestampStamp(exportedAt)}.zip`
+    const saved = await showSaveDialogWithMemory(dialog, win, {
+      defaultPath: join(defaultSaveDir(), defaultName),
+      filters: [{ name: 'ZIP', extensions: ['zip'] }],
+    })
+    if (saved.canceled || !saved.filePath) return { ok: false, canceled: true }
+    try {
+      const zipBuf = await buildConversationsZip({ projectId, conversations, exportedAt })
+      await atomicWriteFile(saved.filePath, zipBuf)
+      sharedPathGrants().grant(win.webContents.id, [saved.filePath])
+      return { ok: true, path: saved.filePath, count: conversations.length }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
 
   ipcMain.handle('kb:create-document', (_event, raw: unknown) => kbHandlers.createDocument(raw))
 
@@ -913,8 +1022,11 @@ export function registerHomeFileIpc(host: HomeFileIpcHost): void {
     void host.indexNow([path])
   })
 
-  ipcMain.handle(HOME_CHANNELS.openPath, (_event, path: unknown, text: unknown) => {
-    if (typeof path !== 'string' || !path || path.length > 4096) return
+  ipcMain.handle(HOME_CHANNELS.openPath, (event, path: unknown, text: unknown) => {
+    if (typeof path !== 'string' || !path || path.length > 4096 || path.includes('\0')) return
+    // Reject ungranted UNC/device paths so compromised renderers cannot probe SMB shares.
+    const granted = typeof event.sender?.id === 'number' && sharedPathGrants().has(event.sender.id, path)
+    if (!isSafeRevealPath(path) && !granted) return
     host.openDocumentPath(path)
     // a search hit carries an address, not just a path (issue #56): after the
     // open lands, reveal the matched sentence — best-effort, fire-and-forget;
@@ -971,7 +1083,10 @@ export function registerHomeFileIpc(host: HomeFileIpcHost): void {
       ],
       properties: ['openFile', 'multiSelections'],
     })
-    if (!result.canceled) for (const path of result.filePaths) host.openDocumentPath(path)
+    if (!result.canceled) {
+      sharedPathGrants().grant(win.webContents.id, result.filePaths)
+      for (const path of result.filePaths) host.openDocumentPath(path)
+    }
   })
 
   ipcMain.handle(HOME_CHANNELS.newDoc, (_event, opts?: NewFileOpts) => {

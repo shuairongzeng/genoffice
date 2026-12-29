@@ -20,6 +20,10 @@ describe('knowledge-base conversation export', () => {
     expect(safeExportBase('  what / is: this?  ', 'kb-ask')).toBe('what is this')
     expect(safeExportBase('///', 'kb-ask-123')).toBe('kb-ask-123')
     expect(safeExportBase('CON', 'fallback')).toBe('_CON')
+    expect(safeExportBase('COM1.backup', 'id3')).toBe('_COM1.backup')
+    expect(safeExportBase('nul.txt', 'id4')).toBe('_nul.txt')
+    expect(safeExportBase('LPT9.json', 'id5')).toBe('_LPT9.json')
+    expect(safeExportBase('a\u0000b\u001fc', 'id6')).toBe('a b c')
     expect(safeExportBase('x'.repeat(120), 'fallback').length).toBeLessThanOrEqual(60)
   })
 
@@ -85,5 +89,26 @@ describe('knowledge-base conversation export', () => {
     const index = JSON.parse(await zip.file('index.json')!.async('string')) as ExportIndex
     expect(index.count).toBe(0)
     expect(index.conversations).toEqual([])
+  })
+
+  it('handles large multi-conversation exports with reserved names and repeated invocations', async () => {
+    const conversations = Array.from({ length: 50 }, (_, i) => ({
+      chatId: `chat-${i}`,
+      title: i % 5 === 0 ? 'COM1.backup' : `Thread #${i}: Q/A?`,
+      updatedAt: ts,
+      messages: Array.from({ length: 20 }, (__, m) =>
+        message(m, m % 2 === 0 ? 'user' : 'assistant', `msg-${i}-${m}`),
+      ),
+    }))
+    const buf1 = await buildConversationsZip({ projectId: 'default', exportedAt: ts, conversations })
+    const buf2 = await buildConversationsZip({ projectId: 'default', exportedAt: ts, conversations })
+    const zip1 = await JSZip.loadAsync(buf1)
+    const zip2 = await JSZip.loadAsync(buf2)
+    const index1 = JSON.parse(await zip1.file('index.json')!.async('string')) as ExportIndex
+    const index2 = JSON.parse(await zip2.file('index.json')!.async('string')) as ExportIndex
+    expect(index1.count).toBe(50)
+    expect(index2.count).toBe(50)
+    expect(index1.conversations.map((c) => c.file)).toEqual(index2.conversations.map((c) => c.file))
+    expect(index1.conversations.every((c) => !/\/(\d+-)?(com[1-9]|con|prn|aux|nul|lpt[1-9])(\.|$)/i.test(c.file))).toBe(true)
   })
 })

@@ -48,8 +48,8 @@ export interface ExportIndex {
   conversations: ConversationIndexEntry[]
 }
 
-/** Windows reserved device names that cannot be used as file stems. */
-const WINDOWS_RESERVED_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
+/** Windows reserved device names (with or without an extension). */
+const WINDOWS_RESERVED_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i
 
 /** A file-name-safe base derived from a conversation's first question. */
 export function safeExportBase(label: string, fallback: string): string {

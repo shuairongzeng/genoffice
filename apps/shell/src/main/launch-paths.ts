@@ -86,13 +86,27 @@ function payloadLaunchPaths(additionalData: unknown): string[] {
   return paths
 }
 
+/** Reject UNC shares and Windows device paths so launch checks never stall on SMB. */
+function isUncOrDevicePath(path: string): boolean {
+  return (
+    path.startsWith('\\\\') ||
+    path.startsWith('//') ||
+    /^\\\\\?\\unc\\/i.test(path)
+  )
+}
+
 /** A desktop entry with %U hands files over as file:// URLs instead of paths. */
 function launchArgPath(arg: string): string {
   if (!/^file:\/\//i.test(arg)) return arg
   try {
-    const converted = fileURLToPath(arg)
-    // Reject decoded paths containing NUL bytes so malformed URLs cannot slip through.
-    return converted.includes('\0') ? '' : converted
+    const parsed = new URL(arg)
+    // Reject remote hosts (e.g. file://evil.example/share/doc.docx) before fileURLToPath
+    // or existsSync can turn them into blocking SMB network probes.
+    if (parsed.hostname && parsed.hostname.toLowerCase() !== 'localhost') return ''
+    const converted = fileURLToPath(parsed)
+    // Reject decoded paths containing NUL bytes or UNC prefixes.
+    if (converted.includes('\0') || isUncOrDevicePath(converted)) return ''
+    return converted
   } catch {
     return ''
   }
@@ -103,14 +117,15 @@ export function collectLaunchPaths(
   additionalData?: unknown,
   exists: (path: string) => boolean = existsSync,
 ): string[] {
+  const safeExists = (path: string): boolean => !isUncOrDevicePath(path) && exists(path)
   const args = argv.map(launchArgPath).filter((path) => path.length > 0)
-  const supported = args.filter((path) => SUPPORTED_LAUNCH_RE.test(path) && exists(path))
+  const supported = args.filter((path) => SUPPORTED_LAUNCH_RE.test(path) && safeExists(path))
   const payload = payloadLaunchPaths(additionalData)
     .map(launchArgPath)
-    .filter((path) => path.length > 0)
+    .filter((path) => path.length > 0 && !isUncOrDevicePath(path))
   const fallback =
     supported.length === 0 && payload.length === 0
-      ? args.find((path) => UNSUPPORTED_LAUNCH_RE.test(path) && exists(path))
+      ? args.find((path) => UNSUPPORTED_LAUNCH_RE.test(path) && safeExists(path))
       : undefined
   return [...new Set([...supported, ...payload, ...(fallback ? [fallback] : [])])]
 }
