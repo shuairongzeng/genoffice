@@ -63,6 +63,32 @@ describe('savePptxToFile', () => {
     // xml parts are still deflated
     const xml = sizes('ppt/presentation.xml')
     expect(xml.compressedSize).toBeLessThan(xml.uncompressedSize)
+
+    // Verify no bit-3 data descriptors and local headers match central directory
+    // (required by PowerPoint 2007/2010 and LibreOffice for STORE entries).
+    const file = readFileSync(target)
+    const end = file.lastIndexOf(Buffer.from('PK\x05\x06', 'latin1'))
+    expect(end).toBeGreaterThanOrEqual(0)
+    let at = file.readUInt32LE(end + 16)
+    for (let i = 0; i < file.readUInt16LE(end + 10); i++) {
+      expect(file.readUInt32LE(at)).toBe(0x02014b50)
+      const cdFlags = file.readUInt16LE(at + 8)
+      const cdMethod = file.readUInt16LE(at + 10)
+      const cdCrc = file.readUInt32LE(at + 16)
+      const cdPacked = file.readUInt32LE(at + 20)
+      const cdUnpacked = file.readUInt32LE(at + 24)
+      const nameLen = file.readUInt16LE(at + 28)
+      const name = file.toString('utf8', at + 46, at + 46 + nameLen)
+      const local = file.readUInt32LE(at + 42)
+      expect(file.readUInt32LE(local), name).toBe(0x04034b50)
+      expect(cdFlags & 0x8, name).toBe(0)
+      expect(file.readUInt16LE(local + 6), name).toBe(cdFlags)
+      expect(file.readUInt16LE(local + 8), name).toBe(cdMethod)
+      expect(file.readUInt32LE(local + 14), name).toBe(cdCrc)
+      expect(file.readUInt32LE(local + 18), name).toBe(cdPacked)
+      expect(file.readUInt32LE(local + 22), name).toBe(cdUnpacked)
+      at += 46 + nameLen + file.readUInt16LE(at + 30) + file.readUInt16LE(at + 32)
+    }
   })
 
   // commitSaved replaced the post-save reopen; a save snapshots the dirty slides

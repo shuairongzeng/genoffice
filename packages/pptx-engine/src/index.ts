@@ -98,7 +98,11 @@ import {
 } from './slide-transfer'
 import { moveSlide } from './sections'
 import { MODEL3D_REL_TYPE, syncModel3dFrame } from './model3d'
-import { cleanupSupersededSlideResources, removePartWithOwnedResources } from './resource-cleanup'
+import {
+  cleanupSupersededSlideResources,
+  pruneDanglingContentTypeOverrides,
+  removePartWithOwnedResources,
+} from './resource-cleanup'
 
 export * from './types'
 export {
@@ -777,11 +781,15 @@ export async function savePptx(opened: OpenedPptx): Promise<Uint8Array> {
 export async function savePptxToFile(opened: OpenedPptx, filePath: string): Promise<void> {
   const { createWriteStream } = await import('node:fs')
   const { pipeline } = await import('node:stream/promises')
+  // streamFiles: false still streams entry-by-entry to disk without building a
+  // single contiguous package buffer, while writing CRC32/sizes in every local
+  // file header instead of bit 3 data descriptors. PowerPoint 2007/2010 reject
+  // bit 3 data descriptors, and STORE + data descriptor is invalid for LibreOffice.
   const source = buildZip(opened).generateNodeStream({
     type: 'nodebuffer',
     compression: 'DEFLATE',
     compressionOptions: { level: 6 },
-    streamFiles: true,
+    streamFiles: false,
   })
   try {
     await pipeline(source, createWriteStream(filePath))
@@ -859,6 +867,7 @@ function slideIsDirty(s: Slide): boolean {
 function buildZip(opened: OpenedPptx): JSZip {
   const { deck, archive } = opened
   stripStaleEmbeddedFonts(deck, archive)
+  pruneDanglingContentTypeOverrides(archive)
   const patched = new Map<string, string>()
   for (const s of deck.slides) {
     if (slideIsDirty(s)) patched.set(s.path, patchSlideXml(s))

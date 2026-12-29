@@ -4,6 +4,7 @@
 /// validations, conditional formatting). Anything that cannot be shifted
 /// safely throws — the save must fail closed rather than corrupt references.
 
+import { splitFormulaForRewrite } from '../domain/formula-shift'
 import type { WorkbookStyleEdit } from '../shared/edit-schemas'
 import { MAX_GRID_COLUMNS, MAX_GRID_ROWS } from '../shared/grid-bounds'
 import { decodeXmlText } from './xlsx-escapes'
@@ -1239,7 +1240,7 @@ function axisReferences(
   qualifiedOnly: boolean,
 ): AxisReference[] {
   const references: AxisReference[] = []
-  formula.split('"').forEach((segment, index) => {
+  splitFormulaForRewrite(formula).forEach((segment, index) => {
     if (index % 2 === 1) return
     for (const match of segment.matchAll(FORMULA_REFERENCE_PATTERN)) {
       const qualifier = match[2]
@@ -1920,16 +1921,13 @@ export function shiftFormulaText(
   axis: Axis,
   qualifiedOnly = false,
 ): string {
-  // Formula string literals use "" escaping, so splitting on `"` leaves
-  // literal content in the odd-indexed segments.
-  return formula
-    .split('"')
+  return splitFormulaForRewrite(formula)
     .map((segment, index) =>
       index % 2 === 1
         ? segment
         : shiftFormulaSegment(segment, sheetName, shift, axis, qualifiedOnly),
     )
-    .join('"')
+    .join('')
 }
 
 function shiftFormulaSegment(
@@ -2019,8 +2017,7 @@ export function translateSharedFormula(
 ): string | null {
   if (rowDelta === 0 && columnDelta === 0) return formula
   let failed = false
-  const translated = formula
-    .split('"')
+  const translated = splitFormulaForRewrite(formula)
     .map((segment, index) =>
       index % 2 === 1
         ? segment
@@ -2036,7 +2033,7 @@ export function translateSharedFormula(
             },
           ),
     )
-    .join('"')
+    .join('')
   return failed ? null : translated
 }
 
@@ -2088,11 +2085,12 @@ function translateOrdinal(value: number, delta: number, maximum: number): number
   return moved < 0 || moved > maximum ? null : moved
 }
 
+export function sheetNameFromQualifier(qualifier: string): string {
+  return qualifier.startsWith("'") ? qualifier.slice(1, -1).replaceAll("''", "'") : qualifier
+}
+
 export function qualifierMatches(qualifier: string, sheetName: string): boolean {
-  const unquoted = qualifier.startsWith("'")
-    ? qualifier.slice(1, -1).replaceAll("''", "'")
-    : qualifier
-  return unquoted.toLowerCase() === sheetName.toLowerCase()
+  return sheetNameFromQualifier(qualifier).toLowerCase() === sheetName.toLowerCase()
 }
 
 function parseA1(ref: string): { row: number; column: number } | null {
