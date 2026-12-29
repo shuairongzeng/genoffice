@@ -80,13 +80,11 @@ function clampRefPart(part: RefPart, spec: ShiftSpec, side: 'start' | 'end'): Re
   return spec.axis === 'row' ? { ...part, row: clamped } : { ...part, col: clamped }
 }
 
-// sheet prefix (optional) + first ref + optional ":second ref". Boundaries:
-// not preceded by [A-Za-z0-9_.$] (protects LOG10, names) and the ref itself
-// must not be followed by a letter/digit/( (protects ABC1DEF, functions).
-// Quoted sheet names use Excel '' escaping (Bob''s for Bob's), mirroring the
-// save-path FORMULA_REFERENCE_PATTERN in gateway/xlsx-structure.ts.
+// Match unquoted Unicode sheet names as in the save path (FORMULA_REFERENCE_PATTERN).
+// Guard both ends against matching part of a defined name. Keep column letters
+// explicitly ASCII: /iu would also match the Kelvin sign as K.
 const REF_RE =
-  /(?<![A-Za-z0-9_.$!])(?:(?:'((?:[^']|'')+)'|([A-Za-z0-9_.]+))!)?(\$?)([A-Z]{1,3})(\$?)([0-9]{1,7})(?::(\$?)([A-Z]{1,3})(\$?)([0-9]{1,7}))?(?![A-Za-z0-9(])/gi
+  /(?<![\p{L}\p{N}_.\\$!])(?:(?:'((?:[^']|'')+)'|([\p{L}\p{N}_.]+))!)?(\$?)([A-Za-z]{1,3})(\$?)([0-9]{1,7})(?::(\$?)([A-Za-z]{1,3})(\$?)([0-9]{1,7}))?(?![\p{L}\p{N}_.\\(!])/gu
 
 // Split a formula into the parts REF_RE may rewrite and the parts it must not
 // touch: string literals, and a structured reference's bracketed contents.
@@ -131,7 +129,7 @@ function offsetRefPart(part: RefPart, rowDelta: number, columnDelta: number): Re
 // The `:` in the lookbehind stops the second column of one span (or the end
 // cell of B2:D4) from starting a new match. Quoted names use '' escaping like REF_RE.
 const COLUMN_SPAN_RE =
-  /(?<![A-Za-z0-9_.$!:])(?:(?:'((?:[^']|'')+)'|([A-Za-z0-9_.]+))!)?(\$?)([A-Z]{1,3}):(\$?)([A-Z]{1,3})(?![A-Za-z0-9($!:])/gi
+  /(?<![\p{L}\p{N}_.\\$!:])(?:(?:'((?:[^']|'')+)'|([\p{L}\p{N}_.]+))!)?(\$?)([A-Za-z]{1,3}):(\$?)([A-Za-z]{1,3})(?![\p{L}\p{N}_.\\($!:])/gu
 
 function sheetPrefixApplies(
   quoted: string | undefined,
@@ -148,7 +146,7 @@ function sheetPrefixApplies(
 // Whole-row spans (2:4) — the row-axis mirror of COLUMN_SPAN_RE, same
 // lookbehind and '' sheet-name escaping.
 const ROW_SPAN_RE =
-  /(?<![A-Za-z0-9_.$!:])(?:(?:'((?:[^']|'')+)'|([A-Za-z0-9_.]+))!)?(\$?)([0-9]{1,7}):(\$?)([0-9]{1,7})(?![A-Za-z0-9($!:])/g
+  /(?<![\p{L}\p{N}_.\\$!:])(?:(?:'((?:[^']|'')+)'|([\p{L}\p{N}_.]+))!)?(\$?)([0-9]{1,7}):(\$?)([0-9]{1,7})(?![\p{L}\p{N}_.\\($!:])/gu
 
 /**
  * Rewrites A1-style references for COPY/FILL semantics (Excel's fill handle):

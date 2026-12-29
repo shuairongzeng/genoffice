@@ -5,7 +5,7 @@
  * the document exactly as the preview does: scripts on, assets through
  * html-asset://, no preload and no Node.
  */
-import { BrowserWindow } from 'electron'
+import { BrowserWindow, screen } from 'electron'
 import type { Debugger, WebContents } from 'electron'
 import type { BrowserDriver, ScreenshotOptions, Viewport } from '../driver'
 
@@ -33,6 +33,9 @@ export class ElectronBrowserDriver implements BrowserDriver {
         contextIsolation: true,
         nodeIntegration: false,
         backgroundThrottling: false,
+        // Page.captureScreenshot waits for a frame. On Windows and Linux, a window that
+        // was never shown draws none, unless it is offscreen (electron/electron#32001).
+        offscreen: process.platform !== 'darwin',
       },
     })
     try {
@@ -68,9 +71,13 @@ export class ElectronBrowserDriver implements BrowserDriver {
 
   async setViewport(viewport: Viewport): Promise<void> {
     this.win.setContentSize(viewport.width, viewport.height)
+    // An offscreen window takes its own size for the size of the screen.
+    const { size } = screen.getPrimaryDisplay()
     await this.cdp.sendCommand('Emulation.setDeviceMetricsOverride', {
       width: viewport.width,
       height: viewport.height,
+      screenWidth: size.width,
+      screenHeight: size.height,
       deviceScaleFactor: viewport.deviceScaleFactor,
       mobile: false,
     })
