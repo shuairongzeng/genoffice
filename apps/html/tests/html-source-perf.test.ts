@@ -220,4 +220,51 @@ describe('HTML source editor performance and correctness', () => {
     expect(changes.at(-1)).toBe(initial)
     expect(changes.at(-1)).not.toContain('assets/img.pngHello')
   })
+
+  it('rescans only touched lines on single-char edits in a 10x40KB base64 doc', () => {
+    const payload = 'D'.repeat(40_000)
+    const lines = Array.from(
+      { length: 10 },
+      (_, i) => `<img id="img-${i}" src="data:image/png;base64,${payload}">`,
+    )
+    const initial = EditorState.create({
+      doc: lines.join('\n'),
+      extensions: [base64FoldExtension()],
+    })
+    const beforeRanges = collectBase64Ranges(initial)
+    expect(beforeRanges).toHaveLength(10)
+
+    const beforeWidgets: unknown[] = []
+    initial.field(base64Decorations).between(0, initial.doc.length, (_from, _to, val) => {
+      beforeWidgets.push(val.spec.widget)
+    })
+
+    // Edit 1 character inside line 5's base64 payload (index 4)
+    const targetLine = initial.doc.line(5)
+    const insertPos = targetLine.from + targetLine.text.indexOf(';base64,') + 10
+    const next = initial.update({ changes: { from: insertPos, insert: 'E' } }).state
+    const afterRanges = collectBase64Ranges(next)
+    expect(afterRanges).toHaveLength(10)
+
+    const afterWidgets: unknown[] = []
+    next.field(base64Decorations).between(0, next.doc.length, (_from, _to, val) => {
+      afterWidgets.push(val.spec.widget)
+    })
+
+    // Untouched lines keep exact decoration widget references (no full-doc rebuild)
+    for (let i = 0; i < 10; i++) {
+      if (i === 4) {
+        expect(afterRanges[i]![1] - afterRanges[i]![0]).toBe(payload.length + 1)
+        expect(afterWidgets[i]).not.toBe(beforeWidgets[i])
+      } else {
+        const shift = i > 4 ? 1 : 0
+        expect(afterRanges[i]).toEqual([beforeRanges[i]![0] + shift, beforeRanges[i]![1] + shift])
+        expect(afterWidgets[i]).toBe(beforeWidgets[i])
+      }
+    }
+
+    // Repeated delete restores exact original payload length and untouched widgets
+    const undone = next.update({ changes: { from: insertPos, to: insertPos + 1 } }).state
+    expect(collectBase64Ranges(undone)).toEqual(beforeRanges)
+  })
 })

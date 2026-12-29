@@ -178,15 +178,48 @@ export function buildUserThemeCss(
   if (!rules) return ''
 
   const prefix = keyframesPrefix(id)
+  const reservedAnimationKeywords = new Set([
+    'none',
+    'infinite',
+    'normal',
+    'reverse',
+    'alternate',
+    'alternate-reverse',
+    'forwards',
+    'backwards',
+    'both',
+    'running',
+    'paused',
+    'linear',
+    'ease',
+    'ease-in',
+    'ease-out',
+    'ease-in-out',
+    'step-start',
+    'step-end',
+    'initial',
+    'inherit',
+    'unset',
+    'revert',
+    'revert-layer',
+  ])
   const keyframeNames = new Set<string>()
   for (const rule of Array.from(rules) as Ruleish[]) {
-    if (rule.type === KEYFRAMES_RULE && rule.name) keyframeNames.add(rule.name)
+    if (
+      rule.type === KEYFRAMES_RULE &&
+      rule.name &&
+      !reservedAnimationKeywords.has(rule.name.toLowerCase())
+    ) {
+      keyframeNames.add(rule.name)
+    }
   }
   const renameAnimation = (value: string): string =>
     splitTopLevel(value, ',')
       .map((one) =>
         one.replace(/(^|\s)(-?[_a-zA-Z][\w-]*)(?=\s|$)/g, (whole, space: string, word: string) =>
-          keyframeNames.has(word) ? `${space}${prefix}${word}` : whole,
+          !reservedAnimationKeywords.has(word.toLowerCase()) && keyframeNames.has(word)
+            ? `${space}${prefix}${word}`
+            : whole,
         ),
       )
       .join(',')
@@ -240,7 +273,7 @@ export function buildUserThemeCss(
           break
         }
         case KEYFRAMES_RULE: {
-          if (!top || !rule.name) break
+          if (!top || !rule.name || reservedAnimationKeywords.has(rule.name.toLowerCase())) break
           const frames = (Array.from(rule.cssRules ?? []) as Ruleish[])
             .filter((frame) => frame.type === KEYFRAME_RULE)
             .map((frame) => `${frame.keyText} { ${declarations(frame.style, (v) => v)} }`)

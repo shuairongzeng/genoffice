@@ -3,8 +3,8 @@ export type StoredPictureMime = 'image/png' | 'image/jpeg' | 'image/gif'
 /** pictures the file does not hold as they are: read by the canvas, or the TIFF reader, and kept as PNG */
 export const REDRAWN_PICTURE_MIMES = ['image/bmp', 'image/webp', 'image/tiff'] as const
 
-const STORED = /^data:image\/(?:png|jpeg|gif);base64,/
-const REDRAWN = /^data:(image\/(?:bmp|webp|tiff));base64,(.*)$/s
+const STORED = /^data:image\/(?:png|jpeg|gif);base64,/i
+const REDRAWN = /^data:(image\/(?:bmp|webp|tiff));base64,(.*)$/is
 
 function bytesOf(base64: string): Uint8Array | null {
   try {
@@ -52,6 +52,6 @@ export async function storablePictureUrl(dataUrl: string): Promise<string | null
   const m = REDRAWN.exec(dataUrl)
   const bytes = m && bytesOf(m[2])
   if (!m || !bytes) return null
-  const png = await drawnAsPng(bytes, m[1])
+  const png = await drawnAsPng(bytes, m[1].toLowerCase())
   return png && STORED.test(png) ? png : null
 }

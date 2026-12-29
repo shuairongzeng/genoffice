@@ -115,6 +115,19 @@ describe('buildUserThemeCss', () => {
     expect(out).not.toMatch(/@keyframes spin\b/)
   })
 
+  it('does not rename CSS animation timing/fill keywords even when declared as @keyframes', () => {
+    const css = [
+      '@keyframes ease { from { opacity: 0; } to { opacity: 1; } }',
+      '@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }',
+      '.doc-page { animation: spin 1s ease infinite forwards; }',
+    ].join('\n')
+    const out = buildUserThemeCss(ID, css)
+    expect(out).toContain('animation: mdut-brief_css-spin 1s ease infinite forwards;')
+    expect(out).not.toContain('mdut-brief_css-ease')
+    expect(out).not.toContain('mdut-brief_css-infinite')
+    expect(out).not.toContain('mdut-brief_css-forwards')
+  })
+
   it('is empty when nothing survives', () => {
     expect(buildUserThemeCss(ID, '@import "x.css";')).toBe('')
     expect(buildUserThemeCss(ID, '')).toBe('')

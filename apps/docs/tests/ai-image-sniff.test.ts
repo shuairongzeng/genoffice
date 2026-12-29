@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { embeddablePicture, sniffImageMime } from '../src/renderer/ai/tools'
+import { storablePictureUrl } from '../src/renderer/editor/picture-decode'
 
 // the shared ai:fetch-image handler labels every non-png/gif content-type as
 // jpeg — the sniff must catch mislabeled webp/svg before they enter the docx
@@ -65,5 +66,28 @@ describe('embeddablePicture', () => {
   it('gives nothing for svg', async () => {
     const svg = Buffer.from('<svg xmlns="ht', 'binary').toString('base64')
     expect(await embeddablePicture(svg)).toBeNull()
+  })
+
+  it('accepts uppercase data URL schemes and mimes in storablePictureUrl', async () => {
+    const upperPng = `DATA:IMAGE/PNG;BASE64,${PNG}`
+    expect(await storablePictureUrl(upperPng)).toBe(upperPng)
+
+    env.createImageBitmap = async (blob: Blob) => {
+      drawn.push(blob.type)
+      return { width: 2, height: 1, close: () => {} }
+    }
+    env.OffscreenCanvas = class {
+      getContext = () => ({ drawImage: () => {} })
+      convertToBlob = async () =>
+        new Blob([Uint8Array.from(atob(PNG), (ch) => ch.charCodeAt(0)) as BlobPart], {
+          type: 'image/png',
+        })
+    }
+    const webp = Buffer.from('RIFF\0\0\0\0WEBPVP8 ', 'binary').toString('base64')
+    expect(await storablePictureUrl(`DATA:IMAGE/WEBP;BASE64,${webp}`)).toBe(
+      `data:image/png;base64,${PNG}`,
+    )
+    expect(drawn).toEqual(['image/webp'])
+    expect(await storablePictureUrl('DATA:IMAGE/WEBP;BASE64,%%%bad%%%')).toBeNull()
   })
 })
