@@ -51,4 +51,23 @@ describe('renderToPngs cleanup on mid-flight page failure', () => {
     expect(existsSync(existing)).toBe(true)
     expect(existsSync(keep)).toBe(true)
   })
+
+  it('preserves a pre-existing target PNG when page 2 fails (atomic .part rename)', async () => {
+    const dir = tempDir()
+    const pdf = writeMinimalPdf(join(dir, 'two.pdf'), ['one', 'two'])
+    const existing = join(dir, 'existing-png')
+    mkdirSync(existing, { recursive: true })
+    const prior = join(existing, 'two-01.png')
+    writeFileSync(prior, 'prior-bytes')
+    await expect(
+      renderToPngs(
+        pdf,
+        { cwd: dir, env: process.env },
+        { outDir: existing, scale: 1, log: () => {} },
+      ),
+    ).rejects.toThrow('simulated page 2 failure')
+    const { readFileSync, readdirSync } = await import('node:fs')
+    expect(readFileSync(prior, 'utf8')).toBe('prior-bytes')
+    expect(readdirSync(existing)).toEqual(['two-01.png'])
+  })
 })

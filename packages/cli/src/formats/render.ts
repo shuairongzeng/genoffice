@@ -1,5 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { assertAllowed, readInput, type PathContext } from '../fs'
@@ -81,8 +89,12 @@ export async function renderToPngs(
     const stem = basename(path, extname(path))
     const files: RenderedFile[] = []
     let createdRoot: string | undefined
+    const run = randomUUID()
+    const partial = (f: RenderedFile) => `${f.path}.${run}.part`
     // each page is written as soon as it is rendered, so only one PNG is held
-    // at a time (genoffice#2788); the folder appears with the first page
+    // at a time (genoffice#2788). Pages land under a partial name and take
+    // their own once every page is done: a failed run leaves the folder's
+    // earlier files untouched and removes folders we created
     try {
       await forEachRasterizedPage(
         readInput(tmpPdf ?? path),
@@ -92,15 +104,16 @@ export async function renderToPngs(
             createdRoot = mkdirSync(opts.outDir, { recursive: true })
           }
           const out = join(opts.outDir, `${stem}-${String(p.index + 1).padStart(2, '0')}.png`)
-          writeFileSync(out, p.png)
-          files.push({ page: p.index, path: out, width: p.width, height: p.height })
+          const file = { page: p.index, path: out, width: p.width, height: p.height }
+          writeFileSync(partial(file), p.png)
+          files.push(file)
         },
         opts.only,
         opts.range,
       )
     } catch (err) {
       // a page that fails to render leaves nothing behind, including folders we created
-      for (const f of files) rmSync(f.path, { force: true })
+      for (const f of files) rmSync(partial(f), { force: true })
       if (createdRoot) {
         let dir = resolve(opts.outDir)
         const stop = resolve(createdRoot)
@@ -119,6 +132,7 @@ export async function renderToPngs(
       }
       throw err
     }
+    for (const f of files) renameSync(partial(f), f.path)
     return files
   } finally {
     if (tmpPdf) rmSync(tmpPdf, { force: true })
