@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   loadPrintHtml,
   PRINT_READY_SCRIPT,
@@ -171,6 +171,27 @@ describe('HTML print window', () => {
     await run(failed)
     expect(failed.destroyed).toBe(true)
     expect(existsSync(dirname(failed.loadedPath!))).toBe(false)
+  })
+
+  it('forwards optional landscape and pageSize printOptions to webContents.print', async () => {
+    const win = new TestPrintWindow()
+    const printSpy = vi.spyOn(win.webContents, 'print')
+    const outcome = await printHtmlDocument({
+      html: '<html><body>landscape</body></html>',
+      window: win,
+      dirPrefix: 'genoffice-html-print-',
+      printOptions: { landscape: true, pageSize: { width: 297000, height: 210000 } },
+    })
+    expect(outcome).toEqual({ ok: true })
+    expect(printSpy).toHaveBeenCalledWith(
+      {
+        silent: false,
+        printBackground: true,
+        landscape: true,
+        pageSize: { width: 297000, height: 210000 },
+      },
+      expect.any(Function),
+    )
   })
 
   it('destroys a window that died under it without throwing', async () => {
