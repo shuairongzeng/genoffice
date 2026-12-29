@@ -276,9 +276,12 @@ export function installBackToHomeItems(host: MenuHost): void {
     accelerator: 'Shift+CmdOrCtrl+H',
     click: () => host.getTabManager()?.openHomeTab(),
   }
-  setDocsExtraFileMenuItems([backToHomeItem])
-  setSheetsExtraFileMenuItems([backToHomeItem])
-  setSlidesExtraFileMenuItems([backToHomeItem])
+  // On macOS, Shift+Cmd+H is Replace in Word, Excel, and PowerPoint.
+  const inEditor =
+    process.platform === 'darwin' ? { ...backToHomeItem, accelerator: undefined } : backToHomeItem
+  setDocsExtraFileMenuItems([inEditor])
+  setSheetsExtraFileMenuItems([inEditor])
+  setSlidesExtraFileMenuItems([inEditor])
 }
 
 export function installDockMenu(host: MenuHost): void {

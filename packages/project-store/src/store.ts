@@ -33,7 +33,7 @@ import {
   writeFileSync,
   readdirSync,
 } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, normalize } from 'node:path'
 import type {
   ChatMeta,
   ChatMessage,
@@ -234,6 +234,20 @@ function normalizeChatLimit(limit: number): number {
 }
 
 /**
+ * Windows network paths: `\\server\share\…`, `//server/share/…`, and the
+ * long-path form `\\?\UNC\server\share\…`. Everything else (`C:\…`,
+ * `\\.\COM1`) stays local.
+ *
+ * Only used to keep realpathSync off the network; see canonicalPathKey.
+ */
+function isNetworkPath(filePath: string): boolean {
+  if (process.platform !== 'win32') return false
+  if (filePath.startsWith('\\\\?\\')) return filePath.slice(4).toUpperCase().startsWith('UNC\\')
+  if (filePath.startsWith('\\\\.\\') || filePath.startsWith('//./')) return false
+  return filePath.startsWith('\\\\') || filePath.startsWith('//')
+}
+
+/**
  * The one key a file path is stored and hashed under. The shell canonicalizes
  * open paths with realpathSync.native, so the store has to agree: a symlink, a
  * Windows case or 8.3 variant and a macOS Unicode-normalization variant of one
@@ -242,8 +256,13 @@ function normalizeChatLimit(limit: number): number {
  * A leaf that cannot be resolved (not written yet, or already renamed away) is
  * keyed under its resolved directory, and a path whose directory does not resolve
  * either is used as given.
+ *
+ * Network paths are keyed by their normalized spelling and never resolved:
+ * realpathSync on a share is a blocking round-trip, and an offline server parks
+ * the calling thread (the Electron main thread) until the SMB timeout expires.
  */
 export function canonicalPathKey(filePath: string): string {
+  if (isNetworkPath(filePath)) return normalize(filePath).normalize('NFC')
   try {
     return realpathSync.native(filePath).normalize('NFC')
   } catch {

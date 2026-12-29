@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
 /** Every extension the suite opens; also the contract the packaged file
  *  associations must advertise (tests/file-associations.test.ts), so a file
@@ -85,16 +86,31 @@ function payloadLaunchPaths(additionalData: unknown): string[] {
   return paths
 }
 
+/** A desktop entry with %U hands files over as file:// URLs instead of paths. */
+function launchArgPath(arg: string): string {
+  if (!/^file:\/\//i.test(arg)) return arg
+  try {
+    const converted = fileURLToPath(arg)
+    // Reject decoded paths containing NUL bytes so malformed URLs cannot slip through.
+    return converted.includes('\0') ? '' : converted
+  } catch {
+    return ''
+  }
+}
+
 export function collectLaunchPaths(
   argv: readonly string[],
   additionalData?: unknown,
   exists: (path: string) => boolean = existsSync,
 ): string[] {
-  const supported = argv.filter((path) => SUPPORTED_LAUNCH_RE.test(path) && exists(path))
+  const args = argv.map(launchArgPath).filter((path) => path.length > 0)
+  const supported = args.filter((path) => SUPPORTED_LAUNCH_RE.test(path) && exists(path))
   const payload = payloadLaunchPaths(additionalData)
+    .map(launchArgPath)
+    .filter((path) => path.length > 0)
   const fallback =
     supported.length === 0 && payload.length === 0
-      ? argv.find((path) => UNSUPPORTED_LAUNCH_RE.test(path) && exists(path))
+      ? args.find((path) => UNSUPPORTED_LAUNCH_RE.test(path) && exists(path))
       : undefined
   return [...new Set([...supported, ...payload, ...(fallback ? [fallback] : [])])]
 }

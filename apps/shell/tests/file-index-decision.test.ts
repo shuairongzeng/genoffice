@@ -1,10 +1,11 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   endpointUrl,
   evaluate,
+  fetchTransport,
   prepare,
   validate,
   type DecisionCallOptions,
@@ -280,6 +281,35 @@ describe('evaluate', () => {
     expect(calls[1]).toBe('https://api.perplexity.ai/v1/decisions')
     await evaluate('q', docs, opts({ endpoint: 'liquid' }), send)
     expect(calls[2]).toBe('https://api.liquid.ai/decisions/v1/systemone')
+  })
+
+  it('sends X-Pplx-Integration header only to api.perplexity.ai', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      await fetchTransport(
+        'https://api.perplexity.ai/v1/decisions',
+        '{}',
+        'pplx-key',
+        new AbortController().signal,
+      )
+      const pplxHeaders = (fetchMock.mock.calls[0]![1] as { headers: Record<string, string> })
+        .headers
+      expect(pplxHeaders['X-Pplx-Integration']).toBe('genoffice')
+      expect(pplxHeaders.Authorization).toBe('Bearer pplx-key')
+
+      await fetchTransport(
+        'https://openrouter.ai/api/v1/decisions',
+        '{}',
+        'or-key',
+        new AbortController().signal,
+      )
+      const otherHeaders = (fetchMock.mock.calls[1]![1] as { headers: Record<string, string> })
+        .headers
+      expect(otherHeaders['X-Pplx-Integration']).toBeUndefined()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

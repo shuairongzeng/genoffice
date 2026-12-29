@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   DROP_OPEN_CHANNEL,
+  USER_FILE_PATHS_SEEN_CHANNEL,
   droppableFilePaths,
   installDropOpenBridge,
   partitionDropPayload,
+  seenFilePaths,
 } from '../src/drop-open'
 
 // ---- electron mock (module under test imports ipcRenderer/webUtils eagerly) ----
@@ -180,10 +182,10 @@ describe('installDropOpenBridge', () => {
     resetInstallFlag()
   }
 
-  it('registers exactly one dragover and one drop listener', () => {
+  it('registers dragover, capture drop, capture paste, and bubble drop listeners', () => {
     const win = install()
     try {
-      expect(win.recorded.map((r) => r.type)).toEqual(['dragover', 'drop'])
+      expect(win.recorded.map((r) => r.type)).toEqual(['dragover', 'drop', 'paste', 'drop'])
     } finally {
       uninstall(win)
     }
@@ -193,7 +195,7 @@ describe('installDropOpenBridge', () => {
     const win = install()
     try {
       installDropOpenBridge()
-      expect(win.recorded.length).toBe(2)
+      expect(win.recorded.length).toBe(4)
     } finally {
       uninstall(win)
     }
@@ -247,17 +249,45 @@ describe('installDropOpenBridge', () => {
     }
   })
 
-  it('stays silent when the page already handled the drop', async () => {
+  it('records a page-claimed drop in the grant ledger while keeping the open bridge silent', async () => {
     electronMocks.getPathForFile.mockImplementation((f: { name: string }) => `/tmp/${f.name}`)
     const win = install()
     try {
       const ev = fileDrag(['report.docx'], true)
       win.fire('drop', ev)
       await Promise.resolve()
-      expect(electronMocks.send).not.toHaveBeenCalled()
+      expect(electronMocks.send).toHaveBeenCalledWith(USER_FILE_PATHS_SEEN_CHANNEL, [
+        '/tmp/report.docx',
+      ])
+      expect(electronMocks.send).not.toHaveBeenCalledWith(DROP_OPEN_CHANNEL, expect.anything())
     } finally {
       uninstall(win)
     }
+  })
+
+  it('records clipboard file pastes in the grant ledger', async () => {
+    electronMocks.getPathForFile.mockImplementation((f: { name: string }) => `/tmp/${f.name}`)
+    const win = install()
+    try {
+      win.fire('paste', {
+        clipboardData: {
+          files: [{ name: 'clip.png' }],
+        },
+      })
+      await Promise.resolve()
+      expect(electronMocks.send).toHaveBeenCalledWith(USER_FILE_PATHS_SEEN_CHANNEL, [
+        '/tmp/clip.png',
+      ])
+    } finally {
+      uninstall(win)
+    }
+  })
+
+  it('sanitizes seenFilePaths payloads by dropping non-strings, NULs, duplicates, and overlong entries', () => {
+    expect(
+      seenFilePaths([' /tmp/a.docx ', '/tmp/a.docx', '/tmp/bad\0.docx', 42, '', 'x'.repeat(5000)]),
+    ).toEqual(['/tmp/a.docx'])
+    expect(seenFilePaths('not-an-array')).toEqual([])
   })
 
   it('swallows unresolvable/non-document drops without sending anything', async () => {

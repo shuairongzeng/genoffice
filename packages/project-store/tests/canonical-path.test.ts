@@ -317,6 +317,51 @@ describe.skipIf(process.platform !== 'win32')('canonical path identity for case 
   })
 })
 
+describe.skipIf(process.platform !== 'win32')('network paths', () => {
+  const unc = String.raw`\\offline-share.invalid\docs\plan.docx`
+  let tmpDir: string
+  let store: ProjectStore
+
+  beforeEach(() => {
+    tmpDir = mkdtempSync(join(tmpdir(), 'project-store-unc-'))
+    store = new ProjectStore(tmpDir)
+    store.ensureDefaultProject()
+  })
+
+  afterEach(() => {
+    rmSync(tmpDir, { recursive: true, force: true })
+  })
+
+  it('keys an unreachable share without waiting for the SMB timeout', () => {
+    const started = performance.now()
+    const key = canonicalPathKey(unc)
+    const elapsed = performance.now() - started
+
+    expect(key).toBe(unc)
+    // An unresolved share costs the SMB timeout (tens of seconds).
+    expect(elapsed).toBeLessThan(1_000)
+  })
+
+  it('folds dot segments and forward slashes in a share path without resolving it', () => {
+    expect(canonicalPathKey(String.raw`\\offline-share.invalid\docs\.\plan.docx`)).toBe(unc)
+    expect(canonicalPathKey(String.raw`\\offline-share.invalid\docs\sub\..\plan.docx`)).toBe(unc)
+    expect(canonicalPathKey('//offline-share.invalid/docs/plan.docx')).toBe(unc)
+  })
+
+  it('keeps one membership and one chat for a share document', () => {
+    const first = store.resolveChatForFile(unc)
+    const second = store.resolveChatForFile(String.raw`\\offline-share.invalid\docs\.\plan.docx`)
+
+    expect(second).toEqual(first)
+    expect(store.getProject('default')?.files).toEqual([unc])
+  })
+
+  it('treats the long-path UNC form as a share as well', () => {
+    const longUnc = String.raw`\\?\UNC\offline-share.invalid\docs\plan.docx`
+    expect(canonicalPathKey(longUnc)).toBe(longUnc)
+  })
+})
+
 function renameFile(from: string, to: string): void {
   writeFileSync(to, readFileSync(from))
   rmSyncFile(from)

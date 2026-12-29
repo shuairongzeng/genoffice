@@ -14,6 +14,28 @@ import { ipcRenderer, webUtils } from 'electron'
 
 export const DROP_OPEN_CHANNEL = 'app:open-dropped-files'
 
+/** Fire-and-forget record of every OS file drop / clipboard file paste the
+ *  preload resolves for the grant ledger (see path-grants). */
+export const USER_FILE_PATHS_SEEN_CHANNEL = 'app:user-file-paths-seen'
+
+/** Sanitize a raw seen-paths payload: strings only, trimmed, deduped, capped, NUL-free. */
+export function seenFilePaths(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const entry of raw as unknown[]) {
+    if (typeof entry !== 'string') continue
+    const path = entry.trim()
+    if (!path || path.length > MAX_DROP_PATH_CHARS || path.includes('\0') || seen.has(path)) {
+      continue
+    }
+    seen.add(path)
+    out.push(path)
+    if (out.length >= MAX_RESOLVED_DROP_PATHS) break
+  }
+  return out
+}
+
 /** Extensions routed by apps/shell routeDocumentPath — keep in sync there and
  *  with OPEN_DIALOG_EXTENSIONS / OPEN_LOCAL_EXTENSIONS on the home screen. */
 export const OPENABLE_DOC_RE =
@@ -121,6 +143,38 @@ export function installDropOpenBridge(): void {
     if (!ev.dataTransfer?.types.includes('Files')) return
     ev.preventDefault()
   })
+
+  // Record every OS file drop in capture phase so page zones cannot hide it
+  // from the main process grant ledger.
+  window.addEventListener(
+    'drop',
+    (ev: DragEvent) => {
+      const paths = droppableFilePaths(ev, (file) => webUtils.getPathForFile(file))
+      if (paths && paths.length > 0) {
+        ipcRenderer.send(USER_FILE_PATHS_SEEN_CHANNEL, paths.slice(0, MAX_RESOLVED_DROP_PATHS))
+      }
+    },
+    true,
+  )
+
+  // File pastes from the OS clipboard carry real local paths the same way.
+  window.addEventListener(
+    'paste',
+    (ev: ClipboardEvent) => {
+      const files = ev.clipboardData?.files
+      if (!files || files.length === 0) return
+      const paths: string[] = []
+      for (const file of Array.from(files)) {
+        if (paths.length >= MAX_RESOLVED_DROP_PATHS) break
+        const path = tryResolvePath(file, (f) => webUtils.getPathForFile(f))
+        if (path && path.length <= MAX_DROP_PATH_CHARS && !path.includes('\0')) paths.push(path)
+      }
+      if (paths.length > 0) {
+        ipcRenderer.send(USER_FILE_PATHS_SEEN_CHANNEL, paths.slice(0, MAX_RESOLVED_DROP_PATHS))
+      }
+    },
+    true,
+  )
 
   window.addEventListener('drop', (ev: DragEvent) => {
     // first: something in the page already claimed this drop (image insert,

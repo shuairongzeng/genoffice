@@ -537,6 +537,49 @@
   color: var(--text-tertiary, var(--text-secondary));
 }
 
+.set-secret-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  width: 46%;
+  min-width: 200px;
+}
+
+.set-secret-wrap .set-input {
+  width: 100%;
+  min-width: 0;
+  padding-right: 34px;
+}
+
+.set-secret-toggle {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.set-secret-toggle:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover, var(--border-subtle));
+}
+
+.set-secret-toggle:focus-visible {
+  outline: 2px solid var(--accent, var(--text-primary));
+  outline-offset: -1px;
+}
+
 /* multi-line variant for header / model-declaration blobs; same chrome as .set-input */
 .set-input-multiline {
   flex-shrink: 0;

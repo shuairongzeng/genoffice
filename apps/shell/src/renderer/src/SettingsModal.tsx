@@ -471,13 +471,19 @@ function foldModels(providerId: string, models: string[]) {
     )
 }
 
-const THINKING_EFFORT_LABEL_KEYS: Record<ThinkingEffort, StringKey> = {
+const THINKING_EFFORT_LABEL_KEYS: Partial<Record<string, StringKey>> = {
   none: 'setAiThinkingNone',
+  minimal: 'setAiThinkingMinimal',
   low: 'setAiThinkingLow',
   medium: 'setAiThinkingMedium',
   high: 'setAiThinkingHigh',
   xhigh: 'setAiThinkingXHigh',
   max: 'setAiThinkingMax',
+}
+
+function thinkingEffortLabel(t: TFunc, level: ThinkingEffort): string {
+  const key = THINKING_EFFORT_LABEL_KEYS[level]
+  return key ? t(key) : level
 }
 
 /** AI model pane: provider / model / key / base URL, saved to userData/ai-settings.json */
@@ -1031,7 +1037,7 @@ function AiModelPane({
           <div className="set-select-wrap">
             <span className="set-select-text">
               {activeThinkingValue
-                ? t(THINKING_EFFORT_LABEL_KEYS[activeThinkingValue as ThinkingEffort])
+                ? thinkingEffortLabel(t, activeThinkingValue as ThinkingEffort)
                 : t('setAiThinkingFollowDefault')}
             </span>
             <select
@@ -1056,7 +1062,7 @@ function AiModelPane({
               <option value="">{t('setAiThinkingFollowDefault')}</option>
               {thinkingShape.levels.map((level) => (
                 <option key={level} value={level}>
-                  {t(THINKING_EFFORT_LABEL_KEYS[level])}
+                  {thinkingEffortLabel(t, level)}
                 </option>
               ))}
             </select>
@@ -1099,15 +1105,14 @@ function AiModelPane({
                 <div className="set-field-desc">{t('setAiKeyHint')}</div>
               </div>
             </div>
-            <input
+            <SecretInput
+              key={`${provider}:${endpoint?.id ?? ''}`}
               id="set-ai-key"
-              className="set-input"
-              type="password"
               value={config.apiKey}
               placeholder={meta?.keyPlaceholder ?? 'API Key'}
-              spellCheck={false}
-              autoComplete="off"
-              onChange={(e) => updateConfig({ apiKey: e.target.value.trim() })}
+              showLabel={t('setButlerVoiceShowKey')}
+              hideLabel={t('setButlerVoiceHideKey')}
+              onChange={(value) => updateConfig({ apiKey: value.trim() })}
             />
           </div>
           <div className="set-field">
@@ -1147,7 +1152,7 @@ function AiModelPane({
                   ariaLabel={t('setAiApiProtocol')}
                   options={AI_CUSTOM_PROTOCOLS.map((api) => ({
                     value: api,
-                    label: t(PROTOCOL_LABEL_KEYS[api]),
+                    label: protocolLabel(t, api),
                   }))}
                   onPick={(api) => updateEndpointProfile({ api: api as AiCustomProtocol })}
                 />
@@ -1764,15 +1769,14 @@ function AiMediaPane({
           <div className="set-field-desc">{t('setAiKeyHint')}</div>
         </div>
       </div>
-      <input
+      <SecretInput
+        key={id}
         id={id}
-        className="set-input"
-        type="password"
         value={value}
         placeholder={placeholder}
-        spellCheck={false}
-        autoComplete="off"
-        onChange={(e) => onChange(e.target.value.trim())}
+        showLabel={t('setButlerVoiceShowKey')}
+        hideLabel={t('setButlerVoiceHideKey')}
+        onChange={(next) => onChange(next.trim())}
       />
     </div>
   )
@@ -2082,6 +2086,71 @@ function AiStatusPill({ status }: { status: AiStatus | null }) {
       )}
       <span className="set-ai-status-text">{status.text}</span>
     </span>
+  )
+}
+
+/** Password field with a per-field eye toggle; key it by provider/endpoint so visibility resets on switch. */
+function SecretInput({
+  id,
+  value,
+  placeholder,
+  showLabel,
+  hideLabel,
+  onChange,
+}: {
+  id: string
+  value: string
+  placeholder: string
+  showLabel: string
+  hideLabel: string
+  onChange: (value: string) => void
+}) {
+  const [revealed, setRevealed] = useState(false)
+  const label = revealed ? hideLabel : showLabel
+  return (
+    <div className="set-secret-wrap">
+      <input
+        id={id}
+        className="set-input"
+        type={revealed ? 'text' : 'password'}
+        value={value}
+        placeholder={placeholder}
+        spellCheck={false}
+        autoComplete="off"
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <button
+        type="button"
+        className="set-secret-toggle"
+        aria-label={label}
+        aria-pressed={revealed}
+        title={label}
+        onClick={() => setRevealed((prev) => !prev)}
+      >
+        {revealed ? (
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path
+              d="M2.2 2.2l11.6 11.6M6.7 6.7a2 2 0 0 0 2.6 2.6M4.4 4.9C3 5.8 2 7 1.5 8c1.1 2.2 3.5 4 6.5 4 1.1 0 2.1-.2 3-.7M7 4.1c.3-.1.7-.1 1-.1 3 0 5.4 1.8 6.5 4-.4.9-1.2 1.9-2.2 2.6"
+              stroke="currentColor"
+              strokeWidth="1.3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        ) : (
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path
+              d="M1.5 8C2.6 5.8 5 4 8 4s5.4 1.8 6.5 4c-1.1 2.2-3.5 4-6.5 4S2.6 10.2 1.5 8Z"
+              stroke="currentColor"
+              strokeWidth="1.3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx="8" cy="8" r="2" stroke="currentColor" strokeWidth="1.3" />
+          </svg>
+        )}
+      </button>
+    </div>
   )
 }
 
@@ -3108,10 +3177,16 @@ export function SettingsModal({
 }
 
 /** Friendly label per declared protocol; the wire ids stay the stored value. */
-const PROTOCOL_LABEL_KEYS: Record<AiCustomProtocol, StringKey> = {
+const PROTOCOL_LABEL_KEYS: Partial<Record<string, StringKey>> = {
   'openai-compatible': 'setAiApiOpenai',
+  'openai-responses': 'setAiApiResponses',
   anthropic: 'setAiApiAnthropic',
   gemini: 'setAiApiGemini',
+}
+
+function protocolLabel(t: TFunc, protocol: AiCustomProtocol): string {
+  const key = PROTOCOL_LABEL_KEYS[protocol]
+  return key ? t(key) : protocol
 }
 
 /** Placeholder for the model-declaration blob: one entry per declared capability. */

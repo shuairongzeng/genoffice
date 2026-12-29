@@ -96,6 +96,8 @@ interface TabRecord {
   pinned?: boolean
   /** renderer destroyed to free memory; `view` is null until the tab is shown again */
   dormant?: boolean
+  /** true while a dropped Docs tab waits for first load before replacing the previous view */
+  loading?: boolean
 }
 
 const HOME_ID = 'home'
@@ -188,7 +190,16 @@ export class TabManager {
    *  its bundle and booting Univer is the bulk of a workbook's open time, and the
    *  shell hands the path over after mount anyway) */
   private spareView: WebContentsView | null = null
+  private spareViewKind: TabKind | null = null
+  private spareViewAttached = false
   private spareViewTimer: ReturnType<typeof setTimeout> | null = null
+  /** delayed reveal for dropped Docs tabs so the previous tab stays painted until first load */
+  private pendingDocsReveal: {
+    tabId: string
+    view: WebContentsView
+    timer: ReturnType<typeof setTimeout>
+    cleanup: () => void
+  } | null = null
   /** views that already summon the command palette on Ctrl/Cmd+K */
   private readonly paletteHooked = new WeakSet<WebContents>()
   private split: SplitState | null = null
@@ -350,6 +361,16 @@ export class TabManager {
       this.reconcileAfterWindowRestore()
       setImmediate(() => this.reconcileAfterWindowRestore())
     })
+    shellWindow.on('closed', () => {
+      // Electron leaves child WebContentsView renderers alive after the window closes.
+      this.cancelPendingDocsReveal()
+      this.discardSpareView()
+      for (const tab of this.tabs) {
+        const view = tab.view
+        tab.view = null
+        if (view) destroyView(tab.kind, view)
+      }
+    })
     liveTabManager = { manager: this, window: shellWindow }
     this.installPaletteShortcut(shellWindow.webContents)
   }
@@ -367,39 +388,83 @@ export class TabManager {
       const view = descriptor.createView()
       // registering the session made the spare the menu-action target
       descriptor.claimActiveTarget?.(() => active.view?.webContents ?? null)
-      this.shellWindow.contentView.addChildView(view)
-      view.setVisible(false)
-      // the window may be minimized or mid-restore when the spare spawns; a
-      // degenerate rect would leave the spare zero-sized until its next layout
-      const bounds = this.contentBounds()
-      if (isSettledRect(bounds)) view.setBounds(bounds)
+      this.spareView = view
+      this.spareViewKind = active.kind
+      this.spareViewAttached = false
       // captured at registration, never re-read at event time: a view's
       // webContents getter can already read undefined inside an event handler
       // (the destroyed-time crash class), the captured object stays valid
       const spareWc = view.webContents
+      // Attach the spare only after it finishes loading so Electron does not
+      // hand keyboard focus to the hidden view mid-navigation (breaks IME).
+      spareWc.once('did-finish-load', () => {
+        if (this.spareView !== view || this.spareViewAttached || this.shellWindow.isDestroyed()) {
+          return
+        }
+        this.shellWindow.contentView.addChildView(view)
+        view.setVisible(false)
+        const bounds = this.contentBounds()
+        if (isSettledRect(bounds)) view.setBounds(bounds)
+        this.spareViewAttached = true
+      })
       spareWc.once('render-process-gone', () => {
         if (this.spareView !== view) return
-        this.spareView = null
-        if (!spareWc.isDestroyed()) spareWc.close()
+        this.discardSpareView()
       })
-      this.spareView = view
     }, delayMs)
   }
 
-  private takeSpareView(): WebContentsView | null {
+  private takeSpareView(): { view: WebContentsView; attached: boolean } | null {
     const view = this.spareView
+    const attached = this.spareViewAttached
     this.spareView = null
-    return view && !view.webContents.isDestroyed() ? view : null
+    this.spareViewKind = null
+    this.spareViewAttached = false
+    return view && !view.webContents.isDestroyed() ? { view, attached } : null
   }
 
   private discardSpareView(): void {
     if (this.spareViewTimer) clearTimeout(this.spareViewTimer)
     this.spareViewTimer = null
-    const spare = this.spareView
-    this.spareView = null
+    const kind = this.spareViewKind ?? 'sheets'
+    const spare = this.takeSpareView()
     if (!spare) return
-    this.shellWindow.contentView.removeChildView(spare)
-    spare.webContents.close()
+    if (spare.attached && !this.shellWindow.isDestroyed()) {
+      this.shellWindow.contentView.removeChildView(spare.view)
+    }
+    destroyView(kind, spare.view)
+  }
+
+  private cancelPendingDocsReveal(): void {
+    const pending = this.pendingDocsReveal
+    if (!pending) return
+    this.pendingDocsReveal = null
+    clearTimeout(pending.timer)
+    pending.cleanup()
+    const tab = this.tabs.find((t) => t.id === pending.tabId)
+    if (tab && tab.loading) {
+      delete tab.loading
+      this.onChanged()
+    }
+  }
+
+  private finishPendingDocsReveal(tabId: string): void {
+    const pending = this.pendingDocsReveal
+    if (!pending || pending.tabId !== tabId) return
+    this.pendingDocsReveal = null
+    clearTimeout(pending.timer)
+    pending.cleanup()
+    const tab = this.tabs.find((t) => t.id === tabId)
+    if (tab?.loading) delete tab.loading
+    if (this.activeId !== tabId || this.shellWindow.isDestroyed()) {
+      this.onChanged()
+      return
+    }
+    const bounds = this.contentBounds()
+    for (const t of this.tabs) t.view?.setVisible(t.id === tabId)
+    if (tab?.view && isSettledRect(bounds)) tab.view.setBounds(bounds)
+    this.focusActiveView()
+    this.onChanged()
   }
 
   private untitled(kind: TabKind, fallback: string): string {
@@ -985,6 +1050,7 @@ export class TabManager {
       ...(tab.filePath ? { filePath: tab.filePath } : {}),
       ...(tab.favicon ? { faviconUrl: tab.favicon } : {}),
       ...(tab.dormant ? { dormant: true } : {}),
+      ...(tab.loading ? { loading: true } : {}),
       ...(tab.pinned ? { pinned: true } : {}),
       ...(tab.present ? { present: true } : {}),
       lastActiveAt: tab.lastActiveAt,
@@ -1156,22 +1222,29 @@ export class TabManager {
   openDocumentTab(
     kind: DocumentTabKind,
     openPath?: string,
-    options?: { newBlank?: boolean; aiContent?: AiDocContent },
+    options?: { newBlank?: boolean; aiContent?: AiDocContent; deferReveal?: boolean },
   ): string {
     const descriptor = appForKind(kind)
     if (!descriptor) throw new Error(`no registered app for "${kind}" tabs`)
     if (options?.newBlank) descriptor.open?.prepare?.(options)
     const spare = descriptor.open?.spare ? this.takeSpareView() : null
-    const view = spare ?? descriptor.createView(openPath)
+    const view = spare?.view ?? descriptor.createView(openPath)
     if (spare && openPath) descriptor.open?.spare?.adopt?.(view, openPath)
     if (options) descriptor.open?.afterCreate?.(view.webContents.id, options)
     const id = `t${this.nextId++}`
-    if (!spare) {
+    if (!spare || !spare.attached) {
       this.shellWindow.contentView.addChildView(view)
       view.setVisible(false)
     }
     this.trackHtmlFullScreen(view)
     this.attachSplitFocusListener(view)
+    const deferDocs = Boolean(
+      options?.deferReveal &&
+        kind === 'docs' &&
+        !this.split &&
+        this.activeId !== HOME_ID &&
+        !this.shellWindow.isDestroyed(),
+    )
     this.tabs.push({
       id,
       lastActiveAt: Date.now(),
@@ -1179,14 +1252,51 @@ export class TabManager {
       view,
       title: openPath ? basename(openPath) : this.untitled(kind, descriptor.untitledTitle),
       filePath: openPath,
+      ...(deferDocs ? { loading: true } : {}),
     })
+    if (deferDocs) {
+      // Cancel any previous deferred reveal so repeated drops never leak timers
+      // or leave an earlier tab stuck with its loading flag set.
+      this.cancelPendingDocsReveal()
+      const previousActiveId = this.activeId
+      const wc = view.webContents
+      const onLoaded = (): void => this.finishPendingDocsReveal(id)
+      const onGone = (): void => this.finishPendingDocsReveal(id)
+      const timer = setTimeout(() => this.finishPendingDocsReveal(id), 8_000)
+      timer.unref?.()
+      wc.once('did-finish-load', onLoaded)
+      wc.once('render-process-gone', onGone)
+      this.pendingDocsReveal = {
+        tabId: id,
+        view,
+        timer,
+        cleanup: () => {
+          wc.removeListener?.('did-finish-load', onLoaded)
+          wc.removeListener?.('render-process-gone', onGone)
+        },
+      }
+      this.activeId = id
+      // Keep the previous tab visible while the newly dropped Docs bundle loads.
+      for (const t of this.tabs) {
+        t.view?.setVisible(t.id === previousActiveId)
+      }
+      const bounds = this.contentBounds()
+      if (isSettledRect(bounds)) view.setBounds(bounds)
+      this.installPaletteShortcut(wc)
+      this.refreshActiveTargets()
+      this.syncDrawerOverlay()
+      this.syncDockOverlay()
+      this.syncTopBarOverlay()
+      this.onChanged()
+      return id
+    }
     this.activateTab(id)
     return id
   }
 
   openDocsTab(
     openPath?: string,
-    options?: { newBlank?: boolean; aiContent?: AiDocContent },
+    options?: { newBlank?: boolean; aiContent?: AiDocContent; deferReveal?: boolean },
   ): string {
     return this.openDocumentTab('docs', openPath, options)
   }
@@ -1464,6 +1574,9 @@ export class TabManager {
         this.split = null
       }
     }
+    if (this.pendingDocsReveal && this.pendingDocsReveal.tabId !== id) {
+      this.cancelPendingDocsReveal()
+    }
     if (!laidOutSplit) {
       for (const t of this.tabs) t.view?.setVisible(ready && t.id === id)
       // a bring-forward while the window is minimized or mid-restore must not
@@ -1661,6 +1774,15 @@ export class TabManager {
     return this.tabsOfKind('sheets')
   }
 
+  /** Move focus to the adjacent tab, wrapping at either end (platform tab keys). */
+  activateAdjacentTab(delta: 1 | -1): void {
+    if (this.tabs.length <= 1) return
+    const idx = this.tabs.findIndex((t) => t.id === this.activeId)
+    if (idx < 0) return
+    const nextIdx = (idx + delta + this.tabs.length) % this.tabs.length
+    this.activateTab(this.tabs[nextIdx]!.id)
+  }
+
   /** closes whichever tab is currently active; no-op for Home (Cmd+W target) */
   closeActiveTab(): void {
     void this.closeTab(this.activeId)
@@ -1729,6 +1851,7 @@ export class TabManager {
     if (wasSplitMember) {
       this.split = null
     }
+    if (this.pendingDocsReveal?.tabId === id) this.cancelPendingDocsReveal()
     if (this.htmlFullScreenId === id) this.htmlFullScreenId = null
     const [removed] = this.tabs.splice(idx, 1)
     if (removed.filePath && !removed.present)
@@ -1753,9 +1876,11 @@ export class TabManager {
     }
   }
 
-  /** a tab with a renderer; dormant and Home tabs have none */
+  /** a tab with an available renderer; crashed tabs belong to the recovery prompt */
   private isLive(tab: TabRecord): boolean {
-    return !!tab.view
+    const wc = tab.view?.webContents
+    if (!wc || wc.isDestroyed()) return false
+    return typeof wc.isCrashed !== 'function' || !wc.isCrashed()
   }
 
   setPinned(id: string, pinned: boolean): void {
@@ -1794,6 +1919,7 @@ export class TabManager {
     }
     return (
       tab.id !== this.activeId &&
+      this.isLive(tab) &&
       !tab.pinned &&
       !tab.present &&
       !!tab.filePath &&
@@ -1914,6 +2040,7 @@ export class TabManager {
       this.split = null
     }
     this.tabs.splice(idx, 1)
+    if (this.pendingDocsReveal?.tabId === id) this.cancelPendingDocsReveal()
     if (this.htmlFullScreenId === id) this.htmlFullScreenId = null
     const view = tab.view
     view.setVisible(false)
