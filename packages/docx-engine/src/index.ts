@@ -399,6 +399,7 @@ export {
   applyTrackedChangesXml,
   cleanMoveRangeMarkers,
   countTrackedChangesXml,
+  isWhollyDeletedParagraph,
   readPropChangeXml,
   resolvePropChangeXml,
   type PropChangeRecord,

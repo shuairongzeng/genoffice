@@ -3815,7 +3815,17 @@ export function nextBookmarkIdAllocator(documentXml: string): (name: string) => 
  * drops the paragraph, reject keeps it. An existing record of the same kind
  * is left alone.
  */
-function markParagraphRevision(paragraphXml: string, kind: 'ins' | 'del', attrs: string): string {
+export const revisionAttributes = (revision: RevisionInfo): string =>
+  ` w:id="${escapeXmlAttr(revision.id ?? '0')}"` +
+  ` w:author="${escapeXmlAttr(revision.author)}"` +
+  (revision.date ? ` w:date="${escapeXmlAttr(revision.date)}"` : '') +
+  (revision.dateUtc ? ` w16du:dateUtc="${escapeXmlAttr(revision.dateUtc)}"` : '')
+
+export function markParagraphRevision(
+  paragraphXml: string,
+  kind: 'ins' | 'del',
+  attrs: string,
+): string {
   const record = `<w:${kind}${attrs}/>`
   const selfClosed = /^<w:p\/>/.test(paragraphXml)
   const open = selfClosed ? '<w:p>' : paragraphXml.slice(0, paragraphXml.indexOf('>') + 1)
