@@ -288,4 +288,10 @@ export const hi = {
   aiMindMapLayoutLeftRight: 'बाएँ से दाएँ वाले लेआउट पर स्विच करें',
   statusWords: '{n} शब्द',
   statusChars: '{n} अक्षर',
+  mdPageSizeTitle: 'कागज़ का आकार',
+  mdPageSizePortrait: 'पोर्ट्रेट',
+  mdPageSizeLandscape: 'लैंडस्केप',
+  mdThemeUserSection: 'आपकी थीम',
+  mdThemeOpenFolder: 'थीम फ़ोल्डर खोलें…',
+  sourceWrap: 'पंक्तियाँ लपेटें',
 } as const

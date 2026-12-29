@@ -52,8 +52,16 @@ export const MARKDOWN_CHANNELS = {
   saveImageAs: 'markdown:save-image-as',
   getImageHost: 'markdown:get-image-host',
   setImageHost: 'markdown:set-image-host',
+  getSourceWrap: 'markdown:get-source-wrap',
+  setSourceWrap: 'markdown:set-source-wrap',
   getMarkdownTheme: 'markdown:get-theme',
   setMarkdownTheme: 'markdown:set-theme',
+  listUserThemes: 'markdown:list-user-themes',
+  readUserTheme: 'markdown:read-user-theme',
+  openUserThemesFolder: 'markdown:open-user-themes-folder',
+  userThemesChanged: 'markdown:user-themes-changed',
+  getMarkdownPageSize: 'markdown:get-page-size',
+  setMarkdownPageSize: 'markdown:set-page-size',
   uploadImage: 'markdown:upload-image',
   viewImage: 'genoffice:view-image',
   exportRequest: 'markdown:export-request',
@@ -332,6 +340,8 @@ export interface ExportPdfRequest {
   suggestedName: string
   /** headless export mode only: write here instead of opening the save dialog */
   outPath?: string
+  /** Sheet in inches picked in the reader (#2950); absent = the stock A4 */
+  pageSize?: { width: number; height: number }
 }
 
 export type ImageExportPreparation =
@@ -348,7 +358,8 @@ export interface ImageData {
 }
 
 /** API exposed by preload to the renderer (window.markdownApi) */
-import type { MarkdownTheme } from './markdown-theme'
+import type { MarkdownTheme, UserMarkdownTheme, UserMarkdownThemeInfo } from './markdown-theme'
+import type { MarkdownPageSize } from './markdown-page'
 export interface MarkdownApi {
   /** Take the md path pending for this view (queued at tab creation); null = new untitled document */
   consumePending(): Promise<string | null>
@@ -448,9 +459,23 @@ export interface MarkdownApi {
   /** Paper theme for the editor (default = the light/dark document theme) */
   getMarkdownTheme(): Promise<MarkdownTheme>
   setMarkdownTheme(theme: MarkdownTheme): Promise<MarkdownTheme>
+  /** themes the user added as CSS files in the themes folder (genoffice#3170) */
+  listUserThemes?(): Promise<UserMarkdownThemeInfo[]>
+  /** a user theme's CSS; null when its file is gone */
+  readUserTheme?(id: UserMarkdownTheme): Promise<string | null>
+  /** create the themes folder if needed and show it in the file manager */
+  openUserThemesFolder?(): Promise<boolean>
+  /** a theme file was added, changed or removed */
+  onUserThemesChanged?(handler: () => void): () => void
+  /** The picked page geometry (view width and PDF export sheet); 'auto' = stock */
+  getMarkdownPageSize(): Promise<MarkdownPageSize>
+  setMarkdownPageSize(size: MarkdownPageSize): Promise<MarkdownPageSize>
   getImageHost(): Promise<ImageHostConfig | null>
   /** Validate and persist the image host configuration; returns null on invalid input */
   setImageHost(config: ImageHostConfig | null): Promise<ImageHostConfig | null>
+  /** Whether the source view folds long lines instead of scrolling sideways (#3098) */
+  getSourceWrap(): Promise<boolean>
+  setSourceWrap(wrap: boolean): Promise<boolean>
   /**
    * Upload one image through the configured host. Returns the public URL on
    * success; ok=false with a message when the host rejected the upload or is

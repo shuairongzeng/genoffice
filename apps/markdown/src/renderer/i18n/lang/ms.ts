@@ -290,4 +290,10 @@ export const ms = {
   aiMindMapLayoutLeftRight: 'Tukar kepada susun atur kiri ke kanan',
   statusWords: '{n} perkataan',
   statusChars: '{n} aksara',
+  mdPageSizeTitle: 'Saiz kertas',
+  mdPageSizePortrait: 'Potret',
+  mdPageSizeLandscape: 'Landskap',
+  mdThemeUserSection: 'Tema anda',
+  mdThemeOpenFolder: 'Buka folder tema…',
+  sourceWrap: 'Balut baris',
 } as const

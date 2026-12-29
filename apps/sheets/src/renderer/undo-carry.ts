@@ -58,8 +58,8 @@ export interface UndoCarry {
   redoItems: readonly unknown[]
 }
 
-/// Entries at or below the newest visual-edit step are not replayable after
-/// the session swap (closure-based); keep only the newer, pure suffix.
+/// Entries at or below the newest visual-edit step or partial-grid cell write
+/// are not replayable after the session swap; keep only the newer suffix.
 /// Applies to both stacks: they pop from the end, so entries below a visual
 /// step are unreachable without replaying it first.
 export function carriableSuffix<T extends CarriedUndoItem>(items: readonly T[]): T[] {
@@ -67,7 +67,10 @@ export function carriableSuffix<T extends CarriedUndoItem>(items: readonly T[]):
   for (let index = 0; index < items.length; index += 1) {
     const item = items[index]!
     const visual = [...item.undoMutations, ...item.redoMutations].some(
-      (mutation) => mutation.id === VISUAL_UNDO_COMMAND_ID,
+      (mutation) =>
+        mutation.id === VISUAL_UNDO_COMMAND_ID ||
+        // its values came from a partly loaded grid (undo-journal.ts)
+        (mutation.params as { uncarriable?: boolean } | undefined)?.uncarriable,
     )
     if (visual) cut = index + 1
   }

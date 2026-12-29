@@ -281,4 +281,10 @@ export const zh = {
   aiMindMapLayoutLeftRight: '切换为左右分栏布局',
   statusWords: '{n} 个字',
   statusChars: '{n} 个字符',
+  mdPageSizeTitle: '纸张大小',
+  mdPageSizePortrait: '纵向',
+  mdPageSizeLandscape: '横向',
+  mdThemeUserSection: '你的主题',
+  mdThemeOpenFolder: '打开主题文件夹…',
+  sourceWrap: '自动换行',
 } as const

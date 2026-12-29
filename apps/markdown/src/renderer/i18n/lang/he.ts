@@ -283,4 +283,10 @@ export const he = {
   aiMindMapLayoutLeftRight: 'החלף לפריסה משמאל לימין',
   statusWords: '{n} מילים',
   statusChars: '{n} תווים',
+  mdPageSizeTitle: 'גודל נייר',
+  mdPageSizePortrait: 'לאורך',
+  mdPageSizeLandscape: 'לרוחב',
+  mdThemeUserSection: 'ערכות הנושא שלך',
+  mdThemeOpenFolder: 'פתיחת תיקיית ערכות הנושא…',
+  sourceWrap: 'גלישת שורות',
 } as const

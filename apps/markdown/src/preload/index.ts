@@ -6,6 +6,8 @@ import type { ProjectApi } from '@genoffice/project-store'
 import { installDropOpenBridge } from '@genoffice/electron-utils/drop-open'
 import { AI_CHANNELS, MARKDOWN_CHANNELS } from '../shared/ipc'
 import { normalizeMarkdownTheme, type MarkdownTheme } from '../shared/markdown-theme'
+import { normalizeMarkdownPageSize, type MarkdownPageSize } from '../shared/markdown-page'
+import { normalizeSourceWrap } from '../shared/source-wrap'
 import type {
   AgentTaskCommandMessage,
   AgentTaskResultReport,
@@ -80,8 +82,32 @@ const api: MarkdownApi = {
     const result: unknown = await ipcRenderer.invoke(MARKDOWN_CHANNELS.setMarkdownTheme, theme)
     return normalizeMarkdownTheme(result)
   },
+  listUserThemes: () => ipcRenderer.invoke(MARKDOWN_CHANNELS.listUserThemes),
+  readUserTheme: (id) => ipcRenderer.invoke(MARKDOWN_CHANNELS.readUserTheme, id),
+  openUserThemesFolder: () => ipcRenderer.invoke(MARKDOWN_CHANNELS.openUserThemesFolder),
+  onUserThemesChanged: (handler) => {
+    const listener = () => handler()
+    ipcRenderer.on(MARKDOWN_CHANNELS.userThemesChanged, listener)
+    return () => ipcRenderer.removeListener(MARKDOWN_CHANNELS.userThemesChanged, listener)
+  },
+  getMarkdownPageSize: async () => {
+    const result: unknown = await ipcRenderer.invoke(MARKDOWN_CHANNELS.getMarkdownPageSize)
+    return normalizeMarkdownPageSize(result)
+  },
+  setMarkdownPageSize: async (size: MarkdownPageSize) => {
+    const result: unknown = await ipcRenderer.invoke(MARKDOWN_CHANNELS.setMarkdownPageSize, size)
+    return normalizeMarkdownPageSize(result)
+  },
   getImageHost: () => ipcRenderer.invoke(MARKDOWN_CHANNELS.getImageHost),
   setImageHost: (config) => ipcRenderer.invoke(MARKDOWN_CHANNELS.setImageHost, config),
+  getSourceWrap: async () => {
+    const result: unknown = await ipcRenderer.invoke(MARKDOWN_CHANNELS.getSourceWrap)
+    return normalizeSourceWrap(result)
+  },
+  setSourceWrap: async (wrap: boolean) => {
+    const result: unknown = await ipcRenderer.invoke(MARKDOWN_CHANNELS.setSourceWrap, wrap)
+    return normalizeSourceWrap(result)
+  },
   uploadImage: (data) => ipcRenderer.invoke(MARKDOWN_CHANNELS.uploadImage, data),
   onViewImage: (handler) => {
     const listener = (_e: Electron.IpcRendererEvent, src: string) => handler(src)

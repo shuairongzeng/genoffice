@@ -286,4 +286,10 @@ export const ar = {
   aiMindMapLayoutLeftRight: 'التبديل إلى التخطيط من اليسار إلى اليمين',
   statusWords: '{n} كلمة',
   statusChars: '{n} حرفًا',
+  mdPageSizeTitle: 'حجم الورق',
+  mdPageSizePortrait: 'عمودي',
+  mdPageSizeLandscape: 'أفقي',
+  mdThemeUserSection: 'سماتك',
+  mdThemeOpenFolder: 'فتح مجلد السمات…',
+  sourceWrap: 'التفاف الأسطر',
 } as const

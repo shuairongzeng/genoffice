@@ -11,7 +11,7 @@ import {
   useAiPanelPrefs,
 } from '@genoffice/ui'
 import { boundChatHistory, MAX_CHAT_ENTRIES } from '@genoffice/ui/chat-retention'
-import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, type SetStateAction } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from 'react'
 import {
   AgentLoop,
@@ -196,6 +196,8 @@ function AttachmentList({
 }
 
 const MAX_SNAPSHOTS = 20
+const MAX_SNAPSHOT_BYTES = 25 * 1024 * 1024
+const MIN_SNAPSHOTS = 3
 const TOOL_OUTPUT_MAX_CHARS = 2000
 /** cap on the SELECTION skill variable (agent-core's guidance: ≤ 500 chars is plenty) */
 const SKILL_SELECTION_MAX_CHARS = 500
@@ -225,6 +227,18 @@ function buildSkillVars(access: HtmlDocAccess, lang: Lang, hideSelection: boolea
     fileName: access.getFilePath()?.replace(/^.*[/\\]/, ''),
     selection,
   })
+}
+
+function trimSnapshots<T extends { doc: { text: string } }>(next: T[]): T[] {
+  const capped = next.slice(-MAX_SNAPSHOTS)
+  let totalBytes = 0
+  for (let i = capped.length - 1; i >= 0; i--) {
+    totalBytes += capped[i].doc.text.length * 2
+    if (totalBytes > MAX_SNAPSHOT_BYTES && capped.length - i > MIN_SNAPSHOTS) {
+      return capped.slice(i + 1)
+    }
+  }
+  return capped
 }
 
 interface ToolActivity {
@@ -319,7 +333,7 @@ const MODEL_BRIDGE: AiModelPickerBridge = {
   openModelSettings: () => window.htmlApi.openAiModelSettings().catch(() => {}),
 }
 
-export function AiPanel({
+export const AiPanel = memo(function AiPanel({
   deps,
   filePath,
   preset,
@@ -928,9 +942,7 @@ export function AiPanel({
               hour: '2-digit',
               minute: '2-digit',
             })
-            setSnapshots((prev) =>
-              [...prev, { label, time, doc: snapshotBefore }].slice(-MAX_SNAPSHOTS),
-            )
+            setSnapshots((prev) => trimSnapshots([...prev, { label, time, doc: snapshotBefore }]))
           }
           const activity: ToolActivity = {
             name: call.name,
@@ -1868,7 +1880,7 @@ export function AiPanel({
       </div>
     </aside>
   )
-}
+})
 
 /** Step-row status icons (timeline glyphs, unified with the other apps) */
 function StepIcon({ status }: { status: 'running' | 'done' | 'error' }) {

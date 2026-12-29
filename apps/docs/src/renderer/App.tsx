@@ -761,7 +761,7 @@ import {
   saveCommentsMode,
   type CommentsMode,
 } from './components/comments-mode'
-import { StylesPane } from './components/StylesPane'
+import { StylesPane, type StylesPaneHandle } from './components/StylesPane'
 import { useStoredFlag } from './stored-flag'
 import { Ruler, rulerDims } from './components/Ruler'
 import { RulerBar, rulerBarHeight } from './components/RulerBar'
@@ -1442,6 +1442,7 @@ export function App() {
   // Contextual mode opens the panel for a composer or a focus the margin cannot host; it stays until closed
   const [commentPanelOpen, setCommentPanelOpen] = useState(false)
   const [showStylesPane, setShowStylesPane] = useState(false)
+  const stylesPaneRef = useRef<StylesPaneHandle>(null)
   const [showSelectionPane, setShowSelectionPane] = useState(false)
   const [showCitationsPane, setShowCitationsPane] = useState(false)
   const [commentFocus, setCommentFocus] = useState<{
@@ -1901,6 +1902,9 @@ export function App() {
   const zoteroControllerRef = useRef<ZoteroDocumentController | null>(null)
   const editor = useEditor({
     extensions: editorExtensions,
+    // Nothing subscribes to Tiptap's delete event. Computing it replays every
+    // edit and compares all changed ranges against one another after Replace All.
+    enableCoreExtensions: { delete: false },
     content: { type: 'doc', content: [{ type: 'docParagraph' }] },
     editorProps: {
       // Word checks spelling as you type by default; user toggle in Review → Spelling.
@@ -10363,6 +10367,11 @@ export function App() {
         onCommand={runCommand}
         editTarget={editTarget}
         styles={ribbonStyles}
+        onStyleContextMenu={(info, x, y) => {
+          setShowStylesPane(true)
+          // the pane may have been closed: open it first, then show its menu at the click
+          setTimeout(() => stylesPaneRef.current?.openMenuFor(info, x, y), 0)
+        }}
         docDefaults={doc?.parsed.docDefaults}
         documentListPresets={documentLists}
         recentListPresets={recentLists}
@@ -10854,6 +10863,7 @@ export function App() {
             )}
             {doc && showStylesPane && (
               <StylesPane
+                ref={stylesPaneRef}
                 editor={editor}
                 styles={ribbonStyles}
                 docDefaults={doc.parsed.docDefaults}

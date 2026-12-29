@@ -9,6 +9,7 @@ import { executeOps, opNames } from './ops'
 import { clipExcerpt, repliesOf, resolveCommentAnchor } from './comment-ops'
 import { redactTextBetween } from './redact-view'
 import { insertPictureAtSelection } from '../editor/insert-picture'
+import { storablePictureUrl, type StoredPictureMime } from '../editor/picture-decode'
 import {
   PAGE_SETUP_TOOL,
   SECTION_BREAK_TOOL,
@@ -1049,17 +1050,39 @@ async function executeAsyncTool(
 
 /** magic-byte sniff: the fetch handler's content-type mapping defaults unknown
  *  types to jpeg, and a webp/svg mislabeled as jpeg breaks the exported docx */
-export function sniffImageMime(base64: string): 'image/png' | 'image/jpeg' | 'image/gif' | null {
+export function sniffImageMime(
+  base64: string,
+): StoredPictureMime | 'image/bmp' | 'image/webp' | 'image/tiff' | null {
   let head: string
   try {
-    head = atob(base64.slice(0, 12))
+    head = atob(base64.slice(0, 16))
   } catch {
     return null
   }
   if (head.startsWith('\x89PNG')) return 'image/png'
   if (head.startsWith('GIF8')) return 'image/gif'
   if (head.charCodeAt(0) === 0xff && head.charCodeAt(1) === 0xd8) return 'image/jpeg'
+  if (head.startsWith('RIFF') && head.slice(8, 12) === 'WEBP') return 'image/webp'
+  if (head.startsWith('BM')) return 'image/bmp'
+  if (head.startsWith('II*\0') || head.startsWith('MM\0*')) return 'image/tiff'
   return null
+}
+
+/**
+ * A fetched or generated picture in a form the document can hold: PNG, JPEG and
+ * GIF as they are; BMP, WebP and TIFF redrawn as PNG, as manual insertion does.
+ * Null for anything else, or bytes that cannot be read.
+ */
+export async function embeddablePicture(
+  base64: string,
+): Promise<{ base64: string; mime: StoredPictureMime } | null> {
+  const mime = sniffImageMime(base64)
+  if (!mime) return null
+  if (mime === 'image/png' || mime === 'image/jpeg' || mime === 'image/gif')
+    return { base64, mime }
+  const url = await storablePictureUrl(`data:${mime};base64,${base64}`)
+  if (!url) return null
+  return { base64: url.slice(url.indexOf(',') + 1), mime: 'image/png' }
 }
 
 /** set_watermark with an image: download / decode, then hand the measured bytes to the store */
@@ -1082,17 +1105,21 @@ async function setPictureWatermark(
       summary,
       'download failed (the image host refused or the link expired); do not retry this URL — pick a different result from the image search or search again',
     )
-  const mime = sniffImageMime(fetched.base64)
-  if (!mime) return fail(summary, 'unsupported image format (only png/jpg/gif can be embedded)')
+  const picture = await embeddablePicture(fetched.base64)
+  if (!picture)
+    return fail(
+      summary,
+      'unsupported image format (only png/jpg/gif/webp/bmp/tiff can be embedded)',
+    )
   let natural: { width: number; height: number }
   try {
-    natural = await imageSizeOf(`data:${mime};base64,${fetched.base64}`)
+    natural = await imageSizeOf(`data:${picture.mime};base64,${picture.base64}`)
   } catch {
     return fail(summary, 'the image could not be decoded')
   }
   const resolved = resolvePictureWatermark(call.input, {
-    base64: fetched.base64,
-    mime,
+    base64: picture.base64,
+    mime: picture.mime,
     widthPx: natural.width,
     heightPx: natural.height,
   })
@@ -1133,18 +1160,22 @@ async function insertPicture(
       summary,
       'download failed (the image host refused or the link expired); do not retry this URL — pick a different result from the image search or search again',
     )
-  const mime = sniffImageMime(fetched.base64)
-  if (!mime) return fail(summary, 'unsupported image format (only png/jpg/gif can be embedded)')
+  const picture = await embeddablePicture(fetched.base64)
+  if (!picture)
+    return fail(
+      summary,
+      'unsupported image format (only png/jpg/gif/webp/bmp/tiff can be embedded)',
+    )
   let natural: { width: number; height: number }
   try {
-    natural = await imageSizeOf(`data:${mime};base64,${fetched.base64}`)
+    natural = await imageSizeOf(`data:${picture.mime};base64,${picture.base64}`)
   } catch {
     return fail(summary, 'the image could not be decoded')
   }
   if (signal?.aborted) return fail(summary, 'stopped by the user; the picture was not inserted')
   const built = pictureNode({
-    base64: fetched.base64,
-    mime,
+    base64: picture.base64,
+    mime: picture.mime,
     naturalWidth: natural.width,
     naturalHeight: natural.height,
     width: call.input.width,
@@ -1182,14 +1213,14 @@ async function insertImageFromUrl(
       labels.failLabel,
       'download failed (the image host refused or the link expired); do not retry this URL — pick a different result from the image search or search again',
     )
-  const mime = sniffImageMime(fetched.base64)
-  if (!mime) {
+  const picture = await embeddablePicture(fetched.base64)
+  if (!picture) {
     return fail(
       labels.failLabel,
-      'unsupported image format (only png/jpg/gif can be embedded) — pick a different image',
+      'unsupported image format (only png/jpg/gif/webp/bmp/tiff can be embedded) — pick a different image',
     )
   }
-  const dataUrl = `data:${mime};base64,${fetched.base64}`
+  const dataUrl = `data:${picture.mime};base64,${picture.base64}`
   try {
     const natural = await imageSizeOf(dataUrl)
     if (signal?.aborted)
@@ -1203,8 +1234,8 @@ async function insertImageFromUrl(
     const userEditedDuringFetch = editedExternally(editor)
     insertPictureAtSelection(editor, {
       dataUrl,
-      base64: fetched.base64,
-      mime,
+      base64: picture.base64,
+      mime: picture.mime,
       widthPx: w,
       heightPx: h,
       label: labels.blockLabel,

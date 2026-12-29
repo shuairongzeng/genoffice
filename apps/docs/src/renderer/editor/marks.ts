@@ -7,7 +7,9 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { cssRunFontFamily, wordSlotFaces } from '../text-layout/font-rules'
 import { t } from '../i18n/locale'
 import { dkBackground } from './dark-page'
+import { containsNode } from './local-edit'
 import { runBorderDecls } from './run-border'
+import { isBulkEdit } from './touched-blocks'
 import { eaLayoutDecls, fitTextDecls, parseEaLayoutAttr } from './asian-layout'
 import { fillInk } from './shading-ink'
 import { textColorDecls } from './text-color'
@@ -933,7 +935,13 @@ export const FormatOffClearExtension = Extension.create({
           }
 
           const docTrs = trs.filter((t) => t.docChanged)
-          if (docTrs.length) {
+          // On bulk edits, one scan can rule out conflicts before the quadratic
+          // getChangedRanges call. Only ever repair runs in the changed ranges.
+          if (
+            docTrs.length &&
+            (!docTrs.some(isBulkEdit) ||
+              containsNode(state.doc, (node) => node.isText && clearedAttrs(node.marks) !== null))
+          ) {
             const transform = combineTransactionSteps(oldState.doc, [...docTrs])
             for (const { newRange } of getChangedRanges(transform)) {
               state.doc.nodesBetween(newRange.from, newRange.to, (node, pos) => {

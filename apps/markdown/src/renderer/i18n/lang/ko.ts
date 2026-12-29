@@ -287,4 +287,10 @@ export const ko = {
   aiMindMapLayoutLeftRight: '왼쪽에서 오른쪽 레이아웃으로 전환',
   statusWords: '{n}단어',
   statusChars: '{n}자',
+  mdPageSizeTitle: '용지 크기',
+  mdPageSizePortrait: '세로',
+  mdPageSizeLandscape: '가로',
+  mdThemeUserSection: '내 테마',
+  mdThemeOpenFolder: '테마 폴더 열기…',
+  sourceWrap: '줄 바꿈',
 } as const

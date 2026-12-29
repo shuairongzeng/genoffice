@@ -324,6 +324,8 @@ interface RibbonProps {
   showNav: boolean
   /** Home > Styles > Styles Pane (Word for Mac) */
   showStylesPane?: boolean
+  /** right-click a Quick Style card: open the Styles pane's Modify/Update/New menu */
+  onStyleContextMenu?: (info: StyleInfo, x: number, y: number) => void
   commentCount: number
   /** unresolved root comments (drives the AI resolve-comments action) */
   openCommentCount: number
@@ -670,6 +672,7 @@ function RibbonInner({
   onTableDialog,
   tableGridlines,
   styles,
+  onStyleContextMenu,
   docDefaults,
   onOpen,
   onSave,
@@ -1554,6 +1557,12 @@ function RibbonInner({
               data-tip={label}
               data-style-id={info.styleId}
               onClick={() => apply(info)}
+              onContextMenu={(e) => {
+                if (!onStyleContextMenu || !canEdit || (!isChar && !!sub)) return
+                e.preventDefault()
+                e.stopPropagation()
+                onStyleContextMenu(info, e.clientX, e.clientY)
+              }}
             >
               <span className="style-card-preview" style={stylePreviewCss(info, docDefaults)}>
                 {isChar ? 'Aa' : t('ribbonStylePreview')}
