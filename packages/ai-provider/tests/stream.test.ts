@@ -1920,4 +1920,21 @@ describe('parseToolInput', () => {
     expect(r.error).toBeUndefined()
     expect(r.input).toEqual({ a: '„nyitva', b: 'x "y" z' })
   })
+
+  it('rejects malformed or truncated low-9 quote payloads and stays idempotent across calls', () => {
+    const swallowed = '{"title":"Az „Minta", "next":"value"}'
+    const first = parseToolInput(swallowed)
+    const second = parseToolInput(swallowed)
+    expect(second).toEqual(first)
+    expect(first.input).toEqual({ title: 'Az „Minta', next: 'value' })
+
+    const truncated = '{"title":"Az „Minta Kft'
+    const truncRes = parseToolInput(truncated)
+    expect(truncRes.error).toBeTruthy()
+    expect(truncRes.input).toEqual({})
+
+    const malformed = '{"a":"„open", "b":}'
+    expect(parseToolInput(malformed).error).toBeTruthy()
+    expect(parseToolInput(malformed).input).toEqual({})
+  })
 })

@@ -1775,12 +1775,21 @@ export async function recalcWorkbook(path: string, outputPath: string): Promise<
   }
 }
 
+/** Look up a zip entry by exact path first, then case-insensitively (handles uppercase `.RELS`). */
+function zipFileCaseInsensitive(zip: JSZip, target: string): JSZip.JSZipObject | null {
+  const exact = zip.file(target)
+  if (exact) return exact
+  const lower = target.toLowerCase()
+  const match = Object.keys(zip.files).find((name) => name.toLowerCase() === lower)
+  return match ? zip.file(match) : null
+}
+
 /**
  * Ensures formula cells that evaluate to the empty string carry `t="str"` and
  * an empty `<v></v>` cache in the saved archive, keeping CLI recalc independent
  * from changes in `@genoffice/xlsx-gateway`.
  */
-async function cacheEmptyFormulaStrings(
+export async function cacheEmptyFormulaStrings(
   source: Buffer,
   formulaValues: readonly SheetFormulaValues[],
 ): Promise<Buffer<ArrayBuffer> | null> {
@@ -1798,8 +1807,9 @@ async function cacheEmptyFormulaStrings(
   }
   if (emptyBySheet.size === 0) return null
   const zip = await loadUserZip(source)
-  const workbook = (await zip.file('xl/workbook.xml')?.async('string')) ?? ''
-  const relationships = (await zip.file('xl/_rels/workbook.xml.rels')?.async('string')) ?? ''
+  const workbook = (await zipFileCaseInsensitive(zip, 'xl/workbook.xml')?.async('string')) ?? ''
+  const relationships =
+    (await zipFileCaseInsensitive(zip, 'xl/_rels/workbook.xml.rels')?.async('string')) ?? ''
   const targets = new Map(
     parseRelationships(relationships)
       .filter((rel) => rel.id !== undefined && !rel.external)
@@ -1811,7 +1821,7 @@ async function cacheEmptyFormulaStrings(
     if (!addrs || !element.relationshipId) continue
     const part = targets.get(element.relationshipId)
     if (!part) continue
-    const file = zip.file(part)
+    const file = zipFileCaseInsensitive(zip, part)
     if (!file) continue
     const xml = await file.async('string')
     const updated = xml.replace(
@@ -1829,7 +1839,7 @@ async function cacheEmptyFormulaStrings(
         return `<c ${cleanedAttrs} t="str">${kept}<v></v></c>`
       },
     )
-    if (updated !== xml) zip.file(part, updated)
+    if (updated !== xml) zip.file(file.name, updated)
   }
   if (!changed) return null
   return Buffer.from(await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }))
@@ -1846,14 +1856,15 @@ function holdsValue(cached: CachedFormulaValue | undefined): boolean {
 }
 
 /** Every formula cell of the workbook as the file caches it: how many, those caching an error, those caching nothing. */
-async function scanFormulaCaches(source: Buffer): Promise<{
+export async function scanFormulaCaches(source: Buffer): Promise<{
   formulas: number
   errors: Record<string, string[]>
   uncached: string[]
 }> {
   const zip = await loadUserZip(source)
-  const workbook = (await zip.file('xl/workbook.xml')?.async('string')) ?? ''
-  const relationships = (await zip.file('xl/_rels/workbook.xml.rels')?.async('string')) ?? ''
+  const workbook = (await zipFileCaseInsensitive(zip, 'xl/workbook.xml')?.async('string')) ?? ''
+  const relationships =
+    (await zipFileCaseInsensitive(zip, 'xl/_rels/workbook.xml.rels')?.async('string')) ?? ''
   const targets = new Map(
     parseRelationships(relationships)
       .filter((rel) => rel.id !== undefined && !rel.external)
@@ -1866,13 +1877,15 @@ async function scanFormulaCaches(source: Buffer): Promise<{
   for (const element of parseSheetElements(workbook)) {
     const part = element.relationshipId ? targets.get(element.relationshipId) : undefined
     if (part === undefined) continue
-    const xml = (await zip.file(part)?.async('string')) ?? ''
+    const xml = (await zipFileCaseInsensitive(zip, part)?.async('string')) ?? ''
     for (const match of xml.matchAll(cellPattern)) {
       if (!/<f\b/.test(match[0])) continue
       formulas += 1
       const opening = /^<c\b([^>]*)>/.exec(match[0])?.[1] ?? ''
       const at = `${element.name}!${/\br="([^"]+)"/.exec(opening)?.[1] ?? '?'}`
-      const value = /<v\b[^>]*>([\s\S]*?)<\/v>/.exec(match[0])?.[1]
+      // Match both <v></v> and self-closing <v/> so empty cached strings stay counted as cached
+      const valueMatch = /<v\b[^>]*\/>|<v\b[^>]*>([\s\S]*?)<\/v>/.exec(match[0])
+      const value = valueMatch ? (valueMatch[1] ?? '') : undefined
       const type = /\bt="(\w+)"/.exec(opening)?.[1]
       if (!holdsValue({ type, text: value })) uncached.push(at)
       else if (type === 'e') (errors[decodeXmlText(value!)] ??= []).push(at)

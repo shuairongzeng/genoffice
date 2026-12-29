@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, extname, isAbsolute, join, resolve } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { assertAllowed, readInput, type PathContext } from '../fs'
 import { CliError, EXIT } from '../result'
 import { exportViaApp } from './app-export'
@@ -80,6 +80,7 @@ export async function renderToPngs(
     if (tmpPdf) await exportViaApp(path, 'pdf', tmpPdf, { env: ctx.env, log: opts.log })
     const stem = basename(path, extname(path))
     const files: RenderedFile[] = []
+    let createdRoot: string | undefined
     // each page is written as soon as it is rendered, so only one PNG is held
     // at a time (genoffice#2788); the folder appears with the first page
     try {
@@ -87,7 +88,9 @@ export async function renderToPngs(
         readInput(tmpPdf ?? path),
         opts.scale,
         (p) => {
-          if (files.length === 0) mkdirSync(opts.outDir, { recursive: true })
+          if (files.length === 0 && !existsSync(opts.outDir)) {
+            createdRoot = mkdirSync(opts.outDir, { recursive: true })
+          }
           const out = join(opts.outDir, `${stem}-${String(p.index + 1).padStart(2, '0')}.png`)
           writeFileSync(out, p.png)
           files.push({ page: p.index, path: out, width: p.width, height: p.height })
@@ -96,8 +99,24 @@ export async function renderToPngs(
         opts.range,
       )
     } catch (err) {
-      // a page that fails to render leaves nothing behind, as before
+      // a page that fails to render leaves nothing behind, including folders we created
       for (const f of files) rmSync(f.path, { force: true })
+      if (createdRoot) {
+        let dir = resolve(opts.outDir)
+        const stop = resolve(createdRoot)
+        while (existsSync(dir)) {
+          try {
+            if (readdirSync(dir).length > 0) break
+            rmdirSync(dir)
+          } catch {
+            break
+          }
+          if (dir === stop) break
+          const parent = dirname(dir)
+          if (parent === dir) break
+          dir = parent
+        }
+      }
       throw err
     }
     return files

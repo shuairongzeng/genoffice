@@ -129,4 +129,37 @@ describe('Markdown math', () => {
     const out = html('$<img src=x onerror=alert(1)>$')
     expect(out).not.toContain('<img')
   })
+
+  it('blocks untrusted KaTeX commands and caps macro expansion', () => {
+    const unsafe = [
+      '$\\href{javascript:alert(1)}{click}$',
+      '$\\url{https://evil.example}$',
+      '$\\htmlClass{bad}{x}$',
+      '$\\htmlId{bad}{x}$',
+      '$\\htmlData{foo=bar}{x}$',
+      '$\\includegraphics{x.png}$',
+      '$$\\def\\a{\\a}\\a$$',
+    ]
+    for (const src of unsafe) {
+      const out = html(src)
+      expect(out, src).not.toContain('<a ')
+      expect(out, src).not.toContain('<script')
+      expect(out, src).not.toContain('<img')
+      expect(out, src).not.toMatch(/\son[a-z]+=/i)
+      expect(out, src).not.toContain('href=')
+    }
+  })
+
+  it('handles lone surrogates, RTL marks, streaming prefixes, and repeated renders idempotently', () => {
+    const tricky = 'prefix \uD800 \u202E $x_1 + y_2$ \u200B suffix'
+    const first = html(tricky)
+    const second = html(tricky)
+    expect(second).toBe(first)
+    expect(first).toContain('class="katex"')
+
+    const full = 'Euler: $$e^{i\\pi}+1=0$$ done'
+    for (let i = 1; i <= full.length; i++) {
+      expect(() => html(full.slice(0, i))).not.toThrow()
+    }
+  })
 })

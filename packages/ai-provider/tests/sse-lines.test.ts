@@ -183,4 +183,34 @@ describe('sseLines', () => {
       for await (const _line of sseLines(body)) void _line
     }).rejects.toThrow(/buffer limit/)
   })
+
+  it('cancels and releases the reader when abandoned mid-UTF-8 partial line without newline', async () => {
+    let cancelled = false
+    const encoder = new TextEncoder()
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        // Yield one complete line followed by the first 2 bytes of U+4E2D with no LF
+        controller.enqueue(encoder.encode('data: ok\n'))
+        controller.enqueue(new Uint8Array([0xe4, 0xb8]))
+      },
+      cancel() {
+        cancelled = true
+      },
+    })
+    const gen = sseLines(body)
+    const first = await gen.next()
+    expect(first.value).toBe('data: ok')
+    await gen.return(undefined)
+    expect(cancelled).toBe(true)
+    expect(() => body.getReader()).not.toThrow()
+  })
+
+  it('handles repeated empty streams cleanly', async () => {
+    for (let i = 0; i < 2; i++) {
+      const body = new ReadableStream<Uint8Array>({ start: (c) => c.close() })
+      const lines: string[] = []
+      for await (const line of sseLines(body)) lines.push(line)
+      expect(lines).toEqual([])
+    }
+  })
 })

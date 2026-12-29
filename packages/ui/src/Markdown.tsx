@@ -76,6 +76,7 @@ function typeset(tex: string, displayMode: boolean): string | null {
       throwOnError: true,
       displayMode,
       strict: 'ignore',
+      trust: false,
       maxSize: 20,
       maxExpand: 1000,
     })

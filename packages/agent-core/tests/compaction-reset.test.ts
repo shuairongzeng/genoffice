@@ -192,4 +192,25 @@ describe('AgentLoop reset during compaction', () => {
       turnLimit: false,
     })
   })
+
+  it('stays idempotent when cancel is called twice during compaction', async () => {
+    const { loop, calls, onDone, onUsage, summary } = await startCompaction()
+    const historyBefore = loop.messages.map((m) => ({ ...m }))
+
+    summary.callbacks.onDelta('Partial')
+    loop.cancel()
+    loop.cancel()
+    expect(summary.cancel).toHaveBeenCalled()
+    await flush()
+
+    expect(loop.messages).toEqual(historyBefore)
+    expect(loop.busy).toBe(false)
+    expect(calls).toHaveLength(3)
+    expect(onUsage).not.toHaveBeenCalled()
+    expect(onDone).toHaveBeenCalledExactlyOnceWith({
+      text: '',
+      cancelled: true,
+      turnLimit: false,
+    })
+  })
 })
