@@ -2438,6 +2438,8 @@ export function setPPrChange(rawPPr: string, changeJson: string): string {
  * paragraph properties pass through byte-identical instead of being rebuilt.
  */
 export function generateParagraphXml(block: GeneratedBlock, ctx: GenerateContext): string {
+  if (block.rawParagraph)
+    return `${block.rawParagraph.open}${block.rawPPr ?? ''}${block.rawParagraph.content}</w:p>`
   const crossStarts = (block.commentStarts ?? [])
     .map((id) => `<w:commentRangeStart w:id="${escapeXmlAttr(id)}"/>`)
     .join('')

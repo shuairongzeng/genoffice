@@ -408,6 +408,7 @@ export {
   type RevisionXmlResult,
   type RevisionXmlType,
 } from './revision-xml'
+export { patchParagraphText } from './paragraph-text-patch'
 export {
   resolveParagraphProps,
   resolveCtxOf,
