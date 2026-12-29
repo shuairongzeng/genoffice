@@ -501,6 +501,9 @@ import { installIrrFix } from './irr-function'
 import { installLargeSamples } from './large-samples'
 import { installOffsetFix } from './offset-function'
 import { installFailedFormulaFix } from './failed-formula'
+import { installNumberLiterals } from './number-literals'
+import { installEmptyMaxArgumentFix } from './empty-max-argument'
+import { installYearfracFix } from './yearfrac-function'
 import { installRateFallback } from './rate-function'
 import {
   handleRibbonCommand as handleRibbonCommandImpl,
@@ -2653,6 +2656,12 @@ export function App({
     const offsetDisposable = installOffsetFix(runtime)
     // One formula that fails doesn't stop all the others.
     const failedFormulaDisposable = installFailedFormulaFix(runtime)
+    // Take 0.50 in a formula for a number.
+    const numberLiteralsDisposable = installNumberLiterals(runtime)
+    // Count the empty argument of MAX and MIN as 0.
+    const emptyMaxArgumentDisposable = installEmptyMaxArgumentFix(runtime)
+    // YEARFRAC actual/actual counts one whole year as 1.
+    const yearfracDisposable = installYearfracFix(runtime)
     // GROUPBY/PIVOTBY with Excel's bare-function argument shape.
     const excel365AggregatorsDisposable = installExcel365Aggregators(runtime)
     const excel365Disposable = installExcel365Functions(runtime)
@@ -4126,6 +4135,9 @@ export function App({
       dbFunctionDisposable.dispose()
       offsetDisposable.dispose()
       failedFormulaDisposable.dispose()
+      numberLiteralsDisposable.dispose()
+      emptyMaxArgumentDisposable.dispose()
+      yearfracDisposable.dispose()
       excel365AggregatorsDisposable.dispose()
       excel365Disposable.dispose()
       criteriaCompareCacheDisposable.dispose()
