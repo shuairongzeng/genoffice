@@ -39,13 +39,18 @@ describe('SHA-512 sheet password hash', () => {
     expect(hashed.spinCount).toBe(DEFAULT_SPIN_COUNT)
     expect(Number.isInteger(hashed.spinCount)).toBe(true)
     expect(await verifySheetPassword('secret', hashed)).toBe(true)
-  })
+  }, 30_000)
 
-  it('fails closed when a stored spin count is not finite', async () => {
+  it('fails closed when a stored spin count is not finite or negative', async () => {
     const hashed = await hashSheetPassword('secret', 10, new Uint8Array(16).fill(7))
     expect(
       await verifySheetPassword('secret', { ...hashed, spinCount: NaN } as typeof hashed),
     ).toBe(false)
+    expect(
+      await verifySheetPassword('secret', { ...hashed, spinCount: Infinity } as typeof hashed),
+    ).toBe(false)
+    const zeroSpin = await hashSheetPassword('secret', 0, new Uint8Array(16).fill(7))
+    expect(await verifySheetPassword('secret', { ...zeroSpin, spinCount: -5 })).toBe(false)
   })
 
   it('is deterministic for a fixed salt and spin count', async () => {

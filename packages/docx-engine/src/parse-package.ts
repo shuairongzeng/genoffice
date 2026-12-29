@@ -134,10 +134,10 @@ async function commentImageOf(zip: JSZip, comment: XNode): Promise<CommentImage 
   // metacharacter would throw and fail the whole open), and anchor Id=" on
   // whitespace so TargetId="…" and friends cannot false-match
   const relIdRe = relId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const relRe = new RegExp(`<Relationship\\b[^>]*\\sId="${relIdRe}"[^>]*/>`)
+  const relRe = new RegExp(`<Relationship\\b[^>]*\\sId=(["'])${relIdRe}\\1[^>]*\\/?>`)
   const rel = relRe.exec(relsXml)?.[0]
-  const target = rel ? /Target="([^"]+)"/.exec(rel)?.[1] : undefined
-  if (!target || /TargetMode="External"/.test(rel ?? '')) return undefined
+  const target = rel ? /\sTarget=(["'])([^"']+)\1/.exec(rel)?.[2] : undefined
+  if (!target || /\sTargetMode=(["'])External\1/i.test(rel ?? '')) return undefined
   const mediaPath = `word/${target.replace(/^\//, '').replace(/^word\//, '')}`
   const mediaFile = zip.file(mediaPath)
   if (!mediaFile) return undefined

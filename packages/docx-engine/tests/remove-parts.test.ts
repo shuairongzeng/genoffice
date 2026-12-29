@@ -240,6 +240,23 @@ describe('remove_parts package scrub', () => {
     expect(rels).toContain('styles.xml')
   })
 
+  it('removes an uppercase .RELS part alongside its owner and stays idempotent on 2x save', async () => {
+    const bytes = await fixtureDocx()
+    const zip = await JSZip.loadAsync(bytes)
+    const itemRels = await zip.file('customXml/_rels/item1.xml.rels')!.async('string')
+    zip.remove('customXml/_rels/item1.xml.rels')
+    zip.file('customXml/_rels/item1.xml.RELS', itemRels)
+    const odd = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
+
+    const savedOnce = await saveFixture(odd, { kinds: ['customXml'], dataBinding: 'strip' })
+    const namesOnce = [...(await bytesOf(savedOnce)).keys()]
+    expect(namesOnce.some((n) => /customXml\/_rels\/item1\.xml\.rels$/i.test(n))).toBe(false)
+
+    const savedTwice = await saveFixture(savedOnce, { kinds: ['customXml'], dataBinding: 'strip' })
+    const namesTwice = [...(await bytesOf(savedTwice)).keys()].sort()
+    expect(namesTwice).toEqual(namesOnce.sort())
+  })
+
   it('removes customXml and web-extension families plus explicit paths, leaving every other part byte-identical', async () => {
     const bytes = await fixtureDocx()
     const before = await bytesOf(bytes)

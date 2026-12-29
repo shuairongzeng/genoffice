@@ -56,4 +56,21 @@ describe('comment picture relationship lookup', () => {
     expect(doc.comments.map((c) => c.id)).toContain('1')
     expect(doc.comments[0]!.author).toBe('Alice')
   })
+
+  it('resolves comment pictures from single-quoted, non-self-closing Relationship tags', async () => {
+    const docBytes = await buildCommentedDocx()
+    const zip = await JSZip.loadAsync(docBytes)
+    zip.file(
+      'word/_rels/comments.xml.rels',
+      XML_DECL +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        "<Relationship Id='rId(1)' " +
+        "Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/image' " +
+        "Target='media/image1.png'></Relationship>" +
+        '</Relationships>',
+    )
+    const parsed = await parseDocx(await zip.generateAsync({ type: 'uint8array' }))
+    expect(parsed.comments[0]!.image?.mime).toBe('image/png')
+    expect(parsed.comments[0]!.image?.base64).toBe(TINY_PNG_BASE64)
+  })
 })
