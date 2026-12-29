@@ -15,6 +15,7 @@ import {
   isButlerRetryTaskRequest,
   isButlerSteerTaskRequest,
   type ButlerActionResult,
+  type ButlerArchiveResult,
   type ButlerDelegateResult,
   type ButlerDeskSnapshot,
   type ButlerOpenDeskPayload,
@@ -81,10 +82,23 @@ function parseProbeRequest(raw: unknown): ButlerVoiceProbeRequest {
   if (raw.ttsModel !== undefined && typeof raw.ttsModel !== 'string') {
     throw new Error('Invalid butler voice probe ttsModel')
   }
+  if (raw.target !== undefined && raw.target !== 'shared' && raw.target !== 'stt' && raw.target !== 'tts') {
+    throw new Error('Invalid butler voice probe target')
+  }
+  if (
+    raw.provider !== undefined &&
+    raw.provider !== 'openai' &&
+    raw.provider !== 'omlx' &&
+    raw.provider !== 'system'
+  ) {
+    throw new Error('Invalid butler voice probe provider')
+  }
   return {
     ...(raw.baseUrl !== undefined ? { baseUrl: raw.baseUrl } : {}),
     ...(raw.apiKey !== undefined ? { apiKey: raw.apiKey } : {}),
     ...(raw.ttsModel !== undefined ? { ttsModel: raw.ttsModel } : {}),
+    ...(raw.target !== undefined ? { target: raw.target } : {}),
+    ...(raw.provider !== undefined ? { provider: raw.provider } : {}),
   }
 }
 
@@ -435,6 +449,25 @@ export function registerButlerIpc(deps: ButlerIpcDeps): void {
   })
 
   ipcMain.handle(
+    HOME_CHANNELS.butlerArchiveConversation,
+    async (event): Promise<ButlerArchiveResult> => {
+      if (!isAuthorizedSender(event.sender)) {
+        throw new Error('Unauthorized butler archive conversation request')
+      }
+      if (!deps.missionEngine) {
+        return {
+          ok: false,
+          archivedMissions: 0,
+          archivedEntries: 0,
+          memoryCount: 0,
+          error: 'Butler orchestrator is unavailable',
+        }
+      }
+      return deps.missionEngine.archiveAndStartFresh()
+    },
+  )
+
+  ipcMain.handle(
     HOME_CHANNELS.butlerApprovePlan,
     async (event, req: unknown): Promise<ButlerActionResult> => {
       if (!isAuthorizedSender(event.sender)) {
@@ -681,14 +714,25 @@ export function registerButlerIpc(deps: ButlerIpcDeps): void {
     if (!isPlainObject(patch)) return
     const hasDeskMic = typeof patch.deskMicActive === 'boolean'
     const hasTtsSpeaking = typeof patch.ttsSpeaking === 'boolean'
-    if (!hasDeskMic && !hasTtsSpeaking) return
+    const endLiveCall = patch.endLiveCall === true
+    if (!hasDeskMic && !hasTtsSpeaking && !endLiveCall) return
 
+    const now = Date.now()
     arbitrationState = {
-      deskMicActive: hasDeskMic ? (patch.deskMicActive as boolean) : arbitrationState.deskMicActive,
+      deskMicActive: endLiveCall
+        ? false
+        : hasDeskMic
+          ? (patch.deskMicActive as boolean)
+          : arbitrationState.deskMicActive,
       ttsSpeaking: hasTtsSpeaking
         ? (patch.ttsSpeaking as boolean)
         : arbitrationState.ttsSpeaking,
-      updatedAt: Date.now(),
+      updatedAt: now,
+      ...(endLiveCall
+        ? { liveCallEndedAt: now }
+        : arbitrationState.liveCallEndedAt !== undefined
+          ? { liveCallEndedAt: arbitrationState.liveCallEndedAt }
+          : {}),
     }
     deps.broadcastShell?.(HOME_CHANNELS.butlerVoiceArbitration, arbitrationState)
     deps.broadcastHud?.(HOME_CHANNELS.butlerVoiceArbitration, arbitrationState)

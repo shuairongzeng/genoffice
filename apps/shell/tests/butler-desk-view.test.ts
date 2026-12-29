@@ -1217,4 +1217,31 @@ describe('ButlerDeskView rendering and interactions', () => {
     expect(emptyExpandBtn).toBeUndefined()
     expect(emptyCard.querySelector('.butler-mission-progress')).toBeNull()
   })
+
+  it('triggers butlerArchiveConversation from the header New chat button', async () => {
+    const archiveMock = vi.fn().mockResolvedValue({
+      ok: true,
+      archivedMissions: 1,
+      archivedEntries: 2,
+      memoryCount: 1,
+    })
+    currentSnapshot = makeEmptySnapshot({
+      feed: [
+        { id: 'f-1', role: 'user', text: 'Check report', createdAt: 1000 },
+        { id: 'f-2', role: 'butler', text: 'Done checking.', createdAt: 1200 },
+      ],
+    })
+    await renderDesk({}, 'en')
+    window.aiOffice!.butlerArchiveConversation = archiveMock
+
+    const archiveBtn = host.querySelector<HTMLButtonElement>(
+      '[data-testid="butler-archive-fresh-btn"]',
+    )!
+    expect(archiveBtn).toBeTruthy()
+    await act(async () => {
+      archiveBtn.click()
+      await Promise.resolve()
+    })
+    expect(archiveMock).toHaveBeenCalledTimes(1)
+  })
 })

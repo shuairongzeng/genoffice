@@ -20,6 +20,7 @@ import {
 } from '../../shared/butler-prefs'
 import {
   DEFAULT_BUTLER_VOICE_CONFIG,
+  hasConfiguredSttEndpoint,
   normalizeButlerVoiceConfig,
 } from '../../shared/butler-voice-api'
 import type { HomeApi } from '../../shared/home-api'
@@ -86,7 +87,7 @@ function getAiOfficeApi(): Partial<HomeApi> | undefined {
 }
 
 function stripLeadingPunctuation(text: string): string {
-  return text.replace(/^[，,、\s]+/, '').trim()
+  return text.replace(/^[，,、.。:：،—\-\s]+/, '').trim()
 }
 
 /** True when the shell renderer is loaded as the floating Butler HUD (`?view=butler-hud`). */
@@ -230,6 +231,7 @@ export function ButlerHudEntry(): React.JSX.Element {
   const hudHydratedFeedRef = useRef(false)
   const hudSeenFeedIdsRef = useRef<Set<string>>(new Set())
   const hudWasChiefBusyRef = useRef(false)
+  const lastLiveCallEndedAtRef = useRef(0)
   const startActiveListenRef = useRef<(opts: { wakeAck: boolean; keepConversation?: boolean }) => Promise<void>>(
     async () => undefined,
   )
@@ -286,6 +288,28 @@ export function ButlerHudEntry(): React.JSX.Element {
     if (!trimmed) {
       lastSubmitErrorRef.current = 'empty'
       return false
+    }
+    if (conversationActiveRef.current || activeListeningRef.current) {
+      const parsed = parseFollowUpTranscript(
+        trimmed,
+        prefsRef.current.name,
+        voiceConfigRef.current.wakeAliases,
+      )
+      if (parsed.kind === 'dismiss') {
+        playWakeEarcon('cancel')
+        stopButlerSpeech()
+        getAiOfficeApi()?.reportButlerVoiceArbitration?.({ endLiveCall: true })
+        setConversationActive(false)
+        awaitingReplyRef.current = false
+        clearFollowUpTimer()
+        clearReplyFallbackTimer()
+        clearResumeListenTimer()
+        clearSilentTurnTimer()
+        stopActiveListen(false)
+        setInput('')
+        setSubmitError(null)
+        return true
+      }
     }
     const api = getAiOfficeApi()
     if (typeof api?.butlerSubmit !== 'function') {
@@ -473,6 +497,8 @@ export function ButlerHudEntry(): React.JSX.Element {
           )
           if (parsed.kind === 'dismiss') {
             playWakeEarcon('cancel')
+            stopButlerSpeech()
+            api.reportButlerVoiceArbitration?.({ endLiveCall: true })
             endConversationSession(true)
             return
           }
@@ -773,6 +799,14 @@ export function ButlerHudEntry(): React.JSX.Element {
       setArbitration(next)
       if (next.deskMicActive) {
         endConversationSession(false)
+        return
+      }
+      if (
+        typeof next.liveCallEndedAt === 'number' &&
+        next.liveCallEndedAt > lastLiveCallEndedAtRef.current
+      ) {
+        lastLiveCallEndedAtRef.current = next.liveCallEndedAt
+        endConversationSession(false)
       }
     })
     const offWakePrompt = api?.onButlerVoiceWakePrompt?.((payload) => {
@@ -902,6 +936,7 @@ export function ButlerHudEntry(): React.JSX.Element {
       !prefs.dnd &&
       !arbitration.deskMicActive &&
       !activeListening &&
+      hasConfiguredSttEndpoint(voiceConfig) &&
       typeof api?.butlerVoiceTranscribe === 'function'
 
     if (!canRunSentinel) {
@@ -961,6 +996,8 @@ export function ButlerHudEntry(): React.JSX.Element {
                 )
               ) {
                 playWakeEarcon('cancel')
+                stopButlerSpeech()
+                api?.reportButlerVoiceArbitration?.({ endLiveCall: true })
                 endConversationSession(true)
                 return
               }
@@ -1025,6 +1062,10 @@ export function ButlerHudEntry(): React.JSX.Element {
     scheduleFollowUpListen,
     setConversationActive,
     voiceConfig.wakeWordEnabled,
+    voiceConfig.provider,
+    voiceConfig.baseUrl,
+    voiceConfig.separateEndpoints,
+    voiceConfig.sttBaseUrl,
   ])
 
   useEffect(() => {

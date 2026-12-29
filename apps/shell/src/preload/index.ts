@@ -70,6 +70,7 @@ import type {
   FileSearchSettings,
   ButlerActionResult,
   ButlerApproveMissionPlanRequest,
+  ButlerArchiveResult,
   ButlerDelegateResult,
   ButlerDeskSnapshot,
   ButlerHudState,
@@ -107,7 +108,11 @@ import { normalizeForwardedAskQuery, type PendingAskQuery } from '../shared/ask-
 import { normalizeAiDock } from '../shared/desktop-geometry'
 import { normalizeAiPetPrefs } from '../shared/ai-pet-prefs'
 import { normalizeButlerPrefs } from '../shared/butler-prefs'
-import { normalizeButlerVoiceConfig } from '../shared/butler-voice-api'
+import {
+  BUTLER_TTS_FORMATS,
+  normalizeButlerVoiceConfig,
+  type ButlerTtsFormat,
+} from '../shared/butler-voice-api'
 import { PI_AGENT_CHANNELS } from '../shared/pi-agent-api'
 import type {
   PiAgentCommandInfo,
@@ -1152,6 +1157,9 @@ const homeApi: HomeApi = {
   ): Promise<ButlerActionResult> {
     return ipcRenderer.invoke(HOME_CHANNELS.butlerApprovePlan, req)
   },
+  async butlerArchiveConversation(): Promise<ButlerArchiveResult> {
+    return ipcRenderer.invoke(HOME_CHANNELS.butlerArchiveConversation)
+  },
   async butlerOpenDesk(payload?: ButlerOpenDeskPayload): Promise<void> {
     await ipcRenderer.invoke(HOME_CHANNELS.butlerOpenDesk, payload)
   },
@@ -1215,6 +1223,13 @@ const homeApi: HomeApi = {
         requestId: raw.requestId,
         type: raw.type,
         ...(chunk ? { chunk } : {}),
+        ...(typeof raw.contentType === 'string' && raw.contentType
+          ? { contentType: raw.contentType }
+          : {}),
+        ...(typeof raw.format === 'string' &&
+        (BUTLER_TTS_FORMATS as readonly string[]).includes(raw.format)
+          ? { format: raw.format as ButlerTtsFormat }
+          : {}),
         ...(typeof raw.fallbackSystem === 'boolean'
           ? { fallbackSystem: raw.fallbackSystem }
           : {}),
@@ -1268,6 +1283,9 @@ const homeApi: HomeApi = {
           typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt)
             ? raw.updatedAt
             : Date.now(),
+        ...(typeof raw.liveCallEndedAt === 'number' && Number.isFinite(raw.liveCallEndedAt)
+          ? { liveCallEndedAt: raw.liveCallEndedAt }
+          : {}),
       })
     }
     ipcRenderer.on(HOME_CHANNELS.butlerVoiceArbitration, listener)

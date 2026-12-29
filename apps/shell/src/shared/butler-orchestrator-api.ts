@@ -183,6 +183,28 @@ export interface ButlerConversationEntry {
   readonly createdAt: number
 }
 
+export type ButlerMemoryKind = 'mission' | 'conversation' | 'fact'
+
+export interface ButlerMemoryEntry {
+  readonly id: string
+  readonly kind: ButlerMemoryKind
+  readonly sourceKey: string
+  readonly title: string
+  readonly summary: string
+  readonly keywords: readonly string[]
+  readonly artifacts?: readonly string[]
+  readonly createdAt: number
+  readonly updatedAt: number
+}
+
+export interface ButlerArchiveResult {
+  readonly ok: boolean
+  readonly archivedMissions: number
+  readonly archivedEntries: number
+  readonly memoryCount: number
+  readonly error?: string
+}
+
 export interface ButlerDeskSnapshot {
   readonly chiefSessionKey: string
   readonly chiefBusy: boolean
@@ -195,6 +217,7 @@ export interface ButlerDeskSnapshot {
     readonly maxConcurrent: number
     readonly queued: number
   }
+  readonly memoryCount?: number
 }
 
 export interface ButlerDelegateResult {

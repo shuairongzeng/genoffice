@@ -257,7 +257,11 @@ describe('ButlerSettingsPane voice UI', () => {
     })
   }
 
-  it('probes oMLX endpoint and updates STT/TTS models and preset voices', async () => {
+  it('probes oMLX endpoint, updates model/voice datalists, and lets users type custom third-party IDs', async () => {
+    storedVoiceConfig = normalizeButlerVoiceConfig({
+      provider: 'omlx',
+      baseUrl: 'http://127.0.0.1:7000/v1',
+    })
     await renderSettings()
 
     const probeBtn = host.querySelector<HTMLButtonElement>('[data-testid="butler-voice-probe-btn"]')!
@@ -270,19 +274,59 @@ describe('ButlerSettingsPane voice UI', () => {
     const status = host.querySelector('[data-testid="butler-voice-probe-status"]')!
     expect(status.textContent).toContain('24ms')
 
-    const sttSelect = host.querySelector<HTMLSelectElement>('#butler-voice-stt-model')!
-    const ttsSelect = host.querySelector<HTMLSelectElement>('#butler-voice-tts-model')!
-    const voiceSelect = host.querySelector<HTMLSelectElement>('#butler-voice-preset')!
+    const sttInput = host.querySelector<HTMLInputElement>('#butler-voice-stt-model')!
+    const ttsInput = host.querySelector<HTMLInputElement>('#butler-voice-tts-model')!
+    const voiceInput = host.querySelector<HTMLInputElement>('#butler-voice-preset')!
+    const sttList = host.querySelector<HTMLDataListElement>('#butler-voice-stt-model-list')!
+    const ttsList = host.querySelector<HTMLDataListElement>('#butler-voice-tts-model-list')!
+    const voiceList = host.querySelector<HTMLDataListElement>('#butler-voice-voice-list')!
 
-    expect([...sttSelect.options].map((o) => o.value)).toContain('Qwen3-ASR-Custom')
-    expect([...ttsSelect.options].map((o) => o.value)).toContain('Qwen3-TTS-Custom-Pro')
-    expect([...voiceSelect.options].map((o) => o.value)).toEqual(['vivian', 'ryan'])
-    // Current ttsModel/ttsVoice were absent from probed list, so settings synced automatically.
-    expect(ttsSelect.value).toBe('Qwen3-TTS-Custom-Pro')
-    expect(voiceSelect.value).toBe('vivian')
+    expect([...sttList.options].map((o) => o.value)).toContain('Qwen3-ASR-Custom')
+    expect([...ttsList.options].map((o) => o.value)).toContain('Qwen3-TTS-Custom-Pro')
+    expect([...voiceList.options].map((o) => o.value)).toContain('vivian')
+    expect([...voiceList.options].map((o) => o.value)).toContain('ryan')
+    // Current oMLX ttsModel/ttsVoice were absent from probed list, so settings synced automatically.
+    expect(ttsInput.value).toBe('Qwen3-TTS-Custom-Pro')
+    expect(voiceInput.value).toBe('vivian')
+
+    // Apply SiliconFlow preset, enable separate endpoints, and type custom third-party IDs.
+    const sfPresetBtn = host.querySelector<HTMLButtonElement>(
+      '[data-testid="butler-voice-preset-siliconflow"]',
+    )!
+    await act(async () => {
+      sfPresetBtn.click()
+      await flushMicrotasks()
+    })
+    expect(voicePatches.at(-1)).toMatchObject({
+      provider: 'openai',
+      baseUrl: 'https://api.siliconflow.cn/v1',
+      ttsModel: 'FunAudioLLM/CosyVoice2-0.5B',
+      ttsFormat: 'mp3',
+    })
+
+    await act(async () => {
+      sttInput.focus()
+      setControlValue(sttInput, 'my-custom-asr-v2')
+      sttInput.blur()
+      await flushMicrotasks()
+    })
+    expect(voicePatches.at(-1)).toEqual({ sttModel: 'my-custom-asr-v2' })
+    expect(sttInput.value).toBe('my-custom-asr-v2')
+
+    const sepSwitch = switchByLabel(enT('setButlerVoiceSeparateEndpoints'))
+    await act(async () => {
+      sepSwitch.click()
+      await flushMicrotasks()
+    })
+    expect(host.querySelector('[data-testid="butler-voice-stt-endpoint-card"]')).toBeTruthy()
+    expect(host.querySelector('[data-testid="butler-voice-tts-endpoint-card"]')).toBeTruthy()
   })
 
   it('shows incomplete clone warning until audio and refText are provided, and clears cleanly', async () => {
+    storedVoiceConfig = normalizeButlerVoiceConfig({
+      provider: 'omlx',
+      baseUrl: 'http://127.0.0.1:7000/v1',
+    })
     await renderSettings()
 
     const cloneToggle = switchByLabel(enT('setButlerVoiceCloneTitle'))
@@ -660,7 +704,7 @@ describe('ButlerDeskView voice controls', () => {
 
       transcribeMock.mockResolvedValueOnce({
         ok: true,
-        text: '退下吧',
+        text: '嗯，不用了，退下吧。',
         latencyMs: 60,
       })
       await act(async () => {
@@ -669,9 +713,56 @@ describe('ButlerDeskView voice controls', () => {
       })
       expect(mockVoiceState.playWakeEarcon).toHaveBeenCalledWith('cancel')
       expect(micBtn.getAttribute('aria-pressed')).toBe('false')
+      expect(arbitrationPatches).toContainEqual({ deskMicActive: false, endLiveCall: true })
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('exits live conversation on typed dismiss command or liveCallEndedAt broadcast without delegating to LLM', async () => {
+    await renderDesk()
+
+    const micBtn = host.querySelector<HTMLButtonElement>('[data-testid="butler-desk-mic-btn"]')!
+    await act(async () => {
+      micBtn.click()
+      await flushMicrotasks()
+    })
+    expect(host.querySelector('[data-testid="butler-desk-live-bar"]')).toBeTruthy()
+
+    const input = host.querySelector<HTMLTextAreaElement>('[data-testid="butler-desk-input"]')!
+    const sendBtn = host.querySelector<HTMLButtonElement>('[data-testid="butler-desk-send-btn"]')!
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+      setter.call(input, '嗯，不用了，退下吧。')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await flushMicrotasks()
+    })
+    await act(async () => {
+      sendBtn.click()
+      await flushMicrotasks()
+    })
+    expect(delegateMock).not.toHaveBeenCalled()
+    expect(host.querySelector('[data-testid="butler-desk-live-bar"]')).toBeNull()
+    expect(arbitrationPatches).toContainEqual({ deskMicActive: false, endLiveCall: true })
+
+    // Re-open live call and verify main-process liveCallEndedAt broadcast ends it cleanly.
+    await act(async () => {
+      micBtn.click()
+      await flushMicrotasks()
+    })
+    expect(host.querySelector('[data-testid="butler-desk-live-bar"]')).toBeTruthy()
+    await act(async () => {
+      for (const listener of arbitrationListeners) {
+        listener({
+          deskMicActive: false,
+          ttsSpeaking: false,
+          updatedAt: 5000,
+          liveCallEndedAt: 5000,
+        })
+      }
+      await flushMicrotasks()
+    })
+    expect(host.querySelector('[data-testid="butler-desk-live-bar"]')).toBeNull()
   })
 
   it('shows 5-minute live session badge and hang-up control in DeskView and guards against duplicate TTS auto-speak', async () => {
@@ -736,7 +827,7 @@ describe('ButlerDeskView voice controls', () => {
       expect(mockVoiceState.playWakeEarcon).toHaveBeenCalledWith('cancel')
       expect(host.querySelector('[data-testid="butler-desk-live-bar"]')).toBeNull()
       expect(micBtn.getAttribute('aria-pressed')).toBe('false')
-      expect(arbitrationPatches).toContainEqual({ deskMicActive: false })
+      expect(arbitrationPatches).toContainEqual({ deskMicActive: false, endLiveCall: true })
     } finally {
       vi.useRealTimers()
     }
@@ -797,7 +888,19 @@ describe('ButlerHudEntry voice & wake sentinel', () => {
     })
   }
 
-  it('mounts wake sentinel, handles two-level wake command, and responds to wake prompt active listen', async () => {
+  it('mounts wake sentinel when STT is configured, skips sentinel when unconfigured, handles two-level wake command, and responds to wake prompt active listen', async () => {
+    // Unconfigured STT endpoint must not mount an idle wake-sentinel recorder.
+    await renderHud()
+    expect(host.querySelector('[data-testid="butler-hud-sentinel-badge"]')).toBeNull()
+    expect(mockVoiceState.activeCaptures).toHaveLength(0)
+
+    act(() => root.unmount())
+    root = createRoot(host)
+    storedVoiceConfig = normalizeButlerVoiceConfig({
+      provider: 'openai',
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey: 'sk-test',
+    })
     await renderHud()
 
     // Wake sentinel mounts continuously with human-voice bandpass.
@@ -869,6 +972,10 @@ describe('ButlerHudEntry voice & wake sentinel', () => {
   })
 
   it('pauses wake sentinel during desk mic arbitration and triggers listen-mode summon on bare wake word', async () => {
+    storedVoiceConfig = normalizeButlerVoiceConfig({
+      provider: 'openai',
+      baseUrl: 'https://api.openai.com/v1',
+    })
     await renderHud()
 
     const initialSentinel = mockVoiceState.activeCaptures[0]!
@@ -934,6 +1041,10 @@ describe('ButlerHudEntry voice & wake sentinel', () => {
         return () => {}
       })
 
+      storedVoiceConfig = normalizeButlerVoiceConfig({
+        provider: 'openai',
+        baseUrl: 'https://api.openai.com/v1',
+      })
       await renderHud()
 
       // Step 1: User wakes Butler with a direct command -> HUD enters active conversation wait.
@@ -1072,6 +1183,10 @@ describe('ButlerHudEntry voice & wake sentinel', () => {
         return () => {}
       })
 
+      storedVoiceConfig = normalizeButlerVoiceConfig({
+        provider: 'openai',
+        baseUrl: 'https://api.openai.com/v1',
+      })
       await renderHud()
 
       const sentinelCapture = mockVoiceState.activeCaptures[0]!
@@ -1207,6 +1322,10 @@ describe('ButlerHudEntry voice & wake sentinel', () => {
         return () => {}
       })
 
+      storedVoiceConfig = normalizeButlerVoiceConfig({
+        provider: 'openai',
+        baseUrl: 'https://api.openai.com/v1',
+      })
       await renderHud()
 
       // Push a mission awaiting plan approval -> HUD displays compact pending-plan card.
@@ -1347,6 +1466,10 @@ describe('ButlerHudEntry voice & wake sentinel', () => {
         return () => {}
       })
 
+      storedVoiceConfig = normalizeButlerVoiceConfig({
+        provider: 'openai',
+        baseUrl: 'https://api.openai.com/v1',
+      })
       await renderHud()
       expect(host.querySelector('[data-testid="butler-hud-live-bar"]')).toBeNull()
 
@@ -1437,6 +1560,10 @@ describe('ButlerHudEntry voice & wake sentinel', () => {
         return () => {}
       })
 
+      storedVoiceConfig = normalizeButlerVoiceConfig({
+        provider: 'openai',
+        baseUrl: 'https://api.openai.com/v1',
+      })
       await renderHud()
 
       // Enter live conversation via wake prompt.

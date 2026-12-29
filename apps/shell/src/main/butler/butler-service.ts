@@ -141,7 +141,7 @@ function extractSummary(lastText: string): string {
 
 function formatWithOptionalHonorific(text: string, honorific: string): string {
   if (honorific.trim().length > 0) return text.trim()
-  return text.replace(/^[\s,，、.。]+/, '').trim()
+  return text.replace(/^[\s,，、.。:：—-]+/, '').trim()
 }
 
 function isLiveStatus(status: ButlerTaskStatus): boolean {

@@ -22,6 +22,7 @@ import type { ButlerPrefs, ButlerPrefsPatch, ButlerWorkerThinkingEffort } from '
 import type {
   ButlerActionResult,
   ButlerApproveMissionPlanRequest,
+  ButlerArchiveResult,
   ButlerDelegateResult,
   ButlerDeskSnapshot,
   ButlerDesktopActionRequest,
@@ -118,6 +119,7 @@ export type {
   ButlerBriefingKind,
   ButlerBriefingRef,
   ButlerActionResult,
+  ButlerArchiveResult,
   ButlerConversationEntry,
   ButlerDecisionItem,
   ButlerDecisionKind,
@@ -1431,6 +1433,8 @@ export interface HomeApi {
   butlerSteerTask?(req: ButlerSteerTaskRequest): Promise<ButlerActionResult>
   /** Approve a proposed Chief Butler mission plan and start background dispatch (`home:butler-approve-plan`). */
   butlerApproveMissionPlan?(req: ButlerApproveMissionPlanRequest): Promise<ButlerActionResult>
+  /** Summarize terminal missions and feed into long-term memory and start a clean chat (`home:butler-archive-conversation`). */
+  butlerArchiveConversation?(): Promise<ButlerArchiveResult>
   /** Request opening the Chief Butler desktop workbench window (`home:butler-open-desk`). */
   butlerOpenDesk?(payload?: ButlerOpenDeskPayload): Promise<void>
   /** Subscribe to main-process open-desk requests inside the shell window (`home:butler-open-desk`). */
@@ -2605,6 +2609,7 @@ export const HOME_CHANNELS = {
   butlerRetryTask: 'home:butler-retry-task',
   butlerSteerTask: 'home:butler-steer-task',
   butlerApprovePlan: 'home:butler-approve-plan',
+  butlerArchiveConversation: 'home:butler-archive-conversation',
   butlerOpenDesk: 'home:butler-open-desk',
   /** Butler voice config, oMLX STT/TTS proxy, voice cloning, wake summon, and mic arbitration */
   butlerVoiceGet: 'home:butler-voice-get',

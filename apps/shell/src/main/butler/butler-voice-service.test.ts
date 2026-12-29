@@ -244,6 +244,7 @@ describe('oMLX probe, STT serial queue, and streaming TTS', () => {
     })
 
     const res = await svc.probe({
+      provider: 'omlx',
       baseUrl: 'http://127.0.0.1:7000/v1/',
       apiKey: 'secret-key',
       ttsModel: 'Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit',
@@ -296,6 +297,11 @@ describe('oMLX probe, STT serial queue, and streaming TTS', () => {
       settingsPath: () => settingsPath,
       cloneStorePath: () => clonePath,
       fetchImpl: fetchMock as unknown as typeof fetch,
+    })
+
+    writeButlerVoiceConfig(settingsPath, {
+      provider: 'omlx',
+      baseUrl: 'http://127.0.0.1:7000/v1',
     })
 
     const wavBytes = Buffer.from(createValidWavBase64('speech'), 'base64')
@@ -356,6 +362,8 @@ describe('oMLX probe, STT serial queue, and streaming TTS', () => {
     // Clone enabled without clone audio or refText must NOT send ref_audio/ref_text, and always keeps voice non-empty.
     writeButlerVoiceConfig(settingsPath, {
       provider: 'omlx',
+      baseUrl: 'http://127.0.0.1:7000/v1',
+      ttsFormat: 'wav',
       cloneEnabled: true,
       cloneRefText: '',
       ttsVoice: '',
@@ -428,7 +436,11 @@ describe('oMLX probe, STT serial queue, and streaming TTS', () => {
       fetchImpl: fetchMock as unknown as typeof fetch,
     })
 
-    writeButlerVoiceConfig(settingsPath, { fallbackToSystem: true })
+    writeButlerVoiceConfig(settingsPath, {
+      provider: 'omlx',
+      baseUrl: 'http://127.0.0.1:7000/v1',
+      fallbackToSystem: true,
+    })
 
     await svc.startTts({ requestId: 'old-tts', text: 'First utterance' }, (ev) => eventsOld.push(ev))
     await new Promise((resolve) => setTimeout(resolve, 15))
@@ -448,7 +460,7 @@ describe('oMLX probe, STT serial queue, and streaming TTS', () => {
     })
   })
 
-  it('enforces 8s first-byte timeout on stalled TTS stream', async () => {
+  it('enforces 15s first-byte timeout on stalled TTS stream', async () => {
     vi.useFakeTimers()
     const events: ButlerTtsStreamEvent[] = []
 
@@ -466,11 +478,16 @@ describe('oMLX probe, STT serial queue, and streaming TTS', () => {
       fetchImpl: fetchMock as unknown as typeof fetch,
     })
 
+    writeButlerVoiceConfig(settingsPath, {
+      provider: 'openai',
+      baseUrl: 'https://api.openai.com/v1',
+    })
+
     await svc.startTts({ requestId: 'timeout-tts', text: 'Testing timeout' }, (ev) =>
       events.push(ev),
     )
 
-    await vi.advanceTimersByTimeAsync(8100)
+    await vi.advanceTimersByTimeAsync(15100)
     expect(events).toHaveLength(1)
     expect(events[0]).toMatchObject({
       requestId: 'timeout-tts',
@@ -505,6 +522,11 @@ describe('oMLX probe, STT serial queue, and streaming TTS', () => {
       fetchImpl: fetchMock as unknown as typeof fetch,
     })
 
+    writeButlerVoiceConfig(settingsPath, {
+      provider: 'omlx',
+      baseUrl: 'http://127.0.0.1:7000/v1',
+    })
+
     await svc.startTts({ requestId: 'total-timeout-tts', text: 'Long stream' }, (ev) =>
       totalEvents.push(ev),
     )
@@ -526,6 +548,105 @@ describe('oMLX probe, STT serial queue, and streaming TTS', () => {
     svc.stopTts('manual-stop-tts')
     await vi.advanceTimersByTimeAsync(500)
     expect(stopEvents.map((e) => e.type)).toEqual(['chunk'])
+  })
+
+  it('supports third-party OpenAI-compatible TTS/STT, split endpoints, optional API keys, and 404 /models tolerance', async () => {
+    const calls: Array<{ url: string; headers: Record<string, string>; body?: Record<string, unknown> }> = []
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      const headers = (init?.headers ?? {}) as Record<string, string>
+      let body: Record<string, unknown> | undefined
+      if (typeof init?.body === 'string') {
+        body = JSON.parse(init.body) as Record<string, unknown>
+      }
+      calls.push({ url, headers, body })
+
+      if (url.endsWith('/models')) {
+        return new Response('Not Found', { status: 404 })
+      }
+      if (url.includes('/audio/transcriptions')) {
+        return new Response(JSON.stringify({ text: 'Hello from Groq STT' }), { status: 200 })
+      }
+      if (url.includes('/audio/speech')) {
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new Uint8Array([0x49, 0x44, 0x33, 0x03]))
+              controller.close()
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'audio/mpeg' } },
+        )
+      }
+      return new Response('Not Found', { status: 404 })
+    })
+
+    const svc = createButlerVoiceService({
+      settingsPath: () => settingsPath,
+      cloneStorePath: () => clonePath,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    })
+
+    writeButlerVoiceConfig(settingsPath, {
+      provider: 'openai',
+      separateEndpoints: true,
+      sttBaseUrl: 'https://api.groq.com/openai/v1',
+      sttApiKey: '',
+      ttsBaseUrl: 'https://api.siliconflow.cn/v1/audio/speech',
+      ttsApiKey: 'sf-secret',
+      sttModel: 'whisper-large-v3-turbo',
+      ttsModel: 'FunAudioLLM/CosyVoice2-0.5B',
+      ttsVoice: 'FunAudioLLM/CosyVoice2-0.5B:alex',
+      ttsFormat: 'mp3',
+    })
+
+    // 1. Third-party probe tolerates 404 /models and omits Bearer header when key is empty.
+    const probeRes = await svc.probe({ target: 'stt' })
+    expect(probeRes).toMatchObject({
+      ok: true,
+      sttModels: [],
+      ttsModels: [],
+      voices: [],
+      note: 'models_endpoint_unsupported',
+    })
+    expect(calls[0]!.url).toBe('https://api.groq.com/openai/v1/models')
+    expect(calls[0]!.headers.Authorization).toBeUndefined()
+
+    // 2. STT hits Groq endpoint without Authorization header when empty.
+    const wavBytes = Buffer.from(createValidWavBase64('hi'), 'base64')
+    const sttRes = await svc.transcribe({ wavBytes, purpose: 'command' })
+    expect(sttRes).toMatchObject({ ok: true, text: 'Hello from Groq STT' })
+    expect(calls[1]!.url).toBe('https://api.groq.com/openai/v1/audio/transcriptions')
+    expect(calls[1]!.headers.Authorization).toBeUndefined()
+
+    // 3. TTS uses exact /audio/speech URL without doubling path, omits oMLX-only params, and forwards contentType.
+    const ttsEvents: ButlerTtsStreamEvent[] = []
+    const ttsStart = await svc.startTts({ requestId: 'openai-tts-1', text: '测试第三方语音', speed: 1 }, (ev) =>
+      ttsEvents.push(ev),
+    )
+    expect(ttsStart).toEqual({ ok: true, requestId: 'openai-tts-1' })
+    await vi.waitFor(() => {
+      expect(ttsEvents.some((e) => e.type === 'done')).toBe(true)
+    })
+
+    const ttsCall = calls[2]!
+    expect(ttsCall.url).toBe('https://api.siliconflow.cn/v1/audio/speech')
+    expect(ttsCall.headers.Authorization).toBe('Bearer sf-secret')
+    expect(ttsCall.body).toEqual({
+      model: 'FunAudioLLM/CosyVoice2-0.5B',
+      input: '测试第三方语音',
+      voice: 'FunAudioLLM/CosyVoice2-0.5B:alex',
+      response_format: 'mp3',
+    })
+    expect(ttsCall.body!.stream).toBeUndefined()
+    expect(ttsCall.body!.streaming_interval).toBeUndefined()
+    expect(ttsCall.body!.ref_audio).toBeUndefined()
+    expect(ttsEvents[0]).toMatchObject({
+      requestId: 'openai-tts-1',
+      type: 'chunk',
+      contentType: 'audio/mpeg',
+      format: 'mp3',
+    })
   })
 })
 
@@ -586,7 +707,11 @@ describe('registerButlerIpc voice & wake channels', () => {
       invoke(HOME_CHANNELS.butlerVoiceSet, strangerSender, { ttsVoice: 'ryan' }),
     ).rejects.toThrow(/Unauthorized/)
 
-    const updated = await invoke(HOME_CHANNELS.butlerVoiceSet, shellSender, { ttsVoice: 'ryan' })
+    const updated = await invoke(HOME_CHANNELS.butlerVoiceSet, shellSender, {
+      provider: 'omlx',
+      baseUrl: 'http://127.0.0.1:7000/v1',
+      ttsVoice: 'ryan',
+    })
     expect((updated as ButlerVoiceConfig).ttsVoice).toBe('ryan')
     const fetched = await invoke(HOME_CHANNELS.butlerVoiceGet, hudSender)
     expect((fetched as ButlerVoiceConfig).ttsVoice).toBe('ryan')

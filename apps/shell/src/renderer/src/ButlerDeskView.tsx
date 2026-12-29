@@ -1195,6 +1195,7 @@ export function ButlerDeskView({
   const goalInputRef = useRef(goalInput)
   goalInputRef.current = goalInput
   const [delegating, setDelegating] = useState(false)
+  const [archivingConversation, setArchivingConversation] = useState(false)
   const [delegateError, setDelegateError] = useState<string | null>(null)
   const [missionActionError, setMissionActionError] = useState<string | null>(null)
   const [approvingPlanMissionId, setApprovingPlanMissionId] = useState<string | null>(null)
@@ -1239,6 +1240,7 @@ export function ButlerDeskView({
   const wasChiefBusyRef = useRef(false)
   const hydratedFeedRef = useRef(false)
   const seenFeedIdsRef = useRef<Set<string>>(new Set())
+  const lastLiveCallEndedAtRef = useRef(0)
   const startDeskMicSessionRef = useRef<(opts: { isFollowUp: boolean; hadExistingDraft: boolean }) => void>(
     () => undefined,
   )
@@ -1414,6 +1416,24 @@ export function ButlerDeskView({
       if (!aliveRef.current || !next) return
       arbitrationRef.current = next
       setArbitration(next)
+      if (
+        typeof next.liveCallEndedAt === 'number' &&
+        next.liveCallEndedAt > lastLiveCallEndedAtRef.current
+      ) {
+        lastLiveCallEndedAtRef.current = next.liveCallEndedAt
+        setDeskConvoActive(false)
+        deskAwaitingReplyRef.current = false
+        clearDeskFollowUpTimer()
+        clearDeskResumeTimer()
+        clearDeskSpeechStartTimer()
+        const handle = micHandleRef.current
+        micHandleRef.current = null
+        micListeningRef.current = false
+        setMicListening(false)
+        setMicLevel(0)
+        handle?.stop(false)
+        releaseDeskMicArbitration()
+      }
     })
 
     const offSpeech = subscribeButlerSpeechState((next) => {
@@ -1664,6 +1684,36 @@ export function ButlerDeskView({
     const trimmed = rawText.trim()
     if (!trimmed) return false
 
+    if (deskConvoActiveRef.current || micListeningRef.current) {
+      const parsed = parseFollowUpTranscript(
+        trimmed,
+        prefsRef.current.name,
+        voiceConfigRef.current.wakeAliases,
+      )
+      if (parsed.kind === 'dismiss') {
+        playWakeEarcon('cancel')
+        setDeskConvoActive(false)
+        deskAwaitingReplyRef.current = false
+        clearDeskFollowUpTimer()
+        clearDeskResumeTimer()
+        clearDeskSpeechStartTimer()
+        const handle = micHandleRef.current
+        micHandleRef.current = null
+        micListeningRef.current = false
+        setMicListening(false)
+        setMicLevel(0)
+        handle?.stop(false)
+        deskMicReportedRef.current = false
+        stopButlerSpeech()
+        getAiOfficeApi()?.reportButlerVoiceArbitration?.({
+          deskMicActive: false,
+          endLiveCall: true,
+        })
+        setGoalInput('')
+        return true
+      }
+    }
+
     const api = getAiOfficeApi()
     if (typeof api?.butlerDelegate !== 'function') {
       setDelegateError(tRef.current('butlerErrDisabled'))
@@ -1808,6 +1858,12 @@ export function ButlerDeskView({
                   playWakeEarcon('cancel')
                   setDeskConvoActive(false)
                   deskAwaitingReplyRef.current = false
+                  stopButlerSpeech()
+                  deskMicReportedRef.current = false
+                  api.reportButlerVoiceArbitration?.({
+                    deskMicActive: false,
+                    endLiveCall: true,
+                  })
                   return
                 }
                 if (parsed.kind === 'wake_only' || parsed.kind === 'empty') {
@@ -1887,6 +1943,28 @@ export function ButlerDeskView({
   )
   startDeskMicSessionRef.current = startDeskMicSession
 
+  const handleArchiveFresh = useCallback(async () => {
+    if (archivingConversation) return
+    const api = getAiOfficeApi()
+    if (typeof api?.butlerArchiveConversation !== 'function') return
+    setArchivingConversation(true)
+    setMissionActionError(null)
+    try {
+      const res = await api.butlerArchiveConversation()
+      if (aliveRef.current && res && !res.ok && res.error) {
+        setMissionActionError(res.error)
+      }
+    } catch (err: unknown) {
+      if (aliveRef.current) {
+        setMissionActionError(errorMessageFrom(err))
+      }
+    } finally {
+      if (aliveRef.current) {
+        setArchivingConversation(false)
+      }
+    }
+  }, [archivingConversation])
+
   const handleToggleMic = useCallback(() => {
     if (micListening) {
       setDeskConvoActive(false)
@@ -1931,14 +2009,20 @@ export function ButlerDeskView({
     setMicListening(false)
     setMicLevel(0)
     handle?.stop(false)
+    stopButlerSpeech()
+    deskMicReportedRef.current = false
     if (!micTranscribingRef.current) {
-      releaseDeskMicArbitration()
+      getAiOfficeApi()?.reportButlerVoiceArbitration?.({
+        deskMicActive: false,
+        endLiveCall: true,
+      })
+    } else {
+      getAiOfficeApi()?.reportButlerVoiceArbitration?.({ endLiveCall: true })
     }
   }, [
     clearDeskFollowUpTimer,
     clearDeskResumeTimer,
     clearDeskSpeechStartTimer,
-    releaseDeskMicArbitration,
     setDeskConvoActive,
   ])
 
@@ -2205,6 +2289,18 @@ export function ButlerDeskView({
               queued: snapshot.concurrency.queued,
             })}
           </span>
+          {(snapshot.feed.length > 0 || snapshot.missions.some((m) => !isMissionActive(m.status))) && (
+            <button
+              type="button"
+              className="butler-btn is-compact"
+              data-testid="butler-archive-fresh-btn"
+              title={t('butlerDeskNewSessionTitle')}
+              disabled={archivingConversation || snapshot.chiefBusy}
+              onClick={() => void handleArchiveFresh()}
+            >
+              {t('butlerDeskNewSession')}
+            </button>
+          )}
         </div>
       </header>
 

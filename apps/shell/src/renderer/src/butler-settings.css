@@ -291,6 +291,44 @@
   background: var(--surface-subtle);
 }
 
+.butler-voice-presets-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 0 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.butler-voice-presets-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.butler-voice-endpoint-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-8);
+  background: var(--surface);
+}
+
+.butler-voice-endpoint-card .set-field:last-child {
+  border-bottom: none;
+}
+
+.butler-voice-endpoint-title {
+  margin: 2px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
 .butler-voice-input-group {
   display: flex;
   align-items: center;
@@ -304,6 +342,11 @@
   flex: 1;
   width: auto;
   min-width: 0;
+}
+
+.butler-voice-combo-input {
+  min-width: 200px;
+  max-width: 280px;
 }
 
 .butler-voice-probe-row {

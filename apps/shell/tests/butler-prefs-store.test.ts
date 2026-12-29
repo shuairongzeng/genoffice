@@ -68,6 +68,32 @@ describe('readButlerPrefs & writeButlerPrefs', () => {
     const onDisk = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
     expect(onDisk[BUTLER_KEY]).toEqual(second)
   })
+
+  it('migrates legacy un-upgraded sir/先生 honorific to empty string while keeping newer custom honorifics', () => {
+    const path = settingsPath()
+    writeAppSettings(path, {
+      [BUTLER_KEY]: {
+        enabled: true,
+        name: '小菊',
+        honorific: 'sir',
+        userName: '',
+        persona: true,
+      },
+    })
+
+    const migrated = readButlerPrefs(path)
+    expect(migrated.honorific).toBe('')
+    expect(migrated.name).toBe('小菊')
+    expect(migrated.toneStyle).toBe('natural')
+
+    const persisted = JSON.parse(readFileSync(path, 'utf8'))[BUTLER_KEY] as ButlerPrefs
+    expect(persisted.honorific).toBe('')
+    expect(persisted.toneStyle).toBe('natural')
+
+    // Upgraded settings with toneStyle present retain intentional user-set honorifics.
+    writeButlerPrefs(path, { honorific: 'Boss' })
+    expect(readButlerPrefs(path).honorific).toBe('Boss')
+  })
 })
 
 describe('watchButlerPrefs', () => {

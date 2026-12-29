@@ -9,16 +9,24 @@
  */
 
 import type { ButlerPrefs } from '../../shared/butler-prefs'
-import { mergeButlerVoiceConfig, type ButlerVoiceConfig } from '../../shared/butler-voice-api'
+import {
+  hasConfiguredTtsEndpoint,
+  mergeButlerVoiceConfig,
+  type ButlerVoiceConfig,
+} from '../../shared/butler-voice-api'
 import type { HomeApi } from '../../shared/home-api'
 import {
   AdaptiveVadDetector,
   TARGET_AUDIO_SAMPLE_RATE,
+  createStreamingRawPcm16Parser,
   createStreamingWavParser,
+  detectAudioStreamMode,
   downsampleTo24kMono,
   encodePcm16ToWav,
   sanitizeSpeechText,
   splitSpeechSentences,
+  type DetectedAudioStreamMode,
+  type StreamingWavParser,
 } from './butler-audio-dsp'
 
 export interface ButlerVoiceCandidate {
@@ -470,12 +478,12 @@ async function playSingleUtterance(
 
   const api = getAiOfficeApi()
 
-  const canUseOmlx =
-    effectiveConfig.provider === 'omlx' &&
+  const canUseRemoteTts =
+    hasConfiguredTtsEndpoint(effectiveConfig) &&
     typeof api?.butlerVoiceTtsStart === 'function' &&
     typeof api?.onButlerVoiceTtsEvent === 'function'
 
-  if (!canUseOmlx) {
+  if (!canUseRemoteTts) {
     await speakWithSystemAsync(
       clean,
       {
@@ -496,6 +504,50 @@ async function playSingleUtterance(
   let nextStartTime = audioCtx ? audioCtx.currentTime + 0.02 : 0
   let scheduledAnyAudio = false
 
+  const scheduleBuffer = (audioBuffer: AudioBuffer): boolean => {
+    if (!audioCtx || audioBuffer.duration <= 0) return false
+    try {
+      const source = audioCtx.createBufferSource()
+      source.buffer = audioBuffer
+      source.connect(audioCtx.destination)
+      activeAudioSources.add(source)
+      source.onended = () => {
+        activeAudioSources.delete(source)
+      }
+
+      const startAt = Math.max(audioCtx.currentTime + 0.005, nextStartTime)
+      source.start(startAt)
+      nextStartTime = startAt + audioBuffer.duration
+      scheduledAnyAudio = true
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  const schedulePcmSamples = (samples: Float32Array, sampleRate: number): boolean => {
+    if (!audioCtx || samples.length === 0) return false
+    try {
+      const audioBuffer = audioCtx.createBuffer(1, samples.length, sampleRate)
+      audioBuffer.getChannelData(0).set(samples)
+      return scheduleBuffer(audioBuffer)
+    } catch {
+      return false
+    }
+  }
+
+  const mergeByteChunks = (chunks: readonly Uint8Array[]): Uint8Array => {
+    let total = 0
+    for (const c of chunks) total += c.byteLength
+    const merged = new Uint8Array(total)
+    let offset = 0
+    for (const c of chunks) {
+      merged.set(c, offset)
+      offset += c.byteLength
+    }
+    return merged
+  }
+
   for (let idx = 0; idx < sentences.length; idx += 1) {
     if (myToken !== activeSpeechToken) return false
 
@@ -503,7 +555,6 @@ async function playSingleUtterance(
     const reqId = `butler-tts-${Date.now()}-${++requestCounter}`
     activeRequestId = reqId
 
-    const parser = createStreamingWavParser()
     let sentenceScheduledAudio = false
 
     const streamResult = await new Promise<{
@@ -512,6 +563,13 @@ async function playSingleUtterance(
     }>((resolve) => {
       let settled = false
       let unsub: (() => void) | null = null
+      let detectedMode: DetectedAudioStreamMode | null = null
+      let parser: StreamingWavParser | null = null
+      let streamContentType: string | undefined
+      let streamFormat: string | undefined = effectiveConfig.ttsFormat
+      const probeChunks: Uint8Array[] = []
+      let probeLength = 0
+      const encodedChunks: Uint8Array[] = []
 
       const finish = (outcome: { ok: boolean; fallbackSystem: boolean }): void => {
         if (settled) return
@@ -531,6 +589,25 @@ async function playSingleUtterance(
       }
       activeAbortCallback = abortHandler
 
+      const commitMode = (initialBytes: Uint8Array): void => {
+        detectedMode = detectAudioStreamMode(initialBytes, streamContentType, streamFormat)
+        if (detectedMode === 'wav-pcm16') {
+          parser = createStreamingWavParser()
+          const decoded = parser.push(initialBytes)
+          if (decoded && schedulePcmSamples(decoded.samples, decoded.sampleRate)) {
+            sentenceScheduledAudio = true
+          }
+        } else if (detectedMode === 'pcm16-raw') {
+          parser = createStreamingRawPcm16Parser(TARGET_AUDIO_SAMPLE_RATE)
+          const decoded = parser.push(initialBytes)
+          if (decoded && schedulePcmSamples(decoded.samples, decoded.sampleRate)) {
+            sentenceScheduledAudio = true
+          }
+        } else {
+          encodedChunks.push(initialBytes)
+        }
+      }
+
       unsub = api!.onButlerVoiceTtsEvent!((event) => {
         if (event.requestId !== reqId) return
         if (myToken !== activeSpeechToken) {
@@ -539,36 +616,79 @@ async function playSingleUtterance(
         }
 
         if (event.type === 'chunk' && event.chunk) {
-          const decoded = parser.push(event.chunk)
-          if (decoded && decoded.samples.length > 0 && audioCtx) {
-            try {
-              const audioBuffer = audioCtx.createBuffer(
-                1,
-                decoded.samples.length,
-                decoded.sampleRate,
-              )
-              audioBuffer.getChannelData(0).set(decoded.samples)
-              const source = audioCtx.createBufferSource()
-              source.buffer = audioBuffer
-              source.connect(audioCtx.destination)
-              activeAudioSources.add(source)
-              source.onended = () => {
-                activeAudioSources.delete(source)
-              }
+          if (event.contentType) streamContentType = event.contentType
+          if (event.format) streamFormat = event.format
 
-              const startAt = Math.max(audioCtx.currentTime + 0.005, nextStartTime)
-              source.start(startAt)
-              nextStartTime = startAt + audioBuffer.duration
-              scheduledAnyAudio = true
-              sentenceScheduledAudio = true
-            } catch {
-              // Keep consuming stream even if Web Audio scheduling fails.
+          if (detectedMode === null) {
+            probeChunks.push(event.chunk)
+            probeLength += event.chunk.byteLength
+
+            const mergedHead = probeChunks.length === 1 ? event.chunk : mergeByteChunks(probeChunks)
+            const mayBeWav =
+              mergedHead.length >= 4
+                ? mergedHead[0] === 0x52 &&
+                  mergedHead[1] === 0x49 &&
+                  mergedHead[2] === 0x46 &&
+                  mergedHead[3] === 0x46
+                : streamFormat === 'wav' || (streamContentType ?? '').toLowerCase().includes('wav')
+
+            if (!mayBeWav && probeLength >= 4) {
+              probeChunks.length = 0
+              probeLength = 0
+              commitMode(mergedHead)
+            } else if (probeLength >= 44) {
+              probeChunks.length = 0
+              probeLength = 0
+              commitMode(mergedHead)
             }
+            return
+          }
+
+          if (detectedMode === 'encoded') {
+            encodedChunks.push(event.chunk)
+            return
+          }
+
+          const decoded = parser?.push(event.chunk)
+          if (decoded && schedulePcmSamples(decoded.samples, decoded.sampleRate)) {
+            sentenceScheduledAudio = true
           }
           return
         }
 
         if (event.type === 'done') {
+          if (detectedMode === null && probeLength > 0) {
+            const remainingHead = mergeByteChunks(probeChunks)
+            probeChunks.length = 0
+            probeLength = 0
+            commitMode(remainingHead)
+          }
+
+          if (detectedMode === 'encoded' && encodedChunks.length > 0) {
+            const fullEncoded = mergeByteChunks(encodedChunks)
+            encodedChunks.length = 0
+            if (audioCtx && typeof audioCtx.decodeAudioData === 'function') {
+              void audioCtx
+                .decodeAudioData(fullEncoded.slice().buffer)
+                .then((audioBuffer) => {
+                  if (myToken !== activeSpeechToken) {
+                    finish({ ok: false, fallbackSystem: false })
+                    return
+                  }
+                  if (scheduleBuffer(audioBuffer)) {
+                    sentenceScheduledAudio = true
+                  }
+                  finish({ ok: true, fallbackSystem: false })
+                })
+                .catch(() => {
+                  finish({ ok: false, fallbackSystem: effectiveConfig.fallbackToSystem })
+                })
+              return
+            }
+            finish({ ok: false, fallbackSystem: effectiveConfig.fallbackToSystem })
+            return
+          }
+
           finish({ ok: true, fallbackSystem: false })
           return
         }

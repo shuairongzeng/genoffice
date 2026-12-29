@@ -1,24 +1,35 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { htmlLang } from '@genoffice/i18n'
 import {
+  BUTLER_TONE_STYLES,
   mergeButlerPrefs,
   normalizeButlerPrefs,
   sameButlerPrefs,
   type ButlerPrefs,
   type ButlerPrefsPatch,
+  type ButlerToneStyle,
   type ButlerWorkerThinkingEffort,
 } from '../../shared/butler-prefs'
 import {
+  BUTLER_TTS_FORMATS,
+  BUTLER_VOICE_PRESETS,
   DEFAULT_OMLX_STT_MODEL,
   DEFAULT_OMLX_TTS_MODEL,
+  DEFAULT_OPENAI_STT_MODEL,
+  DEFAULT_OPENAI_TTS_MODEL,
   PRESET_OMLX_VOICES,
+  PRESET_OPENAI_VOICES,
   mergeButlerVoiceConfig,
   normalizeButlerVoiceConfig,
+  resolveEffectiveSttEndpoint,
+  resolveEffectiveTtsEndpoint,
   sameButlerVoiceConfig,
   type ButlerSttLanguage,
+  type ButlerTtsFormat,
   type ButlerVoiceCloneState,
   type ButlerVoiceConfig,
   type ButlerVoiceConfigPatch,
+  type ButlerVoicePresetId,
   type ButlerVoiceProbeResult,
   type ButlerVoiceProvider,
 } from '../../shared/butler-voice-api'
@@ -45,10 +56,53 @@ type TextDrafts = Record<TextFieldKey, string | null>
 type VoiceTextFieldKey =
   | 'baseUrl'
   | 'apiKey'
+  | 'sttBaseUrl'
+  | 'sttApiKey'
+  | 'ttsBaseUrl'
+  | 'ttsApiKey'
+  | 'sttModel'
+  | 'ttsModel'
+  | 'ttsVoice'
   | 'ttsInstructions'
   | 'cloneRefText'
   | 'wakeAliases'
 type VoiceTextDrafts = Record<VoiceTextFieldKey, string | null>
+
+const PRESET_ORDER: readonly ButlerVoicePresetId[] = [
+  'openai',
+  'siliconflow',
+  'groq',
+  'omlx',
+  'custom',
+]
+
+function detectActiveVoicePreset(cfg: ButlerVoiceConfig): ButlerVoicePresetId {
+  if (cfg.provider === 'omlx') return 'omlx'
+  const sharedUrl = cfg.baseUrl.trim().toLowerCase()
+  const sttUrl = cfg.sttBaseUrl.trim().toLowerCase()
+  if (!cfg.separateEndpoints) {
+    if (sharedUrl.includes('api.openai.com')) return 'openai'
+    if (sharedUrl.includes('siliconflow.cn')) return 'siliconflow'
+  } else if (sttUrl.includes('api.groq.com')) {
+    return 'groq'
+  }
+  return 'custom'
+}
+
+const EMPTY_VOICE_DRAFTS: VoiceTextDrafts = {
+  baseUrl: null,
+  apiKey: null,
+  sttBaseUrl: null,
+  sttApiKey: null,
+  ttsBaseUrl: null,
+  ttsApiKey: null,
+  sttModel: null,
+  ttsModel: null,
+  ttsVoice: null,
+  ttsInstructions: null,
+  cloneRefText: null,
+  wakeAliases: null,
+}
 
 const STT_LANGUAGE_OPTIONS: readonly { readonly value: ButlerSttLanguage; readonly label: string }[] = [
   { value: 'zh', label: '中文 (zh)' },
@@ -169,13 +223,7 @@ export function ButlerSettingsPane({ t }: { t: TFunc }): React.JSX.Element {
   const textDraftsRef = useRef<TextDrafts>(textDrafts)
   textDraftsRef.current = textDrafts
 
-  const [voiceDrafts, setVoiceDrafts] = useState<VoiceTextDrafts>({
-    baseUrl: null,
-    apiKey: null,
-    ttsInstructions: null,
-    cloneRefText: null,
-    wakeAliases: null,
-  })
+  const [voiceDrafts, setVoiceDrafts] = useState<VoiceTextDrafts>(() => ({ ...EMPTY_VOICE_DRAFTS }))
   const voiceDraftsRef = useRef<VoiceTextDrafts>(voiceDrafts)
   voiceDraftsRef.current = voiceDrafts
 
@@ -187,8 +235,12 @@ export function ButlerSettingsPane({ t }: { t: TFunc }): React.JSX.Element {
   const [voicesLoaded, setVoicesLoaded] = useState(false)
 
   const [showApiKey, setShowApiKey] = useState(false)
-  const [probing, setProbing] = useState(false)
-  const [probeResult, setProbeResult] = useState<ButlerVoiceProbeResult | null>(null)
+  const [showSttApiKey, setShowSttApiKey] = useState(false)
+  const [showTtsApiKey, setShowTtsApiKey] = useState(false)
+  const [probingTarget, setProbingTarget] = useState<'shared' | 'stt' | 'tts' | null>(null)
+  const [probeResults, setProbeResults] = useState<
+    Partial<Record<'shared' | 'stt' | 'tts', ButlerVoiceProbeResult>>
+  >({})
   const [probedSttModels, setProbedSttModels] = useState<string[]>([])
   const [probedTtsModels, setProbedTtsModels] = useState<string[]>([])
   const [probedVoices, setProbedVoices] = useState<string[]>([])
@@ -429,74 +481,164 @@ export function ButlerSettingsPane({ t }: { t: TFunc }): React.JSX.Element {
     [commitButlerPrefs],
   )
 
-  const handleProbeConnection = useCallback(async () => {
-    if (probing) return
-    const api = typeof window !== 'undefined' ? window.aiOffice : undefined
-    if (typeof api?.butlerVoiceProbe !== 'function') return
+  const handleProbeConnection = useCallback(
+    async (target: 'shared' | 'stt' | 'tts' = 'shared') => {
+      if (probingTarget !== null) return
+      const api = typeof window !== 'undefined' ? window.aiOffice : undefined
+      if (typeof api?.butlerVoiceProbe !== 'function') return
 
-    // Commit any active endpoint drafts first so the probed URL/key stay persisted.
-    const pendingPatch: ButlerVoiceConfigPatch = {
-      ...(voiceDraftsRef.current.baseUrl !== null
-        ? { baseUrl: voiceDraftsRef.current.baseUrl }
-        : {}),
-      ...(voiceDraftsRef.current.apiKey !== null
-        ? { apiKey: voiceDraftsRef.current.apiKey }
-        : {}),
-    }
-    if (Object.keys(pendingPatch).length > 0) {
-      const nextDrafts = { ...voiceDraftsRef.current, baseUrl: null, apiKey: null }
-      voiceDraftsRef.current = nextDrafts
-      setVoiceDrafts(nextDrafts)
-      commitVoiceConfig(pendingPatch)
-    }
+      const drafts = voiceDraftsRef.current
+      const pendingPatch: ButlerVoiceConfigPatch = {}
+      const nextDrafts: VoiceTextDrafts = { ...drafts }
 
-    const current = voiceConfigRef.current
-    setProbing(true)
-    setProbeResult(null)
-    try {
-      const res = await api.butlerVoiceProbe({
-        baseUrl: current.baseUrl,
-        apiKey: current.apiKey,
-        ttsModel: current.ttsModel,
-      })
-      if (!aliveRef.current || !res) return
-      setProbeResult(res)
-      if (res.ok) {
-        setProbedSttModels([...res.sttModels])
-        setProbedTtsModels([...res.ttsModels])
-        setProbedVoices([...res.voices])
-
-        const syncPatch: ButlerVoiceConfigPatch = {
-          ...(res.sttModels.length > 0 &&
-          !res.sttModels.includes(voiceConfigRef.current.sttModel)
-            ? { sttModel: res.sttModels[0] }
-            : {}),
-          ...(res.ttsModels.length > 0 &&
-          !res.ttsModels.includes(voiceConfigRef.current.ttsModel)
-            ? { ttsModel: res.ttsModels[0] }
-            : {}),
-          ...(res.voices.length > 0 && !res.voices.includes(voiceConfigRef.current.ttsVoice)
-            ? { ttsVoice: res.voices[0] }
-            : {}),
+      if (target === 'stt') {
+        if (drafts.sttBaseUrl !== null) {
+          ;(pendingPatch as Record<string, unknown>).sttBaseUrl = drafts.sttBaseUrl
+          nextDrafts.sttBaseUrl = null
         }
-        if (Object.keys(syncPatch).length > 0) {
-          commitVoiceConfig(syncPatch)
+        if (drafts.sttApiKey !== null) {
+          ;(pendingPatch as Record<string, unknown>).sttApiKey = drafts.sttApiKey
+          nextDrafts.sttApiKey = null
+        }
+      } else if (target === 'tts') {
+        if (drafts.ttsBaseUrl !== null) {
+          ;(pendingPatch as Record<string, unknown>).ttsBaseUrl = drafts.ttsBaseUrl
+          nextDrafts.ttsBaseUrl = null
+        }
+        if (drafts.ttsApiKey !== null) {
+          ;(pendingPatch as Record<string, unknown>).ttsApiKey = drafts.ttsApiKey
+          nextDrafts.ttsApiKey = null
+        }
+      } else {
+        if (drafts.baseUrl !== null) {
+          ;(pendingPatch as Record<string, unknown>).baseUrl = drafts.baseUrl
+          nextDrafts.baseUrl = null
+        }
+        if (drafts.apiKey !== null) {
+          ;(pendingPatch as Record<string, unknown>).apiKey = drafts.apiKey
+          nextDrafts.apiKey = null
         }
       }
-    } catch (err: unknown) {
-      if (!aliveRef.current) return
-      setProbeResult({
-        ok: false,
-        latencyMs: 0,
-        sttModels: [],
-        ttsModels: [],
-        voices: [],
-        error: err instanceof Error ? err.message : String(err),
+
+      if (Object.keys(pendingPatch).length > 0) {
+        voiceDraftsRef.current = nextDrafts
+        setVoiceDrafts(nextDrafts)
+        commitVoiceConfig(pendingPatch)
+      }
+
+      const current = voiceConfigRef.current
+      const endpoint =
+        target === 'stt'
+          ? resolveEffectiveSttEndpoint(current)
+          : target === 'tts'
+            ? resolveEffectiveTtsEndpoint(current)
+            : { baseUrl: current.baseUrl, apiKey: current.apiKey }
+
+      setProbingTarget(target)
+      setProbeResults((prev) => {
+        const copy = { ...prev }
+        delete copy[target]
+        return copy
       })
-    } finally {
-      if (aliveRef.current) setProbing(false)
-    }
-  }, [commitVoiceConfig, probing])
+      try {
+        const res = await api.butlerVoiceProbe({
+          target,
+          provider: current.provider,
+          baseUrl: endpoint.baseUrl,
+          apiKey: endpoint.apiKey,
+          ttsModel: current.ttsModel,
+        })
+        if (!aliveRef.current || !res) return
+        setProbeResults((prev) => ({ ...prev, [target]: res }))
+        if (res.ok) {
+          if (target !== 'tts') {
+            setProbedSttModels([...res.sttModels])
+          }
+          if (target !== 'stt') {
+            setProbedTtsModels([...res.ttsModels])
+            setProbedVoices([...res.voices])
+          }
+
+          if (voiceConfigRef.current.provider === 'omlx') {
+            const syncPatch: ButlerVoiceConfigPatch = {
+              ...(target !== 'tts' &&
+              res.sttModels.length > 0 &&
+              !res.sttModels.includes(voiceConfigRef.current.sttModel)
+                ? { sttModel: res.sttModels[0] }
+                : {}),
+              ...(target !== 'stt' &&
+              res.ttsModels.length > 0 &&
+              !res.ttsModels.includes(voiceConfigRef.current.ttsModel)
+                ? { ttsModel: res.ttsModels[0] }
+                : {}),
+              ...(target !== 'stt' &&
+              res.voices.length > 0 &&
+              !res.voices.includes(voiceConfigRef.current.ttsVoice)
+                ? { ttsVoice: res.voices[0] }
+                : {}),
+            }
+            if (Object.keys(syncPatch).length > 0) {
+              commitVoiceConfig(syncPatch)
+            }
+          }
+        }
+      } catch (err: unknown) {
+        if (!aliveRef.current) return
+        setProbeResults((prev) => ({
+          ...prev,
+          [target]: {
+            ok: false,
+            latencyMs: 0,
+            sttModels: [],
+            ttsModels: [],
+            voices: [],
+            error: err instanceof Error ? err.message : String(err),
+          },
+        }))
+      } finally {
+        if (aliveRef.current) setProbingTarget(null)
+      }
+    },
+    [commitVoiceConfig, probingTarget],
+  )
+
+  const applyVoicePreset = useCallback(
+    (presetId: ButlerVoicePresetId) => {
+      if (presetId === 'custom') {
+        commitVoiceConfig({ provider: 'openai' })
+        return
+      }
+      const spec = BUTLER_VOICE_PRESETS[presetId]
+      const nextDrafts: VoiceTextDrafts = {
+        ...voiceDraftsRef.current,
+        baseUrl: null,
+        sttBaseUrl: null,
+        ttsBaseUrl: null,
+        sttModel: null,
+        ttsModel: null,
+        ttsVoice: null,
+      }
+      voiceDraftsRef.current = nextDrafts
+      setVoiceDrafts(nextDrafts)
+      setProbeResults({})
+      setProbedSttModels([])
+      setProbedTtsModels([])
+      setProbedVoices([])
+
+      commitVoiceConfig({
+        provider: spec.provider,
+        separateEndpoints: spec.separateEndpoints,
+        ...(spec.baseUrl ? { baseUrl: spec.baseUrl } : {}),
+        ...(spec.sttBaseUrl ? { sttBaseUrl: spec.sttBaseUrl } : {}),
+        ...(spec.ttsBaseUrl ? { ttsBaseUrl: spec.ttsBaseUrl } : {}),
+        sttModel: spec.sttModel,
+        ttsModel: spec.ttsModel,
+        ttsVoice: spec.ttsVoice,
+        ttsFormat: spec.ttsFormat,
+      })
+    },
+    [commitVoiceConfig],
+  )
 
   const uploadCloneAudio = useCallback(async (wavBytes: Uint8Array, fileName: string) => {
     const api = typeof window !== 'undefined' ? window.aiOffice : undefined
@@ -641,23 +783,44 @@ export function ButlerSettingsPane({ t }: { t: TFunc }): React.JSX.Element {
     })
   }, [voices, lang])
 
+  const activePresetId = useMemo(() => detectActiveVoicePreset(voiceConfig), [voiceConfig])
+  const activePresetSpec = BUTLER_VOICE_PRESETS[activePresetId]
+
   const sttModelOptions = useMemo(
-    () => uniqueNonEmpty([...probedSttModels, DEFAULT_OMLX_STT_MODEL, voiceConfig.sttModel]),
-    [probedSttModels, voiceConfig.sttModel],
+    () =>
+      uniqueNonEmpty([
+        ...probedSttModels,
+        ...activePresetSpec.sttModelSuggestions,
+        voiceConfig.provider === 'omlx' ? DEFAULT_OMLX_STT_MODEL : DEFAULT_OPENAI_STT_MODEL,
+        voiceConfig.sttModel,
+      ]),
+    [probedSttModels, activePresetSpec, voiceConfig.provider, voiceConfig.sttModel],
   )
 
   const ttsModelOptions = useMemo(
-    () => uniqueNonEmpty([...probedTtsModels, DEFAULT_OMLX_TTS_MODEL, voiceConfig.ttsModel]),
-    [probedTtsModels, voiceConfig.ttsModel],
+    () =>
+      uniqueNonEmpty([
+        ...probedTtsModels,
+        ...activePresetSpec.ttsModelSuggestions,
+        voiceConfig.provider === 'omlx' ? DEFAULT_OMLX_TTS_MODEL : DEFAULT_OPENAI_TTS_MODEL,
+        voiceConfig.ttsModel,
+      ]),
+    [probedTtsModels, activePresetSpec, voiceConfig.provider, voiceConfig.ttsModel],
   )
 
   const presetVoiceOptions = useMemo(
     () =>
       uniqueNonEmpty([
-        ...(probedVoices.length > 0 ? probedVoices : PRESET_OMLX_VOICES),
+        ...(probedVoices.length > 0
+          ? probedVoices
+          : voiceConfig.provider === 'omlx'
+            ? PRESET_OMLX_VOICES
+            : activePresetSpec.voiceSuggestions.length > 0
+              ? activePresetSpec.voiceSuggestions
+              : PRESET_OPENAI_VOICES),
         voiceConfig.ttsVoice,
       ]),
-    [probedVoices, voiceConfig.ttsVoice],
+    [probedVoices, activePresetSpec, voiceConfig.provider, voiceConfig.ttsVoice],
   )
 
   const hasSelectedVoiceOption =
@@ -674,16 +837,25 @@ export function ButlerSettingsPane({ t }: { t: TFunc }): React.JSX.Element {
     }
 
     const current = prefsRef.current
-    const previewText = tRef.current('setButlerVoicePreviewText', {
-      honorific: current.honorific,
+    const cleanHonorific = current.honorific.trim()
+    const rawPreview = tRef.current('setButlerVoicePreviewText', {
+      honorific: cleanHonorific,
       name: current.name,
     })
+    const previewText =
+      cleanHonorific.length > 0
+        ? rawPreview.trim()
+        : rawPreview.replace(/^[\s,，、.。:：،—-]+/, '').trim()
     const api = typeof window !== 'undefined' ? window.aiOffice : undefined
     if (typeof api?.butlerVoiceTtsStart === 'function') {
       const drafts = voiceDraftsRef.current
       const override: Partial<ButlerVoiceConfig> = {
         ...(drafts.baseUrl !== null ? { baseUrl: drafts.baseUrl } : {}),
         ...(drafts.apiKey !== null ? { apiKey: drafts.apiKey } : {}),
+        ...(drafts.ttsBaseUrl !== null ? { ttsBaseUrl: drafts.ttsBaseUrl } : {}),
+        ...(drafts.ttsApiKey !== null ? { ttsApiKey: drafts.ttsApiKey } : {}),
+        ...(drafts.ttsModel !== null ? { ttsModel: drafts.ttsModel } : {}),
+        ...(drafts.ttsVoice !== null ? { ttsVoice: drafts.ttsVoice } : {}),
         ...(drafts.ttsInstructions !== null ? { ttsInstructions: drafts.ttsInstructions } : {}),
         ...(drafts.cloneRefText !== null ? { cloneRefText: drafts.cloneRefText } : {}),
       }
@@ -712,6 +884,109 @@ export function ButlerSettingsPane({ t }: { t: TFunc }): React.JSX.Element {
     voiceConfig.cloneEnabled && (!effectiveCloneHasAudio || effectiveCloneRefText.length === 0)
   const showSystemVoiceControls =
     voiceConfig.provider === 'system' || voiceConfig.fallbackToSystem === true
+
+  const renderProbeStatus = (
+    result: ButlerVoiceProbeResult | undefined,
+    testId: string,
+  ): React.JSX.Element | null => {
+    if (!result) return null
+    let text = ''
+    if (!result.ok) {
+      text = t('setButlerVoiceProbeFail', { error: result.error || 'Unknown error' })
+    } else if (result.note === 'models_endpoint_unsupported') {
+      text = t('setButlerVoiceProbeOkEndpoint', { ms: result.latencyMs })
+    } else {
+      text = t('setButlerVoiceProbeOk', {
+        ms: result.latencyMs,
+        sttCount: result.sttModels.length,
+        voiceCount: result.voices.length,
+      })
+    }
+    return (
+      <span
+        className={`butler-voice-probe-status ${result.ok ? 'is-ok' : 'is-err'}`}
+        data-testid={testId}
+        role="status"
+      >
+        {text}
+      </span>
+    )
+  }
+
+  const renderVoiceComboInput = ({
+    field,
+    id,
+    listId,
+    label,
+    placeholder,
+    maxLength,
+    options,
+    extraButton,
+  }: {
+    field: 'sttModel' | 'ttsModel' | 'ttsVoice'
+    id: string
+    listId: string
+    label: string
+    placeholder: string
+    maxLength: number
+    options: readonly string[]
+    extraButton?: React.JSX.Element
+  }): React.JSX.Element => (
+    <div className="set-field">
+      <div className="set-field-text">
+        <label className="set-field-label" htmlFor={id}>
+          {label}
+        </label>
+      </div>
+      <div className="butler-voice-picker">
+        <input
+          id={id}
+          type="text"
+          list={listId}
+          className="set-input butler-voice-combo-input"
+          aria-label={label}
+          placeholder={placeholder}
+          maxLength={maxLength}
+          value={voiceDrafts[field] ?? voiceConfig[field]}
+          onFocus={() => {
+            if (voiceDraftsRef.current[field] === null) {
+              const nextDrafts = { ...voiceDraftsRef.current, [field]: voiceConfigRef.current[field] }
+              voiceDraftsRef.current = nextDrafts
+              setVoiceDrafts(nextDrafts)
+            }
+          }}
+          onChange={(e) => {
+            const nextVal = e.target.value
+            const nextDrafts = { ...voiceDraftsRef.current, [field]: nextVal }
+            voiceDraftsRef.current = nextDrafts
+            setVoiceDrafts(nextDrafts)
+            if (options.includes(nextVal) && nextVal !== voiceConfigRef.current[field]) {
+              commitVoiceDraft(field, nextVal)
+            }
+          }}
+          onBlur={(e) => commitVoiceDraft(field, e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              commitVoiceDraft(field, e.currentTarget.value)
+              e.currentTarget.blur()
+            } else if (e.key === 'Escape') {
+              e.preventDefault()
+              e.stopPropagation()
+              clearVoiceDraft(field)
+              e.currentTarget.blur()
+            }
+          }}
+        />
+        <datalist id={listId}>
+          {options.map((opt) => (
+            <option key={opt} value={opt} />
+          ))}
+        </datalist>
+        {extraButton}
+      </div>
+    </div>
+  )
 
   const renderVoiceTextInput = ({
     field,
@@ -905,21 +1180,29 @@ export function ButlerSettingsPane({ t }: { t: TFunc }): React.JSX.Element {
 
         {(
           [
-            { key: 'name', id: 'butler-name-input', labelKey: 'setButlerName', maxLength: 24 },
+            {
+              key: 'name',
+              id: 'butler-name-input',
+              labelKey: 'setButlerName',
+              maxLength: 24,
+              placeholder: undefined,
+            },
             {
               key: 'honorific',
               id: 'butler-honorific-input',
               labelKey: 'setButlerHonorific',
               maxLength: 24,
+              placeholder: t('setButlerHonorificPlaceholder'),
             },
             {
               key: 'userName',
               id: 'butler-user-name-input',
               labelKey: 'setButlerUserName',
               maxLength: 32,
+              placeholder: undefined,
             },
           ] as const
-        ).map(({ key, id, labelKey, maxLength }) => (
+        ).map(({ key, id, labelKey, maxLength, placeholder }) => (
           <div key={key} className="set-field">
             <div className="set-field-text">
               <label className="set-field-label" htmlFor={id}>
@@ -931,6 +1214,7 @@ export function ButlerSettingsPane({ t }: { t: TFunc }): React.JSX.Element {
               type="text"
               className="set-input"
               maxLength={maxLength}
+              placeholder={placeholder}
               value={textDrafts[key] ?? prefs[key]}
               onFocus={() => {
                 if (textDraftsRef.current[key] === null) {
@@ -960,6 +1244,33 @@ export function ButlerSettingsPane({ t }: { t: TFunc }): React.JSX.Element {
             />
           </div>
         ))}
+
+        <div className="set-field">
+          <div className="set-field-text">
+            <label className="set-field-label" htmlFor="butler-tone-style">
+              {t('setButlerToneStyle')}
+            </label>
+          </div>
+          <select
+            id="butler-tone-style"
+            className="butler-select"
+            aria-label={t('setButlerToneStyle')}
+            value={prefs.toneStyle}
+            onChange={(e) => commitButlerPrefs({ toneStyle: e.target.value as ButlerToneStyle })}
+          >
+            {BUTLER_TONE_STYLES.map((tone) => (
+              <option key={tone} value={tone}>
+                {t(
+                  tone === 'professional'
+                    ? 'setButlerToneProfessional'
+                    : tone === 'warm'
+                      ? 'setButlerToneWarm'
+                      : 'setButlerToneNatural',
+                )}
+              </option>
+            ))}
+          </select>
+        </div>
       </section>
 
       <section className="butler-section" aria-label={t('butlerSetReasoningTitle')}>
@@ -1111,87 +1422,205 @@ export function ButlerSettingsPane({ t }: { t: TFunc }): React.JSX.Element {
               commitVoiceConfig({ provider: e.target.value as ButlerVoiceProvider })
             }
           >
+            <option value="openai">{t('setButlerVoiceEngineOpenai')}</option>
             <option value="omlx">{t('setButlerVoiceEngineOmlx')}</option>
             <option value="system">{t('setButlerVoiceEngineSystem')}</option>
           </select>
         </div>
 
-        {voiceConfig.provider === 'omlx' && (
+        {voiceConfig.provider !== 'system' && (
           <div className="butler-voice-panel" data-testid="butler-voice-omlx-panel">
-            {renderVoiceTextInput({
-              field: 'baseUrl',
-              id: 'butler-voice-base-url',
-              label: t('setButlerVoiceBaseUrl'),
-              maxLength: 512,
-            })}
-
-            {renderVoiceTextInput({
-              field: 'apiKey',
-              id: 'butler-voice-api-key',
-              label: t('setButlerVoiceApiKey'),
-              maxLength: 256,
-              type: showApiKey ? 'text' : 'password',
-              extraButton: (
-                <button
-                  type="button"
-                  className="set-btn"
-                  data-testid="butler-voice-toggle-key-btn"
-                  aria-label={showApiKey ? t('setButlerVoiceHideKey') : t('setButlerVoiceShowKey')}
-                  onClick={() => setShowApiKey((prev) => !prev)}
-                >
-                  {showApiKey ? t('setButlerVoiceHideKey') : t('setButlerVoiceShowKey')}
-                </button>
-              ),
-            })}
-
-            <div className="butler-voice-probe-row">
-              <button
-                type="button"
-                className="set-btn"
-                data-testid="butler-voice-probe-btn"
-                disabled={probing}
-                onClick={() => void handleProbeConnection()}
-              >
-                {probing ? t('setButlerVoiceProbing') : t('setButlerVoiceProbe')}
-              </button>
-
-              {probeResult && (
-                <span
-                  className={`butler-voice-probe-status ${probeResult.ok ? 'is-ok' : 'is-err'}`}
-                  data-testid="butler-voice-probe-status"
-                  role="status"
-                >
-                  {probeResult.ok
-                    ? t('setButlerVoiceProbeOk', {
-                        ms: probeResult.latencyMs,
-                        sttCount: probeResult.sttModels.length,
-                        voiceCount: probeResult.voices.length,
-                      })
-                    : t('setButlerVoiceProbeFail', { error: probeResult.error || 'Unknown error' })}
-                </span>
-              )}
-            </div>
-
-            <div className="set-field">
-              <div className="set-field-text">
-                <label className="set-field-label" htmlFor="butler-voice-stt-model">
-                  {t('setButlerVoiceSttModel')}
-                </label>
+            <div className="butler-voice-presets-row">
+              <span className="set-field-label">{t('setButlerVoicePresetProvider')}</span>
+              <div className="butler-voice-presets-chips">
+                {PRESET_ORDER.map((presetId) => {
+                  const active = activePresetId === presetId
+                  const labelKey =
+                    presetId === 'openai'
+                      ? 'setButlerVoicePresetOpenai'
+                      : presetId === 'siliconflow'
+                        ? 'setButlerVoicePresetSiliconflow'
+                        : presetId === 'groq'
+                          ? 'setButlerVoicePresetGroq'
+                          : presetId === 'omlx'
+                            ? 'setButlerVoicePresetOmlx'
+                            : 'setButlerVoicePresetCustom'
+                  return (
+                    <button
+                      key={presetId}
+                      type="button"
+                      className={`butler-preset-chip${active ? ' is-active' : ''}`}
+                      data-testid={`butler-voice-preset-${presetId}`}
+                      aria-pressed={active}
+                      onClick={() => applyVoicePreset(presetId)}
+                    >
+                      {t(labelKey)}
+                    </button>
+                  )
+                })}
               </div>
-              <select
-                id="butler-voice-stt-model"
-                className="butler-select"
-                aria-label={t('setButlerVoiceSttModel')}
-                value={voiceConfig.sttModel}
-                onChange={(e) => commitVoiceConfig({ sttModel: e.target.value })}
-              >
-                {sttModelOptions.map((model) => (
-                  <option key={model} value={model}>
-                    {model}
-                  </option>
-                ))}
-              </select>
             </div>
+
+            <SwitchRow
+              label={t('setButlerVoiceSeparateEndpoints')}
+              description={t('setButlerVoiceSeparateEndpointsDesc')}
+              checked={voiceConfig.separateEndpoints}
+              onToggle={() =>
+                commitVoiceConfig({ separateEndpoints: !voiceConfigRef.current.separateEndpoints })
+              }
+            />
+
+            {!voiceConfig.separateEndpoints ? (
+              <>
+                {renderVoiceTextInput({
+                  field: 'baseUrl',
+                  id: 'butler-voice-base-url',
+                  label: t('setButlerVoiceBaseUrl'),
+                  placeholder: t('setButlerVoiceBaseUrlPlaceholder'),
+                  maxLength: 512,
+                })}
+
+                {renderVoiceTextInput({
+                  field: 'apiKey',
+                  id: 'butler-voice-api-key',
+                  label: t('setButlerVoiceApiKey'),
+                  placeholder: t('setButlerVoiceApiKeyPlaceholder'),
+                  maxLength: 256,
+                  type: showApiKey ? 'text' : 'password',
+                  extraButton: (
+                    <button
+                      type="button"
+                      className="set-btn"
+                      data-testid="butler-voice-toggle-key-btn"
+                      aria-label={showApiKey ? t('setButlerVoiceHideKey') : t('setButlerVoiceShowKey')}
+                      onClick={() => setShowApiKey((prev) => !prev)}
+                    >
+                      {showApiKey ? t('setButlerVoiceHideKey') : t('setButlerVoiceShowKey')}
+                    </button>
+                  ),
+                })}
+
+                <div className="butler-voice-probe-row">
+                  <button
+                    type="button"
+                    className="set-btn"
+                    data-testid="butler-voice-probe-btn"
+                    disabled={probingTarget !== null}
+                    onClick={() => void handleProbeConnection('shared')}
+                  >
+                    {probingTarget === 'shared' ? t('setButlerVoiceProbing') : t('setButlerVoiceProbe')}
+                  </button>
+
+                  {renderProbeStatus(probeResults.shared, 'butler-voice-probe-status')}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="butler-voice-endpoint-card" data-testid="butler-voice-stt-endpoint-card">
+                  <div className="butler-voice-endpoint-title">
+                    {t('setButlerVoiceSttServiceTitle')}
+                  </div>
+                  {renderVoiceTextInput({
+                    field: 'sttBaseUrl',
+                    id: 'butler-voice-stt-base-url',
+                    label: t('setButlerVoiceBaseUrl'),
+                    placeholder: t('setButlerVoiceBaseUrlPlaceholder'),
+                    maxLength: 512,
+                  })}
+                  {renderVoiceTextInput({
+                    field: 'sttApiKey',
+                    id: 'butler-voice-stt-api-key',
+                    label: t('setButlerVoiceApiKey'),
+                    placeholder: t('setButlerVoiceApiKeyPlaceholder'),
+                    maxLength: 256,
+                    type: showSttApiKey ? 'text' : 'password',
+                    extraButton: (
+                      <button
+                        type="button"
+                        className="set-btn"
+                        aria-label={
+                          showSttApiKey ? t('setButlerVoiceHideKey') : t('setButlerVoiceShowKey')
+                        }
+                        onClick={() => setShowSttApiKey((prev) => !prev)}
+                      >
+                        {showSttApiKey ? t('setButlerVoiceHideKey') : t('setButlerVoiceShowKey')}
+                      </button>
+                    ),
+                  })}
+                  <div className="butler-voice-probe-row">
+                    <button
+                      type="button"
+                      className="set-btn"
+                      data-testid="butler-voice-stt-probe-btn"
+                      disabled={probingTarget !== null}
+                      onClick={() => void handleProbeConnection('stt')}
+                    >
+                      {probingTarget === 'stt'
+                        ? t('setButlerVoiceProbing')
+                        : t('setButlerVoiceProbe')}
+                    </button>
+                    {renderProbeStatus(probeResults.stt, 'butler-voice-stt-probe-status')}
+                  </div>
+                </div>
+
+                <div className="butler-voice-endpoint-card" data-testid="butler-voice-tts-endpoint-card">
+                  <div className="butler-voice-endpoint-title">
+                    {t('setButlerVoiceTtsServiceTitle')}
+                  </div>
+                  {renderVoiceTextInput({
+                    field: 'ttsBaseUrl',
+                    id: 'butler-voice-tts-base-url',
+                    label: t('setButlerVoiceBaseUrl'),
+                    placeholder: t('setButlerVoiceBaseUrlPlaceholder'),
+                    maxLength: 512,
+                  })}
+                  {renderVoiceTextInput({
+                    field: 'ttsApiKey',
+                    id: 'butler-voice-tts-api-key',
+                    label: t('setButlerVoiceApiKey'),
+                    placeholder: t('setButlerVoiceApiKeyPlaceholder'),
+                    maxLength: 256,
+                    type: showTtsApiKey ? 'text' : 'password',
+                    extraButton: (
+                      <button
+                        type="button"
+                        className="set-btn"
+                        aria-label={
+                          showTtsApiKey ? t('setButlerVoiceHideKey') : t('setButlerVoiceShowKey')
+                        }
+                        onClick={() => setShowTtsApiKey((prev) => !prev)}
+                      >
+                        {showTtsApiKey ? t('setButlerVoiceHideKey') : t('setButlerVoiceShowKey')}
+                      </button>
+                    ),
+                  })}
+                  <div className="butler-voice-probe-row">
+                    <button
+                      type="button"
+                      className="set-btn"
+                      data-testid="butler-voice-tts-probe-btn"
+                      disabled={probingTarget !== null}
+                      onClick={() => void handleProbeConnection('tts')}
+                    >
+                      {probingTarget === 'tts'
+                        ? t('setButlerVoiceProbing')
+                        : t('setButlerVoiceProbe')}
+                    </button>
+                    {renderProbeStatus(probeResults.tts, 'butler-voice-tts-probe-status')}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {renderVoiceComboInput({
+              field: 'sttModel',
+              id: 'butler-voice-stt-model',
+              listId: 'butler-voice-stt-model-list',
+              label: t('setButlerVoiceSttModel'),
+              placeholder: t('setButlerVoiceModelPlaceholder'),
+              maxLength: 160,
+              options: sttModelOptions,
+            })}
 
             <div className="set-field">
               <div className="set-field-text">
@@ -1217,60 +1646,57 @@ export function ButlerSettingsPane({ t }: { t: TFunc }): React.JSX.Element {
               </select>
             </div>
 
-            <div className="set-field">
-              <div className="set-field-text">
-                <label className="set-field-label" htmlFor="butler-voice-tts-model">
-                  {t('setButlerVoiceTtsModel')}
-                </label>
-              </div>
-              <select
-                id="butler-voice-tts-model"
-                className="butler-select"
-                aria-label={t('setButlerVoiceTtsModel')}
-                value={voiceConfig.ttsModel}
-                onChange={(e) => commitVoiceConfig({ ttsModel: e.target.value })}
-              >
-                {ttsModelOptions.map((model) => (
-                  <option key={model} value={model}>
-                    {model}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {renderVoiceComboInput({
+              field: 'ttsModel',
+              id: 'butler-voice-tts-model',
+              listId: 'butler-voice-tts-model-list',
+              label: t('setButlerVoiceTtsModel'),
+              placeholder: t('setButlerVoiceModelPlaceholder'),
+              maxLength: 160,
+              options: ttsModelOptions,
+            })}
+
+            {renderVoiceComboInput({
+              field: 'ttsVoice',
+              id: 'butler-voice-preset',
+              listId: 'butler-voice-voice-list',
+              label: t('setButlerVoicePreset'),
+              placeholder: t('setButlerVoiceVoicePlaceholder'),
+              maxLength: 120,
+              options: presetVoiceOptions,
+              extraButton: !showSystemVoiceControls ? (
+                <button
+                  type="button"
+                  className="set-btn"
+                  data-testid="butler-voice-preview-btn"
+                  onClick={handlePreviewVoice}
+                >
+                  {isPreviewSpeaking ? t('setButlerVoiceStopPreview') : t('setButlerVoicePreview')}
+                </button>
+              ) : undefined,
+            })}
 
             <div className="set-field">
               <div className="set-field-text">
-                <label className="set-field-label" htmlFor="butler-voice-preset">
-                  {t('setButlerVoicePreset')}
+                <label className="set-field-label" htmlFor="butler-voice-tts-format">
+                  {t('setButlerVoiceTtsFormat')}
                 </label>
               </div>
-              <div className="butler-voice-picker">
-                <select
-                  id="butler-voice-preset"
-                  className="butler-select"
-                  aria-label={t('setButlerVoicePreset')}
-                  value={voiceConfig.ttsVoice}
-                  onChange={(e) => commitVoiceConfig({ ttsVoice: e.target.value })}
-                >
-                  {presetVoiceOptions.map((voice) => (
-                    <option key={voice} value={voice}>
-                      {voice}
-                    </option>
-                  ))}
-                </select>
-                {!showSystemVoiceControls && (
-                  <button
-                    type="button"
-                    className="set-btn"
-                    data-testid="butler-voice-preview-btn"
-                    onClick={handlePreviewVoice}
-                  >
-                    {isPreviewSpeaking
-                      ? t('setButlerVoiceStopPreview')
-                      : t('setButlerVoicePreview')}
-                  </button>
-                )}
-              </div>
+              <select
+                id="butler-voice-tts-format"
+                className="butler-select"
+                aria-label={t('setButlerVoiceTtsFormat')}
+                value={voiceConfig.ttsFormat}
+                onChange={(e) =>
+                  commitVoiceConfig({ ttsFormat: e.target.value as ButlerTtsFormat })
+                }
+              >
+                {BUTLER_TTS_FORMATS.map((fmt) => (
+                  <option key={fmt} value={fmt}>
+                    {fmt.toUpperCase()}
+                  </option>
+                ))}
+              </select>
             </div>
 
             {renderVoiceTextInput({
@@ -1281,98 +1707,100 @@ export function ButlerSettingsPane({ t }: { t: TFunc }): React.JSX.Element {
               maxLength: 400,
             })}
 
-            <div className="butler-voice-clone-card" data-testid="butler-voice-clone-card">
-              <SwitchRow
-                label={t('setButlerVoiceCloneTitle')}
-                description={t('setButlerVoiceCloneDesc')}
-                checked={voiceConfig.cloneEnabled}
-                onToggle={() =>
-                  commitVoiceConfig({ cloneEnabled: !voiceConfigRef.current.cloneEnabled })
-                }
-              />
+            {voiceConfig.provider === 'omlx' && (
+              <div className="butler-voice-clone-card" data-testid="butler-voice-clone-card">
+                <SwitchRow
+                  label={t('setButlerVoiceCloneTitle')}
+                  description={t('setButlerVoiceCloneDesc')}
+                  checked={voiceConfig.cloneEnabled}
+                  onToggle={() =>
+                    commitVoiceConfig({ cloneEnabled: !voiceConfigRef.current.cloneEnabled })
+                  }
+                />
 
-              <div className="butler-voice-clone-toolbar">
-                <span className="butler-voice-clone-status">
-                  {effectiveCloneHasAudio
-                    ? t('setButlerVoiceCloneReady', { name: effectiveCloneAudioName })
-                    : t('setButlerVoiceCloneNoAudio')}
-                </span>
+                <div className="butler-voice-clone-toolbar">
+                  <span className="butler-voice-clone-status">
+                    {effectiveCloneHasAudio
+                      ? t('setButlerVoiceCloneReady', { name: effectiveCloneAudioName })
+                      : t('setButlerVoiceCloneNoAudio')}
+                  </span>
 
-                <div className="butler-voice-clone-actions">
-                  <input
-                    ref={cloneFileInputRef}
-                    type="file"
-                    accept=".wav,audio/wav"
-                    className="butler-visually-hidden"
-                    data-testid="butler-voice-clone-file-input"
-                    onChange={(e) => void handleCloneFileChange(e)}
-                  />
-                  <button
-                    type="button"
-                    className="set-btn"
-                    data-testid="butler-voice-clone-upload-btn"
-                    disabled={cloneBusy || cloneRecording}
-                    onClick={() => cloneFileInputRef.current?.click()}
-                  >
-                    {t('setButlerVoiceCloneUpload')}
-                  </button>
-                  <button
-                    type="button"
-                    className={`butler-record-btn${cloneRecording ? ' is-recording' : ''}`}
-                    data-testid="butler-voice-clone-record-btn"
-                    disabled={cloneBusy}
-                    aria-pressed={cloneRecording}
-                    onClick={handleToggleCloneRecord}
-                  >
-                    {cloneRecording
-                      ? t('setButlerVoiceCloneStopRecord')
-                      : t('setButlerVoiceCloneRecord')}
-                  </button>
-                  <button
-                    type="button"
-                    className="set-btn danger"
-                    data-testid="butler-voice-clone-clear-btn"
-                    disabled={cloneBusy || cloneRecording || !effectiveCloneHasAudio}
-                    onClick={() => void handleClearClone()}
-                  >
-                    {t('setButlerVoiceCloneClear')}
-                  </button>
+                  <div className="butler-voice-clone-actions">
+                    <input
+                      ref={cloneFileInputRef}
+                      type="file"
+                      accept=".wav,audio/wav"
+                      className="butler-visually-hidden"
+                      data-testid="butler-voice-clone-file-input"
+                      onChange={(e) => void handleCloneFileChange(e)}
+                    />
+                    <button
+                      type="button"
+                      className="set-btn"
+                      data-testid="butler-voice-clone-upload-btn"
+                      disabled={cloneBusy || cloneRecording}
+                      onClick={() => cloneFileInputRef.current?.click()}
+                    >
+                      {t('setButlerVoiceCloneUpload')}
+                    </button>
+                    <button
+                      type="button"
+                      className={`butler-record-btn${cloneRecording ? ' is-recording' : ''}`}
+                      data-testid="butler-voice-clone-record-btn"
+                      disabled={cloneBusy}
+                      aria-pressed={cloneRecording}
+                      onClick={handleToggleCloneRecord}
+                    >
+                      {cloneRecording
+                        ? t('setButlerVoiceCloneStopRecord')
+                        : t('setButlerVoiceCloneRecord')}
+                    </button>
+                    <button
+                      type="button"
+                      className="set-btn danger"
+                      data-testid="butler-voice-clone-clear-btn"
+                      disabled={cloneBusy || cloneRecording || !effectiveCloneHasAudio}
+                      onClick={() => void handleClearClone()}
+                    >
+                      {t('setButlerVoiceCloneClear')}
+                    </button>
+                  </div>
                 </div>
+
+                {cloneRecording && (
+                  <div className="butler-voice-level-track" aria-hidden="true">
+                    <div
+                      className="butler-voice-level-fill"
+                      style={{ transform: `scaleX(${Math.max(0.08, cloneRecordLevel)})` }}
+                    />
+                  </div>
+                )}
+
+                {renderVoiceTextInput({
+                  field: 'cloneRefText',
+                  id: 'butler-voice-clone-ref-text',
+                  label: t('setButlerVoiceCloneRefText'),
+                  placeholder: t('setButlerVoiceCloneRefTextPlaceholder'),
+                  maxLength: 500,
+                })}
+
+                {showCloneIncompleteWarning && (
+                  <p
+                    className="butler-voice-clone-warning"
+                    data-testid="butler-voice-clone-warning"
+                    role="status"
+                  >
+                    {t('setButlerVoiceCloneWarnIncomplete')}
+                  </p>
+                )}
+
+                {cloneError && (
+                  <p className="butler-voice-clone-error" role="alert">
+                    {cloneError}
+                  </p>
+                )}
               </div>
-
-              {cloneRecording && (
-                <div className="butler-voice-level-track" aria-hidden="true">
-                  <div
-                    className="butler-voice-level-fill"
-                    style={{ transform: `scaleX(${Math.max(0.08, cloneRecordLevel)})` }}
-                  />
-                </div>
-              )}
-
-              {renderVoiceTextInput({
-                field: 'cloneRefText',
-                id: 'butler-voice-clone-ref-text',
-                label: t('setButlerVoiceCloneRefText'),
-                placeholder: t('setButlerVoiceCloneRefTextPlaceholder'),
-                maxLength: 500,
-              })}
-
-              {showCloneIncompleteWarning && (
-                <p
-                  className="butler-voice-clone-warning"
-                  data-testid="butler-voice-clone-warning"
-                  role="status"
-                >
-                  {t('setButlerVoiceCloneWarnIncomplete')}
-                </p>
-              )}
-
-              {cloneError && (
-                <p className="butler-voice-clone-error" role="alert">
-                  {cloneError}
-                </p>
-              )}
-            </div>
+            )}
 
             <SwitchRow
               label={t('setButlerVoiceFallback')}
@@ -1415,7 +1843,7 @@ export function ButlerSettingsPane({ t }: { t: TFunc }): React.JSX.Element {
 
         {showSystemVoiceControls && (
           <>
-            {voiceConfig.provider === 'omlx' && (
+            {voiceConfig.provider !== 'system' && (
               <p className="butler-voice-fallback-heading">
                 {t('setButlerVoiceSystemFallbackLabel')}
               </p>

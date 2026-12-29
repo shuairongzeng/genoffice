@@ -9,6 +9,17 @@
 export const BUTLER_WORKER_THINKING_EFFORTS = ['follow', 'low', 'medium', 'high'] as const
 export type ButlerWorkerThinkingEffort = (typeof BUTLER_WORKER_THINKING_EFFORTS)[number]
 
+export const BUTLER_TONE_STYLES = ['natural', 'professional', 'warm'] as const
+export type ButlerToneStyle = (typeof BUTLER_TONE_STYLES)[number]
+
+const LEGACY_DEFAULT_HONORIFICS = new Set(['sir', "ma'am", 'maam', 'master', '先生'])
+
+/** Check whether `value` is a legacy default honorific (e.g. `sir` or localized equivalents) that should be cleared on upgrade. */
+export function isLegacyDefaultHonorific(value: unknown): boolean {
+  if (typeof value !== 'string') return false
+  return LEGACY_DEFAULT_HONORIFICS.has(value.trim().toLowerCase())
+}
+
 /** Check whether `value` is a supported worker thinking effort override. */
 export function isButlerWorkerThinkingEffort(value: unknown): value is ButlerWorkerThinkingEffort {
   return (
@@ -17,11 +28,17 @@ export function isButlerWorkerThinkingEffort(value: unknown): value is ButlerWor
   )
 }
 
+/** Check whether `value` is a supported Butler communication tone style. */
+export function isButlerToneStyle(value: unknown): value is ButlerToneStyle {
+  return typeof value === 'string' && (BUTLER_TONE_STYLES as readonly string[]).includes(value)
+}
+
 export interface ButlerPrefs {
   readonly enabled: boolean
   readonly name: string
   readonly honorific: string
   readonly userName: string
+  readonly toneStyle: ButlerToneStyle
   readonly persona: boolean
   readonly briefing: boolean
   readonly notifyDone: boolean
@@ -41,8 +58,9 @@ export type ButlerPrefsPatch = Partial<ButlerPrefs>
 export const DEFAULT_BUTLER_PREFS: ButlerPrefs = {
   enabled: true,
   name: '贾维斯',
-  honorific: '先生',
+  honorific: '',
   userName: '',
+  toneStyle: 'natural',
   persona: true,
   briefing: true,
   notifyDone: true,
@@ -118,6 +136,7 @@ export function normalizeButlerPrefs(value: unknown): ButlerPrefs {
     name: cleanName || DEFAULT_BUTLER_PREFS.name,
     honorific: cleanHonorific,
     userName: sanitizeButlerLine(raw.userName, USER_NAME_MAX),
+    toneStyle: isButlerToneStyle(raw.toneStyle) ? raw.toneStyle : DEFAULT_BUTLER_PREFS.toneStyle,
     persona: normalizeBool(raw.persona, DEFAULT_BUTLER_PREFS.persona),
     briefing: normalizeBool(raw.briefing, DEFAULT_BUTLER_PREFS.briefing),
     notifyDone: normalizeBool(raw.notifyDone, DEFAULT_BUTLER_PREFS.notifyDone),
@@ -150,6 +169,7 @@ export function mergeButlerPrefs(current: ButlerPrefs, patch: unknown): ButlerPr
     name: typeof p.name === 'string' ? p.name : base.name,
     honorific: typeof p.honorific === 'string' ? p.honorific : base.honorific,
     userName: typeof p.userName === 'string' ? p.userName : base.userName,
+    toneStyle: typeof p.toneStyle === 'string' ? p.toneStyle : base.toneStyle,
     persona: typeof p.persona === 'boolean' ? p.persona : base.persona,
     briefing: typeof p.briefing === 'boolean' ? p.briefing : base.briefing,
     notifyDone: typeof p.notifyDone === 'boolean' ? p.notifyDone : base.notifyDone,
@@ -178,6 +198,7 @@ export function sameButlerPrefs(a: ButlerPrefs, b: ButlerPrefs): boolean {
     a.name === b.name &&
     a.honorific === b.honorific &&
     a.userName === b.userName &&
+    a.toneStyle === b.toneStyle &&
     a.persona === b.persona &&
     a.briefing === b.briefing &&
     a.notifyDone === b.notifyDone &&

@@ -9,12 +9,18 @@ import {
   DEFAULT_OMLX_STT_MODEL,
   DEFAULT_OMLX_TTS_MODEL,
   DEFAULT_OMLX_TTS_VOICE,
+  DEFAULT_OPENAI_STT_MODEL,
+  DEFAULT_OPENAI_TTS_MODEL,
+  DEFAULT_OPENAI_TTS_VOICE,
   PRESET_OMLX_VOICES,
   mergeButlerVoiceConfig,
   normalizeButlerVoiceConfig,
+  resolveEffectiveSttEndpoint,
+  resolveEffectiveTtsEndpoint,
   sameButlerVoiceConfig,
   type ButlerSttTranscribeRequest,
   type ButlerSttTranscribeResult,
+  type ButlerTtsFormat,
   type ButlerTtsStartRequest,
   type ButlerTtsStartResult,
   type ButlerTtsStreamEvent,
@@ -31,7 +37,7 @@ const MAX_CLONE_AUDIO_BYTES = 10 * 1024 * 1024
 const CLONE_FILE_NAME_MAX = 160
 const PROBE_TIMEOUT_MS = 5000
 const STT_TIMEOUT_MS = 20000
-const TTS_FIRST_BYTE_TIMEOUT_MS = 8000
+const TTS_FIRST_BYTE_TIMEOUT_MS = 15000
 const TTS_TOTAL_TIMEOUT_MS = 45000
 
 interface CloneAudioRecord {
@@ -233,6 +239,32 @@ function normalizeHttpBaseUrl(rawUrl: string): string | null {
   return null
 }
 
+function buildAuthHeaders(apiKey: string, extra?: Record<string, string>): Record<string, string> {
+  const trimmedKey = apiKey.trim()
+  return {
+    ...(extra ?? {}),
+    ...(trimmedKey.length > 0 ? { Authorization: `Bearer ${trimmedKey}` } : {}),
+  }
+}
+
+function buildEndpointUrl(
+  baseUrl: string,
+  suffix: '/audio/transcriptions' | '/audio/speech' | '/models' | '/audio/voices',
+): string {
+  const trimmed = baseUrl.replace(/\/+$/, '')
+  if (suffix === '/audio/speech' && /\/audio\/speech$/i.test(trimmed)) {
+    return trimmed
+  }
+  if (suffix === '/audio/transcriptions' && /\/audio\/transcriptions$/i.test(trimmed)) {
+    return trimmed
+  }
+  if (suffix === '/models' || suffix === '/audio/voices') {
+    const root = trimmed.replace(/\/audio\/(?:speech|transcriptions)$/i, '')
+    return `${root}${suffix}`
+  }
+  return `${trimmed}${suffix}`
+}
+
 function parseModelsPayload(raw: unknown): { sttModels: string[]; ttsModels: string[] } {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
   const list = Array.isArray(raw)
@@ -257,10 +289,10 @@ function parseModelsPayload(raw: unknown): { sttModels: string[]; ttsModels: str
 
     const isStt =
       modelType === 'audio_stt' ||
-      (!modelType && /(asr|stt|whisper|transcrib|voxtral)/i.test(id))
+      (!modelType && /(asr|stt|whisper|transcrib|voxtral|sensevoice|funasr|paraformer)/i.test(id))
     const isTts =
       modelType === 'audio_tts' ||
-      (!modelType && /(tts|speech|customvoice|kokoro|cosyvoice)/i.test(id))
+      (!modelType && /(tts|speech|customvoice|kokoro|cosyvoice|indextts|moss-tts|chattts|fish-speech|eleven)/i.test(id))
 
     if (isStt && !seenStt.has(id)) {
       seenStt.add(id)
@@ -275,7 +307,7 @@ function parseModelsPayload(raw: unknown): { sttModels: string[]; ttsModels: str
   return { sttModels, ttsModels }
 }
 
-function parseVoicesPayload(raw: unknown): string[] {
+function parseVoicesPayload(raw: unknown, includeOmlxPresets: boolean): string[] {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
   const list = Array.isArray(raw)
     ? raw
@@ -302,10 +334,12 @@ function parseVoicesPayload(raw: unknown): string[] {
     }
   }
 
-  for (const preset of PRESET_OMLX_VOICES) {
-    if (!seen.has(preset)) {
-      seen.add(preset)
-      remote.push(preset)
+  if (includeOmlxPresets) {
+    for (const preset of PRESET_OMLX_VOICES) {
+      if (!seen.has(preset)) {
+        seen.add(preset)
+        remote.push(preset)
+      }
     }
   }
   return remote
@@ -372,20 +406,23 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
     }
 
     const cfg = readButlerVoiceConfig(deps.settingsPath())
-    const baseUrl = normalizeHttpBaseUrl(cfg.baseUrl)
-    if (!baseUrl) {
+    const sttEndpoint = resolveEffectiveSttEndpoint(cfg)
+    const baseUrl = normalizeHttpBaseUrl(sttEndpoint.baseUrl)
+    if (cfg.provider === 'system' || !baseUrl) {
       return {
         ok: false,
         text: '',
         latencyMs: Math.max(0, Math.round(nowFn() - startedAt)),
-        error: 'Invalid or empty oMLX base URL',
+        error: 'STT endpoint URL is not configured',
       }
     }
 
+    const defaultSttModel =
+      cfg.provider === 'omlx' ? DEFAULT_OMLX_STT_MODEL : DEFAULT_OPENAI_STT_MODEL
     const form = new FormData()
     const blob = new Blob([wavBytes], { type: 'audio/wav' })
     form.append('file', blob, 'speech.wav')
-    form.append('model', cfg.sttModel || DEFAULT_OMLX_STT_MODEL)
+    form.append('model', cfg.sttModel || defaultSttModel)
 
     const lang = (req.language ?? cfg.sttLanguage).trim()
     if (lang && lang !== 'auto') {
@@ -400,11 +437,9 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
     const timer = setTimeout(() => controller.abort(), STT_TIMEOUT_MS)
 
     try {
-      const resp = await fetchImpl(`${baseUrl}/audio/transcriptions`, {
+      const resp = await fetchImpl(buildEndpointUrl(baseUrl, '/audio/transcriptions'), {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${cfg.apiKey}`,
-        },
+        headers: buildAuthHeaders(sttEndpoint.apiKey),
         body: form,
         signal: controller.signal,
       })
@@ -420,11 +455,37 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
         }
       }
 
-      const data = (await resp.json()) as Record<string, unknown>
-      const text = typeof data.text === 'string' ? data.text.trim() : ''
-      const language = typeof data.language === 'string' ? data.language : undefined
+      const respContentType = resp.headers.get('content-type')?.toLowerCase() ?? ''
+      const rawBody = (await resp.text()).trim()
+      if (respContentType.includes('text/plain') && !rawBody.startsWith('{')) {
+        return {
+          ok: true,
+          text: rawBody,
+          latencyMs,
+        }
+      }
+
+      let data: Record<string, unknown> | null = null
+      try {
+        const parsed: unknown = JSON.parse(rawBody)
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          data = parsed as Record<string, unknown>
+        }
+      } catch (err) {
+        if (respContentType.includes('text/plain')) {
+          return {
+            ok: true,
+            text: rawBody,
+            latencyMs,
+          }
+        }
+        throw err
+      }
+
+      const text = typeof data?.text === 'string' ? data.text.trim() : ''
+      const language = typeof data?.language === 'string' ? data.language : undefined
       const duration =
-        typeof data.duration === 'number' && Number.isFinite(data.duration)
+        typeof data?.duration === 'number' && Number.isFinite(data.duration)
           ? data.duration
           : undefined
 
@@ -471,6 +532,7 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
     run: ActiveTtsRun,
     baseUrl: string,
     apiKey: string,
+    ttsFormat: ButlerTtsFormat,
     payload: Record<string, unknown>,
     fallbackToSystem: boolean,
     emitEvent: (event: ButlerTtsStreamEvent) => void,
@@ -497,12 +559,9 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
     }, TTS_TOTAL_TIMEOUT_MS)
 
     try {
-      const resp = await fetchImpl(`${baseUrl}/audio/speech`, {
+      const resp = await fetchImpl(buildEndpointUrl(baseUrl, '/audio/speech'), {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
+        headers: buildAuthHeaders(apiKey, { 'Content-Type': 'application/json' }),
         body: JSON.stringify(payload),
         signal: run.controller.signal,
       })
@@ -513,6 +572,8 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
         const detail = await readErrorBodySnippet(resp)
         throw new Error(detail ? `HTTP ${resp.status}: ${detail}` : `HTTP ${resp.status}`)
       }
+
+      const contentType = resp.headers.get('content-type')?.trim() || undefined
 
       if (resp.body) {
         const reader = resp.body.getReader()
@@ -532,6 +593,8 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
               requestId: run.requestId,
               type: 'chunk',
               chunk: new Uint8Array(value),
+              ...(contentType ? { contentType } : {}),
+              format: ttsFormat,
             })
           }
         }
@@ -545,6 +608,8 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
             requestId: run.requestId,
             type: 'chunk',
             chunk: raw,
+            ...(contentType ? { contentType } : {}),
+            format: ttsFormat,
           })
         }
       }
@@ -638,41 +703,69 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
     async probe(req?: ButlerVoiceProbeRequest): Promise<ButlerVoiceProbeResult> {
       const startedAt = nowFn()
       const cfg = readButlerVoiceConfig(deps.settingsPath())
+      const provider = req?.provider ?? cfg.provider
+      if (provider === 'system') {
+        return {
+          ok: false,
+          latencyMs: 0,
+          sttModels: [],
+          ttsModels: [],
+          voices: [],
+          error: 'System voice does not require a remote endpoint',
+        }
+      }
+
+      const target = req?.target ?? 'shared'
+      const defaultEndpoint =
+        target === 'stt'
+          ? resolveEffectiveSttEndpoint(cfg)
+          : target === 'tts'
+            ? resolveEffectiveTtsEndpoint(cfg)
+            : { baseUrl: cfg.baseUrl, apiKey: cfg.apiKey }
+
       const rawUrl =
-        req?.baseUrl !== undefined && req.baseUrl.trim().length > 0 ? req.baseUrl : cfg.baseUrl
+        req?.baseUrl !== undefined && req.baseUrl.trim().length > 0
+          ? req.baseUrl
+          : defaultEndpoint.baseUrl
       const baseUrl = normalizeHttpBaseUrl(rawUrl)
+      const fallbackVoices = provider === 'omlx' ? [...PRESET_OMLX_VOICES] : []
       if (!baseUrl) {
         return {
           ok: false,
           latencyMs: Math.max(0, Math.round(nowFn() - startedAt)),
           sttModels: [],
           ttsModels: [],
-          voices: [...PRESET_OMLX_VOICES],
+          voices: fallbackVoices,
           error: 'Invalid or empty base URL',
         }
       }
 
-      const apiKey = req?.apiKey !== undefined ? req.apiKey.trim() : cfg.apiKey
-      const ttsModel = (req?.ttsModel?.trim()) || cfg.ttsModel || DEFAULT_OMLX_TTS_MODEL
-      const headers = { Authorization: `Bearer ${apiKey}` }
+      const apiKey = req?.apiKey !== undefined ? req.apiKey.trim() : defaultEndpoint.apiKey
+      const defaultTtsModel =
+        provider === 'omlx' ? DEFAULT_OMLX_TTS_MODEL : DEFAULT_OPENAI_TTS_MODEL
+      const ttsModel = req?.ttsModel?.trim() || cfg.ttsModel || defaultTtsModel
+      const headers = buildAuthHeaders(apiKey)
 
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS)
 
       try {
-        const modelsPromise = fetchImpl(`${baseUrl}/models`, {
+        const modelsPromise = fetchImpl(buildEndpointUrl(baseUrl, '/models'), {
           method: 'GET',
           headers,
           signal: controller.signal,
         })
-        const voicesPromise = fetchImpl(
-          `${baseUrl}/audio/voices?model=${encodeURIComponent(ttsModel)}`,
-          {
-            method: 'GET',
-            headers,
-            signal: controller.signal,
-          },
-        )
+        const voicesPromise =
+          provider === 'omlx'
+            ? fetchImpl(
+                `${buildEndpointUrl(baseUrl, '/audio/voices')}?model=${encodeURIComponent(ttsModel)}`,
+                {
+                  method: 'GET',
+                  headers,
+                  signal: controller.signal,
+                },
+              )
+            : Promise.resolve(null)
 
         const [modelsSettled, voicesSettled] = await Promise.allSettled([
           modelsPromise,
@@ -686,20 +779,35 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
             latencyMs,
             sttModels: [],
             ttsModels: [],
-            voices: [...PRESET_OMLX_VOICES],
-            error: controller.signal.aborted ? 'Connection timed out' : formatError(modelsSettled.reason),
+            voices: fallbackVoices,
+            error: controller.signal.aborted
+              ? 'Connection timed out'
+              : formatError(modelsSettled.reason),
           }
         }
 
         const modelsResp = modelsSettled.value
         if (!modelsResp.ok) {
+          if (
+            provider === 'openai' &&
+            (modelsResp.status === 404 || modelsResp.status === 405 || modelsResp.status === 501)
+          ) {
+            return {
+              ok: true,
+              latencyMs,
+              sttModels: [],
+              ttsModels: [],
+              voices: [],
+              note: 'models_endpoint_unsupported',
+            }
+          }
           const detail = await readErrorBodySnippet(modelsResp)
           return {
             ok: false,
             latencyMs,
             sttModels: [],
             ttsModels: [],
-            voices: [...PRESET_OMLX_VOICES],
+            voices: fallbackVoices,
             error: detail ? `HTTP ${modelsResp.status}: ${detail}` : `HTTP ${modelsResp.status}`,
           }
         }
@@ -707,13 +815,18 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
         const modelsJson = (await modelsResp.json()) as unknown
         const { sttModels, ttsModels } = parseModelsPayload(modelsJson)
 
-        let voices: string[] = [...PRESET_OMLX_VOICES]
-        if (voicesSettled.status === 'fulfilled' && voicesSettled.value.ok) {
+        let voices: string[] = fallbackVoices
+        if (
+          provider === 'omlx' &&
+          voicesSettled.status === 'fulfilled' &&
+          voicesSettled.value !== null &&
+          voicesSettled.value.ok
+        ) {
           try {
             const voicesJson = (await voicesSettled.value.json()) as unknown
-            voices = parseVoicesPayload(voicesJson)
+            voices = parseVoicesPayload(voicesJson, true)
           } catch {
-            voices = [...PRESET_OMLX_VOICES]
+            voices = fallbackVoices
           }
         }
 
@@ -730,7 +843,7 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
           latencyMs: Math.max(0, Math.round(nowFn() - startedAt)),
           sttModels: [],
           ttsModels: [],
-          voices: [...PRESET_OMLX_VOICES],
+          voices: fallbackVoices,
           error: controller.signal.aborted ? 'Connection timed out' : formatError(err),
         }
       } finally {
@@ -799,7 +912,8 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
 
       const stored = readButlerVoiceConfig(deps.settingsPath())
       const cfg = req.configOverride ? mergeButlerVoiceConfig(stored, req.configOverride) : stored
-      const baseUrl = normalizeHttpBaseUrl(cfg.baseUrl)
+      const ttsEndpoint = resolveEffectiveTtsEndpoint(cfg)
+      const baseUrl = normalizeHttpBaseUrl(ttsEndpoint.baseUrl)
       if (cfg.provider === 'system' || !baseUrl) {
         return { ok: false, requestId, fallbackSystem: true }
       }
@@ -809,33 +923,50 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
         return { ok: false, requestId, error: 'TTS text must not be empty' }
       }
 
-      // Voice clone guard: never omit `voice` and attach ref_audio/ref_text only when both are valid.
-      const voice = req.voice?.trim() || cfg.ttsVoice.trim() || DEFAULT_OMLX_TTS_VOICE
-      const trimmedRefText = cfg.cloneRefText.trim()
-      const cloneRecord =
-        cfg.cloneEnabled && trimmedRefText.length > 0
-          ? readCloneRecord(deps.cloneStorePath())
-          : null
-
-      const payload: Record<string, unknown> = {
-        model: cfg.ttsModel || DEFAULT_OMLX_TTS_MODEL,
-        input: text,
-        voice,
-        stream: true,
-        response_format: 'wav',
-        streaming_interval: 0.3,
-      }
-      if (typeof req.speed === 'number' && Number.isFinite(req.speed) && req.speed > 0) {
-        payload.speed = req.speed
-      }
+      const isOmlx = cfg.provider === 'omlx'
+      const defaultTtsModel = isOmlx ? DEFAULT_OMLX_TTS_MODEL : DEFAULT_OPENAI_TTS_MODEL
+      const defaultVoice = isOmlx ? DEFAULT_OMLX_TTS_VOICE : DEFAULT_OPENAI_TTS_VOICE
+      const voice = req.voice?.trim() || cfg.ttsVoice.trim() || defaultVoice
+      const effectiveFormat: ButlerTtsFormat = isOmlx ? cfg.ttsFormat || 'wav' : cfg.ttsFormat || 'mp3'
       const instructions =
         req.instructions !== undefined ? req.instructions.trim() : cfg.ttsInstructions.trim()
+
+      const payload: Record<string, unknown> = isOmlx
+        ? {
+            model: cfg.ttsModel || defaultTtsModel,
+            input: text,
+            voice,
+            stream: true,
+            response_format: effectiveFormat,
+            streaming_interval: 0.3,
+          }
+        : {
+            model: cfg.ttsModel || defaultTtsModel,
+            input: text,
+            voice,
+            response_format: effectiveFormat,
+          }
+
+      if (typeof req.speed === 'number' && Number.isFinite(req.speed) && req.speed > 0) {
+        if (isOmlx || req.speed !== 1) {
+          payload.speed = req.speed
+        }
+      }
       if (instructions.length > 0) {
         payload.instructions = instructions
       }
-      if (cloneRecord && trimmedRefText.length > 0) {
-        payload.ref_audio = cloneRecord.audioBase64
-        payload.ref_text = trimmedRefText
+
+      if (isOmlx) {
+        // Voice clone guard: attach ref_audio/ref_text only for oMLX when both are valid.
+        const trimmedRefText = cfg.cloneRefText.trim()
+        const cloneRecord =
+          cfg.cloneEnabled && trimmedRefText.length > 0
+            ? readCloneRecord(deps.cloneStorePath())
+            : null
+        if (cloneRecord && trimmedRefText.length > 0) {
+          payload.ref_audio = cloneRecord.audioBase64
+          payload.ref_text = trimmedRefText
+        }
       }
 
       const run: ActiveTtsRun = {
@@ -844,7 +975,15 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
         abortReason: null,
       }
       activeTts = run
-      void pumpTtsStream(run, baseUrl, cfg.apiKey, payload, cfg.fallbackToSystem, emitEvent)
+      void pumpTtsStream(
+        run,
+        baseUrl,
+        ttsEndpoint.apiKey,
+        effectiveFormat,
+        payload,
+        cfg.fallbackToSystem,
+        emitEvent,
+      )
       return { ok: true, requestId }
     },
 

@@ -6,6 +6,7 @@ import { readAppSettings, writeAppSetting } from '../app-settings'
 import { atomicWriteFile } from '../atomic-write'
 import type { ButlerTaskRecord } from './butler-briefing'
 import {
+  isLegacyDefaultHonorific,
   mergeButlerPrefs,
   normalizeButlerPrefs,
   sameButlerPrefs,
@@ -31,9 +32,22 @@ const EMPTY_BUTLER_STATE: ButlerPersistedState = {
   tasks: [],
 }
 
-/** Read normalized `butler` prefs from `app-settings.json`. */
+/** Read normalized `butler` prefs from `app-settings.json`, clearing un-migrated legacy default honorifics once. */
 export function readButlerPrefs(settingsPath: string): ButlerPrefs {
-  return normalizeButlerPrefs(readAppSettings(settingsPath)[BUTLER_KEY])
+  const raw = readAppSettings(settingsPath)[BUTLER_KEY]
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const rec = raw as Record<string, unknown>
+    if (rec.toneStyle === undefined && isLegacyDefaultHonorific(rec.honorific)) {
+      const migrated = normalizeButlerPrefs({ ...rec, honorific: '' })
+      try {
+        writeAppSetting(settingsPath, BUTLER_KEY, migrated)
+      } catch {
+        // Ignore persistence errors on read-only settings paths and still return migrated prefs.
+      }
+      return migrated
+    }
+  }
+  return normalizeButlerPrefs(raw)
 }
 
 /** Merge a partial patch into stored `butler` prefs, persist, and return the normalized snapshot. */

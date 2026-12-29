@@ -17,6 +17,8 @@ import {
   type ButlerDesktopTodoRequest,
   type ButlerDesktopTodoResult,
   type ButlerMediaCommand,
+  type ButlerMemoryEntry,
+  type ButlerMemoryKind,
   type ButlerMission,
   type ButlerMissionListFilter,
   type ButlerMissionPlan,
@@ -49,6 +51,8 @@ export const BUTLER_CHIEF_TOOL_NAMES = [
   'butler_publish_report',
   'butler_desktop_action',
   'butler_desktop_todos',
+  'butler_end_voice_session',
+  'butler_recall_memory',
 ] as const
 
 export const BUTLER_WORKER_TOOL_NAMES = ['butler_worker_request_decision'] as const
@@ -155,6 +159,14 @@ export interface ButlerChiefToolBridge {
     req: ButlerDesktopActionRequest,
   ) => Promise<ButlerDesktopActionResult>
   readonly manageDesktopTodos: (req: ButlerDesktopTodoRequest) => Promise<ButlerDesktopTodoResult>
+  readonly endVoiceSession?: (
+    reason?: string,
+  ) => Promise<ButlerActionResult> | ButlerActionResult
+  readonly recallMemories?: (opts?: {
+    readonly query?: string
+    readonly kind?: ButlerMemoryKind
+    readonly limit?: number
+  }) => Promise<readonly ButlerMemoryEntry[]> | readonly ButlerMemoryEntry[]
 }
 
 export interface ButlerWorkerToolBridge {
@@ -525,6 +537,7 @@ export function createButlerChiefExtension(
   opts?: {
     readonly prefs?: Pick<ButlerPrefs, 'name' | 'userName' | 'honorific'> & {
       readonly planConfirmBeforeDispatch?: boolean
+      readonly toneStyle?: ButlerPrefs['toneStyle']
     }
   },
 ): (pi: ExtensionAPI) => void {
@@ -1226,6 +1239,93 @@ export function createButlerChiefExtension(
           ...(matchRes.value !== undefined ? { match: matchRes.value } : {}),
         })
         return jsonToolResult(res, !res.ok)
+      },
+    })
+
+    registerToolDef(pi, {
+      name: 'butler_end_voice_session',
+      label: 'End Voice Session',
+      description:
+        'Immediately hang up the continuous hands-free voice listening session after the user dismisses you or asks to stop listening.',
+      parameters: {
+        type: 'object',
+        properties: {
+          reason: {
+            type: 'string',
+            description: 'Optional short reason (e.g. "user_dismissed").',
+          },
+        },
+        additionalProperties: false,
+      },
+      readOnly: false,
+      execute: async (_toolCallId, params) => {
+        if (params !== undefined && !isPlainObject(params)) {
+          return errorToolResult('Arguments must be an object')
+        }
+        const reasonRes = readOptionalTextString(params ?? {}, 'reason')
+        if (!reasonRes.ok) return errorToolResult(reasonRes.error)
+        if (!bridge.endVoiceSession) {
+          return jsonToolResult({ ok: true })
+        }
+        const res = await bridge.endVoiceSession(reasonRes.value)
+        return jsonToolResult(res, !res.ok)
+      },
+    })
+
+    registerToolDef(pi, {
+      name: 'butler_recall_memory',
+      label: 'Recall Long-Term Butler Memory',
+      description:
+        'Search summarized long-term memory of completed missions, archived chats, and produced artifact paths when asked about past work.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: {
+            type: 'string',
+            description: 'Optional search keywords for topic, task name, or file.',
+          },
+          kind: {
+            type: 'string',
+            enum: ['mission', 'conversation', 'fact'],
+            description: 'Optional filter by memory kind.',
+          },
+          limit: {
+            type: 'number',
+            description: 'Optional max results to return (1-15, default 8).',
+          },
+        },
+        additionalProperties: false,
+      },
+      readOnly: true,
+      execute: async (_toolCallId, params) => {
+        if (params !== undefined && !isPlainObject(params)) {
+          return errorToolResult('Arguments must be an object')
+        }
+        const obj = params ?? {}
+        const queryRes = readOptionalTextString(obj, 'query')
+        if (!queryRes.ok) return errorToolResult(queryRes.error)
+        let kind: ButlerMemoryKind | undefined
+        if (obj.kind !== undefined) {
+          if (obj.kind !== 'mission' && obj.kind !== 'conversation' && obj.kind !== 'fact') {
+            return errorToolResult('"kind" must be one of: mission, conversation, fact')
+          }
+          kind = obj.kind
+        }
+        let limit: number | undefined
+        if (obj.limit !== undefined) {
+          if (typeof obj.limit !== 'number' || !Number.isFinite(obj.limit)) {
+            return errorToolResult('"limit" must be a finite number')
+          }
+          limit = Math.max(1, Math.min(15, Math.floor(obj.limit)))
+        }
+        const items = bridge.recallMemories
+          ? await bridge.recallMemories({
+              ...(queryRes.value !== undefined ? { query: queryRes.value } : {}),
+              ...(kind !== undefined ? { kind } : {}),
+              ...(limit !== undefined ? { limit } : {}),
+            })
+          : []
+        return jsonToolResult({ ok: true, count: items.length, memories: items })
       },
     })
   }

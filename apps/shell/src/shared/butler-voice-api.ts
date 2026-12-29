@@ -9,11 +9,15 @@
 
 export const BUTLER_VOICE_SETTINGS_KEY = 'butlerVoice'
 
-export const DEFAULT_OMLX_BASE_URL = 'http://192.168.100.235:7000/v1'
-export const DEFAULT_OMLX_API_KEY = '1234'
+export const DEFAULT_OMLX_BASE_URL = 'http://127.0.0.1:7000/v1'
+export const DEFAULT_OMLX_API_KEY = ''
 export const DEFAULT_OMLX_TTS_MODEL = 'Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit'
 export const DEFAULT_OMLX_STT_MODEL = 'Qwen3-ASR-1.7B-8bit'
 export const DEFAULT_OMLX_TTS_VOICE = 'serena'
+
+export const DEFAULT_OPENAI_TTS_MODEL = 'tts-1'
+export const DEFAULT_OPENAI_STT_MODEL = 'whisper-1'
+export const DEFAULT_OPENAI_TTS_VOICE = 'alloy'
 
 export const PRESET_OMLX_VOICES = [
   'aiden',
@@ -27,18 +31,158 @@ export const PRESET_OMLX_VOICES = [
   'vivian',
 ] as const
 
+export const PRESET_OPENAI_VOICES = [
+  'alloy',
+  'ash',
+  'coral',
+  'echo',
+  'fable',
+  'nova',
+  'onyx',
+  'sage',
+  'shimmer',
+] as const
+
+export const PRESET_SILICONFLOW_VOICES = [
+  'FunAudioLLM/CosyVoice2-0.5B:alex',
+  'FunAudioLLM/CosyVoice2-0.5B:anna',
+  'FunAudioLLM/CosyVoice2-0.5B:bella',
+  'FunAudioLLM/CosyVoice2-0.5B:benjamin',
+  'FunAudioLLM/CosyVoice2-0.5B:charles',
+  'FunAudioLLM/CosyVoice2-0.5B:claire',
+  'FunAudioLLM/CosyVoice2-0.5B:david',
+  'FunAudioLLM/CosyVoice2-0.5B:diana',
+] as const
+
+export const BUTLER_TTS_FORMATS = ['mp3', 'wav', 'opus', 'aac', 'flac', 'pcm'] as const
+export type ButlerTtsFormat = (typeof BUTLER_TTS_FORMATS)[number]
+
 export const DEFAULT_WAKE_ALIASES = 'Jarvis,佳维斯,贾维思,小贾'
 
-export type ButlerVoiceProvider = 'omlx' | 'system'
+export type ButlerVoiceProvider = 'openai' | 'omlx' | 'system'
+export type ButlerVoicePresetId = 'openai' | 'siliconflow' | 'groq' | 'omlx' | 'custom'
 export type ButlerSttLanguage = 'auto' | 'zh' | 'en' | 'ja' | 'ko'
+
+export interface ButlerVoicePresetSpec {
+  readonly id: ButlerVoicePresetId
+  readonly provider: ButlerVoiceProvider
+  readonly separateEndpoints: boolean
+  readonly baseUrl: string
+  readonly sttBaseUrl: string
+  readonly ttsBaseUrl: string
+  readonly sttModel: string
+  readonly ttsModel: string
+  readonly ttsVoice: string
+  readonly ttsFormat: ButlerTtsFormat
+  readonly sttModelSuggestions: readonly string[]
+  readonly ttsModelSuggestions: readonly string[]
+  readonly voiceSuggestions: readonly string[]
+}
+
+export const BUTLER_VOICE_PRESETS: Record<ButlerVoicePresetId, ButlerVoicePresetSpec> = {
+  openai: {
+    id: 'openai',
+    provider: 'openai',
+    separateEndpoints: false,
+    baseUrl: 'https://api.openai.com/v1',
+    sttBaseUrl: '',
+    ttsBaseUrl: '',
+    sttModel: 'gpt-4o-mini-transcribe',
+    ttsModel: 'gpt-4o-mini-tts',
+    ttsVoice: 'alloy',
+    ttsFormat: 'mp3',
+    sttModelSuggestions: ['gpt-4o-mini-transcribe', 'gpt-4o-transcribe', 'whisper-1'],
+    ttsModelSuggestions: ['gpt-4o-mini-tts', 'tts-1', 'tts-1-hd'],
+    voiceSuggestions: [...PRESET_OPENAI_VOICES],
+  },
+  siliconflow: {
+    id: 'siliconflow',
+    provider: 'openai',
+    separateEndpoints: false,
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    sttBaseUrl: '',
+    ttsBaseUrl: '',
+    sttModel: 'FunAudioLLM/SenseVoiceSmall',
+    ttsModel: 'FunAudioLLM/CosyVoice2-0.5B',
+    ttsVoice: 'FunAudioLLM/CosyVoice2-0.5B:alex',
+    ttsFormat: 'mp3',
+    sttModelSuggestions: ['FunAudioLLM/SenseVoiceSmall', 'TeleAI/TeleSpeechASR'],
+    ttsModelSuggestions: [
+      'FunAudioLLM/CosyVoice2-0.5B',
+      'IndexTeam/IndexTTS-2',
+      'fnlp/MOSS-TTSD-v0.5',
+    ],
+    voiceSuggestions: [...PRESET_SILICONFLOW_VOICES],
+  },
+  groq: {
+    id: 'groq',
+    provider: 'openai',
+    separateEndpoints: true,
+    baseUrl: '',
+    sttBaseUrl: 'https://api.groq.com/openai/v1',
+    ttsBaseUrl: '',
+    sttModel: 'whisper-large-v3-turbo',
+    ttsModel: 'gpt-4o-mini-tts',
+    ttsVoice: 'alloy',
+    ttsFormat: 'mp3',
+    sttModelSuggestions: ['whisper-large-v3-turbo', 'whisper-large-v3'],
+    ttsModelSuggestions: ['gpt-4o-mini-tts', 'tts-1'],
+    voiceSuggestions: [...PRESET_OPENAI_VOICES],
+  },
+  omlx: {
+    id: 'omlx',
+    provider: 'omlx',
+    separateEndpoints: false,
+    baseUrl: DEFAULT_OMLX_BASE_URL,
+    sttBaseUrl: '',
+    ttsBaseUrl: '',
+    sttModel: DEFAULT_OMLX_STT_MODEL,
+    ttsModel: DEFAULT_OMLX_TTS_MODEL,
+    ttsVoice: DEFAULT_OMLX_TTS_VOICE,
+    ttsFormat: 'wav',
+    sttModelSuggestions: [DEFAULT_OMLX_STT_MODEL],
+    ttsModelSuggestions: [DEFAULT_OMLX_TTS_MODEL],
+    voiceSuggestions: [...PRESET_OMLX_VOICES],
+  },
+  custom: {
+    id: 'custom',
+    provider: 'openai',
+    separateEndpoints: false,
+    baseUrl: '',
+    sttBaseUrl: '',
+    ttsBaseUrl: '',
+    sttModel: DEFAULT_OPENAI_STT_MODEL,
+    ttsModel: DEFAULT_OPENAI_TTS_MODEL,
+    ttsVoice: DEFAULT_OPENAI_TTS_VOICE,
+    ttsFormat: 'mp3',
+    sttModelSuggestions: [
+      'whisper-1',
+      'gpt-4o-mini-transcribe',
+      'whisper-large-v3-turbo',
+      'FunAudioLLM/SenseVoiceSmall',
+    ],
+    ttsModelSuggestions: [
+      'tts-1',
+      'gpt-4o-mini-tts',
+      'FunAudioLLM/CosyVoice2-0.5B',
+    ],
+    voiceSuggestions: [...PRESET_OPENAI_VOICES, ...PRESET_SILICONFLOW_VOICES],
+  },
+}
 
 export interface ButlerVoiceConfig {
   readonly provider: ButlerVoiceProvider
   readonly baseUrl: string
   readonly apiKey: string
+  readonly separateEndpoints: boolean
+  readonly sttBaseUrl: string
+  readonly sttApiKey: string
+  readonly ttsBaseUrl: string
+  readonly ttsApiKey: string
   readonly ttsModel: string
   readonly sttModel: string
   readonly ttsVoice: string
+  readonly ttsFormat: ButlerTtsFormat
   readonly ttsInstructions: string
   readonly sttLanguage: ButlerSttLanguage
   readonly fallbackToSystem: boolean
@@ -56,12 +200,18 @@ export interface ButlerVoiceConfig {
 export type ButlerVoiceConfigPatch = Partial<ButlerVoiceConfig>
 
 export const DEFAULT_BUTLER_VOICE_CONFIG: ButlerVoiceConfig = {
-  provider: 'omlx',
-  baseUrl: DEFAULT_OMLX_BASE_URL,
-  apiKey: DEFAULT_OMLX_API_KEY,
-  ttsModel: DEFAULT_OMLX_TTS_MODEL,
-  sttModel: DEFAULT_OMLX_STT_MODEL,
-  ttsVoice: DEFAULT_OMLX_TTS_VOICE,
+  provider: 'openai',
+  baseUrl: '',
+  apiKey: '',
+  separateEndpoints: false,
+  sttBaseUrl: '',
+  sttApiKey: '',
+  ttsBaseUrl: '',
+  ttsApiKey: '',
+  ttsModel: DEFAULT_OPENAI_TTS_MODEL,
+  sttModel: DEFAULT_OPENAI_STT_MODEL,
+  ttsVoice: DEFAULT_OPENAI_TTS_VOICE,
+  ttsFormat: 'mp3',
   ttsInstructions: '',
   sttLanguage: 'auto',
   fallbackToSystem: true,
@@ -80,6 +230,8 @@ export interface ButlerVoiceProbeRequest {
   readonly baseUrl?: string
   readonly apiKey?: string
   readonly ttsModel?: string
+  readonly target?: 'shared' | 'stt' | 'tts'
+  readonly provider?: ButlerVoiceProvider
 }
 
 export interface ButlerVoiceProbeResult {
@@ -88,7 +240,13 @@ export interface ButlerVoiceProbeResult {
   readonly sttModels: readonly string[]
   readonly ttsModels: readonly string[]
   readonly voices: readonly string[]
+  readonly note?: string
   readonly error?: string
+}
+
+export interface ResolvedVoiceEndpoint {
+  readonly baseUrl: string
+  readonly apiKey: string
 }
 
 export interface ButlerSttTranscribeRequest {
@@ -128,6 +286,8 @@ export interface ButlerTtsStreamEvent {
   readonly requestId: string
   readonly type: 'chunk' | 'done' | 'error'
   readonly chunk?: Uint8Array
+  readonly contentType?: string
+  readonly format?: ButlerTtsFormat
   readonly fallbackSystem?: boolean
   readonly error?: string
 }
@@ -166,11 +326,14 @@ export interface ButlerMicArbitrationState {
   readonly deskMicActive: boolean
   readonly ttsSpeaking: boolean
   readonly updatedAt: number
+  readonly liveCallEndedAt?: number
 }
 
 export type ButlerMicArbitrationPatch = Partial<
   Pick<ButlerMicArbitrationState, 'deskMicActive' | 'ttsSpeaking'>
->
+> & {
+  readonly endLiveCall?: boolean
+}
 
 const BASE_URL_MAX = 512
 const API_KEY_MAX = 256
@@ -210,7 +373,16 @@ function normalizeBool(value: unknown, fallback: boolean): boolean {
 }
 
 function normalizeProvider(value: unknown): ButlerVoiceProvider {
-  return value === 'system' || value === 'omlx' ? value : DEFAULT_BUTLER_VOICE_CONFIG.provider
+  return value === 'system' || value === 'omlx' || value === 'openai'
+    ? value
+    : DEFAULT_BUTLER_VOICE_CONFIG.provider
+}
+
+function normalizeTtsFormat(value: unknown, provider: ButlerVoiceProvider): ButlerTtsFormat {
+  if (typeof value === 'string' && (BUTLER_TTS_FORMATS as readonly string[]).includes(value)) {
+    return value as ButlerTtsFormat
+  }
+  return provider === 'omlx' ? 'wav' : DEFAULT_BUTLER_VOICE_CONFIG.ttsFormat
 }
 
 function normalizeSttLanguage(value: unknown): ButlerSttLanguage {
@@ -227,13 +399,13 @@ function normalizeVadSilenceMs(value: unknown): number {
   return Math.min(VAD_SILENCE_MAX_MS, Math.max(VAD_SILENCE_MIN_MS, rounded))
 }
 
-function normalizeBaseUrl(value: unknown, provider: ButlerVoiceProvider): string {
+function normalizeOptionalBaseUrl(value: unknown): string {
   if (typeof value !== 'string') {
-    return DEFAULT_OMLX_BASE_URL
+    return ''
   }
   const cleaned = sanitizeCompactToken(value, BASE_URL_MAX).replace(/\/+$/, '')
   if (!cleaned) {
-    return provider === 'omlx' ? DEFAULT_OMLX_BASE_URL : ''
+    return ''
   }
   try {
     const parsed = new URL(cleaned)
@@ -241,9 +413,21 @@ function normalizeBaseUrl(value: unknown, provider: ButlerVoiceProvider): string
       return cleaned
     }
   } catch {
-    // Invalid URL falls back below.
+    // Invalid URL returns empty string instead of falling back to an internal LAN host.
   }
-  return DEFAULT_OMLX_BASE_URL
+  return ''
+}
+
+function defaultTtsModelForProvider(provider: ButlerVoiceProvider): string {
+  return provider === 'omlx' ? DEFAULT_OMLX_TTS_MODEL : DEFAULT_OPENAI_TTS_MODEL
+}
+
+function defaultSttModelForProvider(provider: ButlerVoiceProvider): string {
+  return provider === 'omlx' ? DEFAULT_OMLX_STT_MODEL : DEFAULT_OPENAI_STT_MODEL
+}
+
+function defaultTtsVoiceForProvider(provider: ButlerVoiceProvider): string {
+  return provider === 'omlx' ? DEFAULT_OMLX_TTS_VOICE : DEFAULT_OPENAI_TTS_VOICE
 }
 
 /** Normalize raw `butlerVoice` settings into a safe, complete `ButlerVoiceConfig` snapshot. */
@@ -251,14 +435,22 @@ export function normalizeButlerVoiceConfig(value: unknown): ButlerVoiceConfig {
   const raw = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>
 
   const provider = normalizeProvider(raw.provider)
-  const baseUrl = normalizeBaseUrl(raw.baseUrl, provider)
-  const apiKey =
-    typeof raw.apiKey === 'string'
-      ? sanitizeCompactToken(raw.apiKey, API_KEY_MAX)
-      : DEFAULT_OMLX_API_KEY
-  const ttsModel = sanitizeVoiceLine(raw.ttsModel, MODEL_NAME_MAX) || DEFAULT_OMLX_TTS_MODEL
-  const sttModel = sanitizeVoiceLine(raw.sttModel, MODEL_NAME_MAX) || DEFAULT_OMLX_STT_MODEL
-  const ttsVoice = sanitizeVoiceLine(raw.ttsVoice, VOICE_NAME_MAX) || DEFAULT_OMLX_TTS_VOICE
+  const baseUrl = normalizeOptionalBaseUrl(raw.baseUrl)
+  const apiKey = typeof raw.apiKey === 'string' ? sanitizeCompactToken(raw.apiKey, API_KEY_MAX) : ''
+  const separateEndpoints = normalizeBool(
+    raw.separateEndpoints,
+    DEFAULT_BUTLER_VOICE_CONFIG.separateEndpoints,
+  )
+  const sttBaseUrl = normalizeOptionalBaseUrl(raw.sttBaseUrl)
+  const sttApiKey =
+    typeof raw.sttApiKey === 'string' ? sanitizeCompactToken(raw.sttApiKey, API_KEY_MAX) : ''
+  const ttsBaseUrl = normalizeOptionalBaseUrl(raw.ttsBaseUrl)
+  const ttsApiKey =
+    typeof raw.ttsApiKey === 'string' ? sanitizeCompactToken(raw.ttsApiKey, API_KEY_MAX) : ''
+  const ttsModel = sanitizeVoiceLine(raw.ttsModel, MODEL_NAME_MAX) || defaultTtsModelForProvider(provider)
+  const sttModel = sanitizeVoiceLine(raw.sttModel, MODEL_NAME_MAX) || defaultSttModelForProvider(provider)
+  const ttsVoice = sanitizeVoiceLine(raw.ttsVoice, VOICE_NAME_MAX) || defaultTtsVoiceForProvider(provider)
+  const ttsFormat = normalizeTtsFormat(raw.ttsFormat, provider)
   const ttsInstructions = sanitizeVoiceLine(raw.ttsInstructions, INSTRUCTIONS_MAX)
   const sttLanguage = normalizeSttLanguage(raw.sttLanguage)
   const fallbackToSystem = normalizeBool(
@@ -291,9 +483,15 @@ export function normalizeButlerVoiceConfig(value: unknown): ButlerVoiceConfig {
     provider,
     baseUrl,
     apiKey,
+    separateEndpoints,
+    sttBaseUrl,
+    sttApiKey,
+    ttsBaseUrl,
+    ttsApiKey,
     ttsModel,
     sttModel,
     ttsVoice,
+    ttsFormat,
     ttsInstructions,
     sttLanguage,
     fallbackToSystem,
@@ -323,9 +521,16 @@ export function mergeButlerVoiceConfig(
     provider: typeof p.provider === 'string' ? p.provider : base.provider,
     baseUrl: typeof p.baseUrl === 'string' ? p.baseUrl : base.baseUrl,
     apiKey: typeof p.apiKey === 'string' ? p.apiKey : base.apiKey,
+    separateEndpoints:
+      typeof p.separateEndpoints === 'boolean' ? p.separateEndpoints : base.separateEndpoints,
+    sttBaseUrl: typeof p.sttBaseUrl === 'string' ? p.sttBaseUrl : base.sttBaseUrl,
+    sttApiKey: typeof p.sttApiKey === 'string' ? p.sttApiKey : base.sttApiKey,
+    ttsBaseUrl: typeof p.ttsBaseUrl === 'string' ? p.ttsBaseUrl : base.ttsBaseUrl,
+    ttsApiKey: typeof p.ttsApiKey === 'string' ? p.ttsApiKey : base.ttsApiKey,
     ttsModel: typeof p.ttsModel === 'string' ? p.ttsModel : base.ttsModel,
     sttModel: typeof p.sttModel === 'string' ? p.sttModel : base.sttModel,
     ttsVoice: typeof p.ttsVoice === 'string' ? p.ttsVoice : base.ttsVoice,
+    ttsFormat: typeof p.ttsFormat === 'string' ? p.ttsFormat : base.ttsFormat,
     ttsInstructions: typeof p.ttsInstructions === 'string' ? p.ttsInstructions : base.ttsInstructions,
     sttLanguage: typeof p.sttLanguage === 'string' ? p.sttLanguage : base.sttLanguage,
     fallbackToSystem:
@@ -351,9 +556,15 @@ export function sameButlerVoiceConfig(a: ButlerVoiceConfig, b: ButlerVoiceConfig
     a.provider === b.provider &&
     a.baseUrl === b.baseUrl &&
     a.apiKey === b.apiKey &&
+    a.separateEndpoints === b.separateEndpoints &&
+    a.sttBaseUrl === b.sttBaseUrl &&
+    a.sttApiKey === b.sttApiKey &&
+    a.ttsBaseUrl === b.ttsBaseUrl &&
+    a.ttsApiKey === b.ttsApiKey &&
     a.ttsModel === b.ttsModel &&
     a.sttModel === b.sttModel &&
     a.ttsVoice === b.ttsVoice &&
+    a.ttsFormat === b.ttsFormat &&
     a.ttsInstructions === b.ttsInstructions &&
     a.sttLanguage === b.sttLanguage &&
     a.fallbackToSystem === b.fallbackToSystem &&
@@ -367,6 +578,32 @@ export function sameButlerVoiceConfig(a: ButlerVoiceConfig, b: ButlerVoiceConfig
     a.vadSilenceMs === b.vadSilenceMs &&
     a.autoSpeakReplies === b.autoSpeakReplies
   )
+}
+
+/** Resolve the effective base URL and API key for STT requests. */
+export function resolveEffectiveSttEndpoint(cfg: ButlerVoiceConfig): ResolvedVoiceEndpoint {
+  if (cfg.separateEndpoints && cfg.sttBaseUrl.trim().length > 0) {
+    return { baseUrl: cfg.sttBaseUrl.trim(), apiKey: cfg.sttApiKey.trim() }
+  }
+  return { baseUrl: cfg.baseUrl.trim(), apiKey: cfg.apiKey.trim() }
+}
+
+/** Resolve the effective base URL and API key for TTS requests. */
+export function resolveEffectiveTtsEndpoint(cfg: ButlerVoiceConfig): ResolvedVoiceEndpoint {
+  if (cfg.separateEndpoints && cfg.ttsBaseUrl.trim().length > 0) {
+    return { baseUrl: cfg.ttsBaseUrl.trim(), apiKey: cfg.ttsApiKey.trim() }
+  }
+  return { baseUrl: cfg.baseUrl.trim(), apiKey: cfg.apiKey.trim() }
+}
+
+/** True when a remote/local STT HTTP endpoint is active and configured. */
+export function hasConfiguredSttEndpoint(cfg: ButlerVoiceConfig): boolean {
+  return cfg.provider !== 'system' && resolveEffectiveSttEndpoint(cfg).baseUrl.length > 0
+}
+
+/** True when a remote/local TTS HTTP endpoint is active and configured. */
+export function hasConfiguredTtsEndpoint(cfg: ButlerVoiceConfig): boolean {
+  return cfg.provider !== 'system' && resolveEffectiveTtsEndpoint(cfg).baseUrl.length > 0
 }
 
 /**

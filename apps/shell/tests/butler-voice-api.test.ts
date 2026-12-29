@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as butlerApi from '../src/shared/butler-api'
 import {
+  BUTLER_TTS_FORMATS,
+  BUTLER_VOICE_PRESETS,
   BUTLER_VOICE_SETTINGS_KEY,
   DEFAULT_BUTLER_VOICE_CONFIG,
   DEFAULT_OMLX_API_KEY,
@@ -9,11 +11,19 @@ import {
   DEFAULT_OMLX_STT_MODEL,
   DEFAULT_OMLX_TTS_MODEL,
   DEFAULT_OMLX_TTS_VOICE,
+  DEFAULT_OPENAI_STT_MODEL,
+  DEFAULT_OPENAI_TTS_MODEL,
+  DEFAULT_OPENAI_TTS_VOICE,
   DEFAULT_WAKE_ALIASES,
   PRESET_OMLX_VOICES,
+  PRESET_OPENAI_VOICES,
+  hasConfiguredSttEndpoint,
+  hasConfiguredTtsEndpoint,
   mergeButlerVoiceConfig,
   normalizeButlerVoiceConfig,
   patchStreamingWavHeader,
+  resolveEffectiveSttEndpoint,
+  resolveEffectiveTtsEndpoint,
   sameButlerVoiceConfig,
 } from '../src/shared/butler-voice-api'
 import { HOME_CHANNELS, type HomeApi } from '../src/shared/home-api'
@@ -72,13 +82,23 @@ describe('butler-voice-api constants and re-exports', () => {
     expect(butlerApi.patchStreamingWavHeader).toBe(patchStreamingWavHeader)
   })
 
-  it('defines expected defaults and 9 preset oMLX voices', () => {
+  it('defines expected defaults, presets, and avoids internal LAN IP hardcoding', () => {
     expect(BUTLER_VOICE_SETTINGS_KEY).toBe('butlerVoice')
-    expect(DEFAULT_OMLX_BASE_URL).toBe('http://192.168.100.235:7000/v1')
-    expect(DEFAULT_OMLX_API_KEY).toBe('1234')
+    expect(DEFAULT_OMLX_BASE_URL).toBe('http://127.0.0.1:7000/v1')
+    expect(DEFAULT_OMLX_API_KEY).toBe('')
     expect(DEFAULT_OMLX_TTS_MODEL).toBe('Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit')
     expect(DEFAULT_OMLX_STT_MODEL).toBe('Qwen3-ASR-1.7B-8bit')
     expect(DEFAULT_OMLX_TTS_VOICE).toBe('serena')
+    expect(DEFAULT_OPENAI_TTS_MODEL).toBe('tts-1')
+    expect(DEFAULT_OPENAI_STT_MODEL).toBe('whisper-1')
+    expect(DEFAULT_OPENAI_TTS_VOICE).toBe('alloy')
+    expect(DEFAULT_BUTLER_VOICE_CONFIG.provider).toBe('openai')
+    expect(DEFAULT_BUTLER_VOICE_CONFIG.baseUrl).toBe('')
+    expect(DEFAULT_BUTLER_VOICE_CONFIG.apiKey).toBe('')
+    expect(DEFAULT_BUTLER_VOICE_CONFIG.ttsFormat).toBe('mp3')
+    expect(DEFAULT_BUTLER_VOICE_CONFIG.separateEndpoints).toBe(false)
+    expect(BUTLER_TTS_FORMATS).toEqual(['mp3', 'wav', 'opus', 'aac', 'flac', 'pcm'])
+    expect(PRESET_OPENAI_VOICES.length).toBeGreaterThanOrEqual(6)
     expect(PRESET_OMLX_VOICES).toEqual([
       'aiden',
       'dylan',
@@ -90,6 +110,8 @@ describe('butler-voice-api constants and re-exports', () => {
       'uncle_fu',
       'vivian',
     ])
+    expect(BUTLER_VOICE_PRESETS.siliconflow.baseUrl).toBe('https://api.siliconflow.cn/v1')
+    expect(BUTLER_VOICE_PRESETS.groq.separateEndpoints).toBe(true)
     expect(DEFAULT_WAKE_ALIASES).toBe('Jarvis,佳维斯,贾维思,小贾')
   })
 })
@@ -101,31 +123,51 @@ describe('normalizeButlerVoiceConfig', () => {
     }
   })
 
-  it('normalizes baseUrl trailing slashes and falls back when invalid or empty under omlx', () => {
-    expect(normalizeButlerVoiceConfig({ baseUrl: 'http://192.168.100.235:7000/v1///' }).baseUrl).toBe(
-      'http://192.168.100.235:7000/v1',
+  it('normalizes baseUrl trailing slashes and keeps invalid or empty URLs empty without LAN fallback', () => {
+    expect(normalizeButlerVoiceConfig({ baseUrl: 'http://127.0.0.1:7000/v1///' }).baseUrl).toBe(
+      'http://127.0.0.1:7000/v1',
     )
     expect(normalizeButlerVoiceConfig({ baseUrl: 'https://voice.example.com/api/' }).baseUrl).toBe(
       'https://voice.example.com/api',
     )
-    expect(normalizeButlerVoiceConfig({ provider: 'omlx', baseUrl: '   ' }).baseUrl).toBe(
-      DEFAULT_OMLX_BASE_URL,
-    )
+    expect(normalizeButlerVoiceConfig({ provider: 'omlx', baseUrl: '   ' }).baseUrl).toBe('')
     expect(
       normalizeButlerVoiceConfig({ provider: 'omlx', baseUrl: 'ftp://invalid.host/v1' }).baseUrl,
-    ).toBe(DEFAULT_OMLX_BASE_URL)
+    ).toBe('')
     expect(
-      normalizeButlerVoiceConfig({ provider: 'omlx', baseUrl: 'javascript:alert(1)' }).baseUrl,
-    ).toBe(DEFAULT_OMLX_BASE_URL)
+      normalizeButlerVoiceConfig({ provider: 'openai', baseUrl: 'javascript:alert(1)' }).baseUrl,
+    ).toBe('')
     expect(normalizeButlerVoiceConfig({ provider: 'system', baseUrl: '' }).baseUrl).toBe('')
     expect(
       normalizeButlerVoiceConfig({ provider: 'system', baseUrl: 'not-a-valid-url' }).baseUrl,
-    ).toBe(DEFAULT_OMLX_BASE_URL)
+    ).toBe('')
   })
 
-  it('validates provider and sttLanguage enums with safe defaults', () => {
+  it('validates provider, ttsFormat, and sttLanguage enums with backward-compatible oMLX migration', () => {
     expect(normalizeButlerVoiceConfig({ provider: 'system' }).provider).toBe('system')
-    expect(normalizeButlerVoiceConfig({ provider: 'unknown' }).provider).toBe('omlx')
+    expect(normalizeButlerVoiceConfig({ provider: 'omlx' }).provider).toBe('omlx')
+    expect(normalizeButlerVoiceConfig({ provider: 'openai' }).provider).toBe('openai')
+    expect(normalizeButlerVoiceConfig({ provider: 'unknown' }).provider).toBe('openai')
+
+    // Legacy oMLX saved config preserves wav default format and oMLX model fallbacks.
+    const legacyOmlx = normalizeButlerVoiceConfig({
+      provider: 'omlx',
+      baseUrl: 'http://192.168.100.235:7000/v1',
+      apiKey: '1234',
+    })
+    expect(legacyOmlx.ttsFormat).toBe('wav')
+    expect(legacyOmlx.ttsModel).toBe(DEFAULT_OMLX_TTS_MODEL)
+    expect(legacyOmlx.sttModel).toBe(DEFAULT_OMLX_STT_MODEL)
+    expect(legacyOmlx.ttsVoice).toBe(DEFAULT_OMLX_TTS_VOICE)
+    expect(legacyOmlx.apiKey).toBe('1234')
+    expect(legacyOmlx.baseUrl).toBe('http://192.168.100.235:7000/v1')
+
+    expect(normalizeButlerVoiceConfig({ provider: 'openai', ttsFormat: 'opus' }).ttsFormat).toBe(
+      'opus',
+    )
+    expect(normalizeButlerVoiceConfig({ provider: 'openai', ttsFormat: 'ogg' }).ttsFormat).toBe(
+      'mp3',
+    )
 
     for (const lang of ['auto', 'zh', 'en', 'ja', 'ko'] as const) {
       expect(normalizeButlerVoiceConfig({ sttLanguage: lang }).sttLanguage).toBe(lang)
@@ -145,7 +187,7 @@ describe('normalizeButlerVoiceConfig', () => {
     expect(normalizeButlerVoiceConfig({ vadSilenceMs: '1500' }).vadSilenceMs).toBe(750)
   })
 
-  it('sanitizes strings, enforces bounds, and preserves explicit empty apiKey or wakeAliases', () => {
+  it('sanitizes strings, enforces bounds, and preserves custom third-party model/voice IDs', () => {
     const cfg = normalizeButlerVoiceConfig({
       apiKey: '  key\nwith\tspaces  ',
       ttsModel: '   ',
@@ -157,14 +199,70 @@ describe('normalizeButlerVoiceConfig', () => {
       wakeAliases: '',
     })
     expect(cfg.apiKey).toBe('keywithspaces')
-    expect(cfg.ttsModel).toBe(DEFAULT_OMLX_TTS_MODEL)
-    expect(cfg.sttModel).toBe(DEFAULT_OMLX_STT_MODEL)
-    expect(cfg.ttsVoice).toBe(DEFAULT_OMLX_TTS_VOICE)
+    expect(cfg.ttsModel).toBe(DEFAULT_OPENAI_TTS_MODEL)
+    expect(cfg.sttModel).toBe(DEFAULT_OPENAI_STT_MODEL)
+    expect(cfg.ttsVoice).toBe(DEFAULT_OPENAI_TTS_VOICE)
     expect(cfg.ttsInstructions).toBe('Calm and polite')
     expect(cfg.cloneRefText).toHaveLength(500)
     expect(cfg.cloneRefText.startsWith('你好，贾维斯！')).toBe(true)
     expect(cfg.cloneAudioName).toBe('my sample.wav')
     expect(cfg.wakeAliases).toBe('')
+
+    const sfCfg = normalizeButlerVoiceConfig({
+      provider: 'openai',
+      ttsModel: 'FunAudioLLM/CosyVoice2-0.5B',
+      sttModel: 'FunAudioLLM/SenseVoiceSmall',
+      ttsVoice: 'FunAudioLLM/CosyVoice2-0.5B:alex',
+    })
+    expect(sfCfg.ttsModel).toBe('FunAudioLLM/CosyVoice2-0.5B')
+    expect(sfCfg.sttModel).toBe('FunAudioLLM/SenseVoiceSmall')
+    expect(sfCfg.ttsVoice).toBe('FunAudioLLM/CosyVoice2-0.5B:alex')
+  })
+
+  it('resolves shared vs separate STT and TTS endpoints accurately', () => {
+    const shared = normalizeButlerVoiceConfig({
+      provider: 'openai',
+      baseUrl: 'https://api.openai.com/v1/',
+      apiKey: 'sk-shared',
+      separateEndpoints: false,
+      sttBaseUrl: 'https://api.groq.com/openai/v1',
+      sttApiKey: 'gsk-stt',
+    })
+    expect(resolveEffectiveSttEndpoint(shared)).toEqual({
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey: 'sk-shared',
+    })
+    expect(resolveEffectiveTtsEndpoint(shared)).toEqual({
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey: 'sk-shared',
+    })
+    expect(hasConfiguredSttEndpoint(shared)).toBe(true)
+    expect(hasConfiguredTtsEndpoint(shared)).toBe(true)
+
+    const split = normalizeButlerVoiceConfig({
+      provider: 'openai',
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey: 'sk-shared',
+      separateEndpoints: true,
+      sttBaseUrl: 'https://api.groq.com/openai/v1/',
+      sttApiKey: 'gsk-stt',
+      ttsBaseUrl: 'https://api.siliconflow.cn/v1/',
+      ttsApiKey: 'sf-tts',
+    })
+    expect(resolveEffectiveSttEndpoint(split)).toEqual({
+      baseUrl: 'https://api.groq.com/openai/v1',
+      apiKey: 'gsk-stt',
+    })
+    expect(resolveEffectiveTtsEndpoint(split)).toEqual({
+      baseUrl: 'https://api.siliconflow.cn/v1',
+      apiKey: 'sf-tts',
+    })
+
+    expect(hasConfiguredSttEndpoint(DEFAULT_BUTLER_VOICE_CONFIG)).toBe(false)
+    expect(hasConfiguredTtsEndpoint(DEFAULT_BUTLER_VOICE_CONFIG)).toBe(false)
+    expect(
+      hasConfiguredSttEndpoint(normalizeButlerVoiceConfig({ provider: 'system', baseUrl: 'https://a.b/v1' })),
+    ).toBe(false)
   })
 
   it('treats boolean switches strictly', () => {
@@ -207,7 +305,7 @@ describe('mergeButlerVoiceConfig & sameButlerVoiceConfig', () => {
     expect(next.ttsVoice).toBe('vivian')
     expect(next.vadSilenceMs).toBe(1850)
     expect(next.wakeWordEnabled).toBe(false)
-    expect(next.baseUrl).toBe(DEFAULT_OMLX_BASE_URL)
+    expect(next.baseUrl).toBe('')
 
     expect(
       sameButlerVoiceConfig(DEFAULT_BUTLER_VOICE_CONFIG, { ...DEFAULT_BUTLER_VOICE_CONFIG }),
@@ -215,7 +313,7 @@ describe('mergeButlerVoiceConfig & sameButlerVoiceConfig', () => {
     expect(sameButlerVoiceConfig(DEFAULT_BUTLER_VOICE_CONFIG, next)).toBe(false)
   })
 
-  it('ignores non-object patches and restores omlx default url when switching back', () => {
+  it('ignores non-object patches and preserves explicit baseUrl across provider switches', () => {
     expect(mergeButlerVoiceConfig(DEFAULT_BUTLER_VOICE_CONFIG, null)).toEqual(
       DEFAULT_BUTLER_VOICE_CONFIG,
     )
@@ -229,7 +327,10 @@ describe('mergeButlerVoiceConfig & sameButlerVoiceConfig', () => {
     })
     expect(sysEmpty.baseUrl).toBe('')
 
-    const backToOmlx = mergeButlerVoiceConfig(sysEmpty, { provider: 'omlx' })
+    const backToOmlx = mergeButlerVoiceConfig(sysEmpty, {
+      provider: 'omlx',
+      baseUrl: DEFAULT_OMLX_BASE_URL,
+    })
     expect(backToOmlx.baseUrl).toBe(DEFAULT_OMLX_BASE_URL)
   })
 })
@@ -329,11 +430,24 @@ describe('HOME_CHANNELS and preload butlerVoice bridge', () => {
       requestId: 'req-1',
       type: 'chunk',
       chunk: new Uint8Array([1, 2, 3]).buffer,
+      contentType: 'audio/mpeg',
+      format: 'mp3',
+    })
+    electronMocks.emit(HOME_CHANNELS.butlerVoiceTtsEvent, {
+      requestId: 'req-2',
+      type: 'chunk',
+      chunk: new Uint8Array([4, 5]).buffer,
+      format: 'bogus',
     })
     electronMocks.emit(HOME_CHANNELS.butlerVoiceTtsEvent, { invalid: true })
     offTts?.()
-    expect(ttsEvents).toHaveLength(1)
+    expect(ttsEvents).toHaveLength(2)
     expect((ttsEvents[0] as { chunk: Uint8Array }).chunk).toEqual(new Uint8Array([1, 2, 3]))
+    expect((ttsEvents[0] as { contentType?: string; format?: string }).contentType).toBe(
+      'audio/mpeg',
+    )
+    expect((ttsEvents[0] as { contentType?: string; format?: string }).format).toBe('mp3')
+    expect((ttsEvents[1] as { format?: string }).format).toBeUndefined()
 
     await homeApi.butlerVoiceCloneGet?.()
     expect(electronMocks.invoke).toHaveBeenCalledWith(HOME_CHANNELS.butlerVoiceCloneGet)
@@ -381,9 +495,15 @@ describe('HOME_CHANNELS and preload butlerVoice bridge', () => {
       deskMicActive: true,
       ttsSpeaking: false,
       updatedAt: 42,
+      liveCallEndedAt: 99,
     })
     offArb?.()
-    expect(arbStates).toEqual([{ deskMicActive: true, ttsSpeaking: false, updatedAt: 42 }])
+    expect(arbStates).toEqual([
+      { deskMicActive: true, ttsSpeaking: false, updatedAt: 42, liveCallEndedAt: 99 },
+    ])
+
+    await homeApi.butlerArchiveConversation?.()
+    expect(electronMocks.invoke).toHaveBeenCalledWith(HOME_CHANNELS.butlerArchiveConversation)
 
     const speakPayloads: unknown[] = []
     const offSpeak = homeApi.onButlerSpeak?.((req) => speakPayloads.push(req))

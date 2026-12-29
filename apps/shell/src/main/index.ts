@@ -375,6 +375,7 @@ import {
 } from './home-tabs-ipc'
 import { addAskRunObserver } from './ask-run-observer'
 import { buildButlerPersonaSection } from './butler/butler-persona'
+import { butlerMemoriesPath } from './butler/butler-memory-store'
 import { butlerMissionsPath } from './butler/butler-mission-store'
 import { createButlerMissionEngine, type ButlerMissionEngine } from './butler/butler-mission-engine'
 import {
@@ -412,6 +413,7 @@ import {
   type StreamingSpeechChunker,
 } from '../shared/butler-api'
 import {
+  BUTLER_CHIEF_SESSION_KEY,
   isButlerChiefSession,
   isButlerWorkerSession,
   type ButlerActionResult,
@@ -8087,7 +8089,7 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
     }
   }
   const formatButlerLocalizedSpeech = (rawSpeak: string, honorific: string): string =>
-    honorific.length > 0 ? rawSpeak.trim() : rawSpeak.replace(/^[\s,，、.。،]+/, '').trim()
+    honorific.length > 0 ? rawSpeak.trim() : rawSpeak.replace(/^[\s,，、.。:：،—-]+/, '').trim()
 
   const sendHudSpeechIfEnabled = (req: ButlerSpeakRequest): boolean => {
     const text = req.text.trim()
@@ -8110,6 +8112,7 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
     callbackSuppressed: boolean
   } | null = null
   let chiefLastTurnStreamSpoken = false
+  let chiefEndedVoiceCallThisTurn = false
 
   const emitChiefStreamSpeech = (sentence: string, isFinal: boolean): void => {
     if (!chiefStream || !chiefStream.active || chiefStream.aborted) return
@@ -8121,7 +8124,7 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
         text: clean,
         enqueue: !isFirst,
         phase: 'stream',
-        openFollowUp: true,
+        openFollowUp: !chiefEndedVoiceCallThisTurn,
         streamTurnId: chiefStream.turnId,
         streamFinal: isFinal,
       })
@@ -8292,6 +8295,23 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
 
   butlerMissionEngine = createButlerMissionEngine({
     statePath: butlerMissionsPath(app.getPath('userData')),
+    memoryPath: butlerMemoriesPath(app.getPath('userData')),
+    resetChiefSession: () => {
+      piRuntimeInstance.deleteSession(BUTLER_CHIEF_SESSION_KEY)
+    },
+    onEndVoiceSession: () => {
+      chiefEndedVoiceCallThisTurn = true
+      const now = Date.now()
+      const arbitration = {
+        deskMicActive: false,
+        ttsSpeaking: false,
+        updatedAt: now,
+        liveCallEndedAt: now,
+      }
+      sendToShellRenderer(HOME_CHANNELS.butlerVoiceArbitration, arbitration)
+      hudWindow.send(HOME_CHANNELS.butlerVoiceArbitration, arbitration)
+      return { ok: true }
+    },
     defaultWorkdir: () => defaultSaveDir(),
     requirePlanApproval: () => readButlerPrefs(APP_SETTINGS_PATH()).planConfirmBeforeDispatch,
     conversationalMode: () => true,
@@ -8409,7 +8429,7 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
           text: cleanText,
           enqueue: true,
           phase: 'completed',
-          openFollowUp: true,
+          openFollowUp: !chiefEndedVoiceCallThisTurn,
         })
       }
     },
@@ -8494,6 +8514,7 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
       if (isButlerChiefSession(input.sessionKey)) {
         chiefStreamCounter += 1
         chiefLastTurnStreamSpoken = false
+        chiefEndedVoiceCallThisTurn = false
         chiefStream = {
           turnId: `chief-${chiefStreamCounter}`,
           chunker: createStreamingSpeechChunker(),

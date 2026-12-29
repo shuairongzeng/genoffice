@@ -1886,4 +1886,100 @@ describe('butler-mission-engine two-stage alignment & plan approval gate', () =>
     await engine.whenIdle()
     await engine.dispose()
   })
+
+  it('auto-archives terminal missions and bloated/sir-polluted feed into long-term memory while keeping active tasks', async () => {
+    const dir = makeTempDir()
+    const statePath = butlerMissionsPath(dir)
+    const memoryPath = join(dir, 'butler-memories.json')
+    const resetSpy = vi.fn()
+    const endCallSpy = vi.fn(() => ({ ok: true }))
+
+    // Seed 5 terminal missions + 1 active mission + 14 feed entries with sir contamination.
+    const seededMissions = [
+      ...Array.from({ length: 5 }, (_, i) => ({
+        id: `m-old-${i}`,
+        title: `Done job ${i}`,
+        goal: `Finish report ${i}`,
+        status: 'done',
+        createdAt: 1000 + i * 100,
+        updatedAt: 1050 + i * 100,
+        finishedAt: 1080 + i * 100,
+        taskIds: [],
+        report: {
+          headline: `Done ${i}, sir`,
+          summary: `好的，sir，已完成第 ${i} 份周报。`,
+          artifacts: [{ path: `D:/out/report-${i}.docx`, label: `report-${i}.docx`, existsOnDisk: true }],
+          risks: [],
+          generatedAt: 1080 + i * 100,
+        },
+      })),
+      {
+        id: 'm-active-keep',
+        title: 'Active research',
+        goal: 'Keep running',
+        status: 'awaiting_plan_approval',
+        createdAt: 5000,
+        updatedAt: 5100,
+        taskIds: [],
+        plan: {
+          summary: 'Research summary',
+          revision: 1,
+          updatedAt: 5100,
+          steps: [{ id: 's1', title: 'Step 1', brief: 'Inspect', role: 'research', dependsOn: [] }],
+        },
+      },
+    ]
+    const seededFeed = Array.from({ length: 6 }, (_, i) => [
+      { id: `u-${i}`, role: 'user', text: `帮我查任务 ${i}`, createdAt: 2000 + i * 20 },
+      { id: `b-${i}`, role: 'butler', text: `好的，sir，正在查 ${i}`, createdAt: 2010 + i * 20 },
+    ]).flat()
+
+    const { writeFileSync } = await import('node:fs')
+    writeFileSync(
+      statePath,
+      JSON.stringify({
+        version: 1,
+        missions: seededMissions,
+        tasks: [],
+        decisions: [],
+        feed: seededFeed,
+        updatedAt: 5100,
+      }),
+      'utf8',
+    )
+
+    const engine = createButlerMissionEngine({
+      statePath,
+      memoryPath,
+      resetChiefSession: resetSpy,
+      onEndVoiceSession: endCallSpy,
+      runPrompt: async () => ({ ok: true, finalText: 'Checked.' }),
+      abortSession: vi.fn(async () => {}),
+    })
+
+    const snap = await engine.init()
+    expect(resetSpy).toHaveBeenCalledTimes(1)
+    expect(snap.missions.map((m) => m.id)).toEqual(['m-active-keep'])
+    expect(snap.feed).toEqual([])
+    expect(snap.memoryCount).toBeGreaterThanOrEqual(5)
+
+    const recalled = await engine.recallMemories({ query: '周报' })
+    expect(recalled.length).toBeGreaterThanOrEqual(5)
+    expect(recalled[0]!.summary.toLowerCase()).not.toContain('sir')
+
+    await expect(engine.endVoiceSession('user_dismissed')).resolves.toEqual({ ok: true })
+    expect(endCallSpy).toHaveBeenCalledWith('user_dismissed')
+
+    // New conversational turn + manual archiveAndStartFresh preserves active mission and clears feed.
+    await engine.delegate('你好')
+    await engine.whenIdle()
+    expect(engine.getSnapshot().feed.length).toBeGreaterThan(0)
+
+    const archived = await engine.archiveAndStartFresh()
+    expect(archived.ok).toBe(true)
+    expect(engine.getSnapshot().feed).toEqual([])
+    expect(engine.getSnapshot().missions.map((m) => m.id)).toEqual(['m-active-keep'])
+
+    await engine.dispose()
+  })
 })

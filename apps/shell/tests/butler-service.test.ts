@@ -126,7 +126,8 @@ describe('butler-service observer & notifications', () => {
 
     expect(h.notifications).toHaveLength(1)
     expect(h.notifications[0]!.title).toBe('贾维斯 · 任务完成')
-    expect(h.notifications[0]!.body).toContain('先生，「整理本周销售周报」已完成。')
+    expect(h.notifications[0]!.body).toContain('「整理本周销售周报」已完成。')
+    expect(h.notifications[0]!.body).not.toMatch(/^[，,\s]/)
     expect(h.notifications[0]!.body).toContain('完成汇报')
     h.notifications[0]!.onClick()
     expect(h.openedSessions).toEqual([sessionKey])
@@ -135,7 +136,7 @@ describe('butler-service observer & notifications', () => {
     expect(speakMsgs).toEqual([
       {
         channel: HOME_CHANNELS.butlerSpeak,
-        payload: { text: '先生，「整理本周销售周报」已完成。' },
+        payload: { text: '「整理本周销售周报」已完成。' },
       },
     ])
 
@@ -210,7 +211,7 @@ describe('butler-service observer & notifications', () => {
     expect(speakMsgs).toEqual([
       {
         channel: HOME_CHANNELS.butlerSpeak,
-        payload: { text: '先生，「导出 PDF」没能完成。' },
+        payload: { text: '「导出 PDF」没能完成。' },
       },
     ])
     expect(h.getState().tasks[0]!.status).toBe('error')
@@ -675,7 +676,7 @@ describe('butler-service submit & hudState', () => {
     expect(h.hudMessages.filter((m) => m.channel === HOME_CHANNELS.butlerSpeak)).toEqual([
       {
         channel: HOME_CHANNELS.butlerSpeak,
-        payload: { text: '先生，「测试空回复」没能完成。' },
+        payload: { text: '「测试空回复」没能完成。' },
       },
     ])
   })

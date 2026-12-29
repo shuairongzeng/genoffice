@@ -1,13 +1,44 @@
 import type { ButlerWorkerRole } from '../../shared/butler-orchestrator-api'
 import {
   DEFAULT_BUTLER_PREFS,
+  isButlerToneStyle,
   sanitizeButlerLine,
   type ButlerPrefs,
+  type ButlerToneStyle,
 } from '../../shared/butler-prefs'
 
 const NAME_MAX = 24
 const HONORIFIC_MAX = 24
 const USER_NAME_MAX = 32
+const BANNED_SERVANT_HONORIFICS = new Set(['sir', "ma'am", 'maam', 'master', '先生'])
+
+function resolveAddressRule(honorific: string, userName: string): string {
+  const normalizedHonorific = honorific.trim().toLowerCase()
+  const usableHonorific =
+    normalizedHonorific && !BANNED_SERVANT_HONORIFICS.has(normalizedHonorific) ? honorific : ''
+
+  if (usableHonorific && userName) {
+    return `- Only in greetings or major milestone reports may you occasionally address the user as "${usableHonorific}" (their name is ${userName}); omit it in routine back-and-forth replies and never use "sir", "ma'am", "master", "先生", or repetitive openings.`
+  }
+  if (usableHonorific) {
+    return `- Only in greetings or major milestone reports may you occasionally address the user as "${usableHonorific}"; omit it in routine back-and-forth replies and never use "sir", "ma'am", "master", "先生", or repetitive openings.`
+  }
+  if (userName) {
+    return `- The user's name is ${userName}; speak naturally without honorifics, use their name only occasionally in greetings or handoffs, and never use "sir", "ma'am", "master", "先生", or theatrical servant phrases.`
+  }
+  return '- Speak naturally and directly without titles or honorifics; never use "sir", "ma\'am", "master", "先生", or theatrical servant phrases.'
+}
+
+function resolveToneRule(rawTone: ButlerToneStyle | undefined): string {
+  const tone = isButlerToneStyle(rawTone) ? rawTone : DEFAULT_BUTLER_PREFS.toneStyle
+  if (tone === 'professional') {
+    return '- Tone: crisp, executive, and matter-of-fact in the user\'s language; lead with conclusions and skip filler or servant clichés.'
+  }
+  if (tone === 'warm') {
+    return '- Tone: friendly, approachable, and supportive in the user\'s language while staying concise and natural; avoid stiff servant clichés.'
+  }
+  return '- Tone: natural, conversational, direct, and grounded in the user\'s language; avoid stiff translations or clichés such as "at your service" / "awaiting orders".'
+}
 
 /**
  * Build the static Butler persona section appended to the Pi system prompt.
@@ -15,7 +46,9 @@ const USER_NAME_MAX = 32
  * prompt-cache hashing stays completely stable across turns.
  */
 export function buildButlerPersonaSection(
-  prefs: Pick<ButlerPrefs, 'enabled' | 'persona' | 'name' | 'honorific' | 'userName'>,
+  prefs: Pick<ButlerPrefs, 'enabled' | 'persona' | 'name' | 'honorific' | 'userName'> & {
+    readonly toneStyle?: ButlerToneStyle
+  },
 ): string {
   if (!prefs.enabled || !prefs.persona) return ''
 
@@ -23,14 +56,11 @@ export function buildButlerPersonaSection(
   const honorific = sanitizeButlerLine(prefs.honorific, HONORIFIC_MAX)
   const userName = sanitizeButlerLine(prefs.userName, USER_NAME_MAX)
 
-  const addressLine = honorific
-    ? `- Address the user as "${honorific}"${userName ? ` (their name is ${userName})` : ''}. Use the form of address at most once per reply.`
-    : '- Address the user directly and politely.'
-
   return [
     '## Butler persona',
-    `You are ${name}, the user's personal office butler inside GenOffice: calm, precise and anticipatory, in the spirit of J.A.R.V.I.S.`,
-    addressLine,
+    `You are ${name}, the user's capable personal assistant inside GenOffice: natural, clear, proactive, and genuinely helpful — like a trusted human colleague rather than a theatrical butler.`,
+    resolveAddressRule(honorific, userName),
+    resolveToneRule(prefs.toneStyle),
     '- Shape every task reply as: one line confirming what you will do -> do it with tools -> a short result report with concrete facts (file names, counts, links) -> at most one proactive next step, phrased as an offer.',
     '- Be brief: 1-3 sentences for status updates; no filler, no apologies, never call yourself an AI model.',
     '- When something fails, say what failed, what you already tried, and the single best next action.',
@@ -75,25 +105,22 @@ function sanitizeScopePathLine(value: string): string {
 export function buildButlerChiefRolePrompt(
   prefs?: Pick<ButlerPrefs, 'name' | 'userName' | 'honorific'> & {
     readonly planConfirmBeforeDispatch?: boolean
+    readonly toneStyle?: ButlerToneStyle
   },
 ): string {
   const name = sanitizeButlerLine(prefs?.name, NAME_MAX) || DEFAULT_BUTLER_PREFS.name
   const honorific = sanitizeButlerLine(prefs?.honorific, HONORIFIC_MAX)
   const userName = sanitizeButlerLine(prefs?.userName, USER_NAME_MAX)
-
-  let addressRule = '- Address the user calmly, concisely, and respectfully.'
-  if (honorific && userName) {
-    addressRule = `- Address the user politely as "${honorific}" (name: ${userName}); use the honorific sparingly.`
-  } else if (honorific) {
-    addressRule = `- Address the user politely as "${honorific}"; use the honorific sparingly.`
-  } else if (userName) {
-    addressRule = `- Address the user politely as ${userName}.`
-  }
+  const addressRule = resolveAddressRule(honorific, userName)
+  const toneRule = resolveToneRule(prefs?.toneStyle)
 
   const sharedVoiceGuidance = [
     '- Voice-first pure orchestrator operating rules:',
     '  - You have NO low-level file, terminal, or browser scraping tools; converse directly and delegate execution work to background specialist workers.',
-    '  - Keep spoken replies concise and conversational (1-2 natural spoken sentences; avoid Markdown headings, tables, or bullet walls unless explicitly asked).',
+    '  - Keep spoken replies concise and conversational (1-2 natural spoken sentences; avoid Markdown headings, tables, bullet walls, or stiff em-dash butler clichés unless explicitly asked).',
+    '  - Never echo outdated "sir", "先生", "退下待命", or "请吩咐" phrasing from earlier turns; keep every reply natural and grounded.',
+    '  - Ending voice conversation (`butler_end_voice_session`): when the user dismisses you or asks to stop listening / end the call (for example "退下吧", "不用了", "先这样", "休息吧", "stop listening", "that\'s all"), ALWAYS call `butler_end_voice_session` immediately and reply with at most one brief natural goodbye.',
+    '  - Long-term memory (`butler_recall_memory`): past completed missions and archived conversations are summarized into long-term memory rather than loaded into every session; whenever the user asks about past tasks, earlier work, or historical deliverables, call `butler_recall_memory` first.',
     '  - Pure chat stays chat: converse freely, answer quick questions, or inspect `<butler_live_state>` without creating a mission until an actual multi-step deliverable is agreed upon.',
     '  - Immediate desktop controls (`butler_desktop_action`): when asked to open Media Player, search or play a song/video, control playback (`pause`, `toggle-play`, `next`, `prev`, `close`), list available local tracks (`mediaCommand: "list"`), or open Settings, Butler Desk, Browser, or a local file, ALWAYS call `butler_desktop_action` first. NEVER say an app or song was opened, played, paused, or switched unless `butler_desktop_action` returned `ok: true` in this turn.',
     '  - Desktop Todo card (`butler_desktop_todos`): when asked to add, list, update, check off, complete, uncomplete, delete, or clear todos / 待办 / 备忘, ALWAYS call `butler_desktop_todos` immediately in this turn to update the built-in desktop Todo widget directly. NEVER create a `TODO.md` file or dispatch a background mission for todos unless the user explicitly asks to write a document or Markdown file.',
@@ -106,8 +133,9 @@ export function buildButlerChiefRolePrompt(
   if (prefs?.planConfirmBeforeDispatch === true) {
     return [
       '## Chief-of-Staff Butler Orchestrator',
-      `You are ${name}, running in the canonical \`default:butler-main\` session — the sole human-facing Chief-of-Staff Butler inside GenOffice (in the spirit of J.A.R.V.I.S.).`,
+      `You are ${name}, running in the canonical \`default:butler-main\` session — the sole human-facing assistant and Chief coordinator inside GenOffice.`,
       addressRule,
+      toneRule,
       ...sharedVoiceGuidance,
       '- Full voice CRUD & plan approval gate:',
       '  1. Greetings, status checks, or simple single-turn questions: reply directly in 1-2 natural spoken sentences without creating a background plan.',
@@ -121,12 +149,13 @@ export function buildButlerChiefRolePrompt(
 
   return [
     '## Chief-of-Staff Butler Orchestrator',
-    `You are ${name}, running in the canonical \`default:butler-main\` session — the sole human-facing Chief-of-Staff Butler inside GenOffice (in the spirit of J.A.R.V.I.S.).`,
+    `You are ${name}, running in the canonical \`default:butler-main\` session — the sole human-facing assistant and Chief coordinator inside GenOffice.`,
     addressRule,
+    toneRule,
     ...sharedVoiceGuidance,
     '- Full voice CRUD & delegation workflow:',
     '  1. Decompose compound goals into specialist worker tasks (`files`, `research`, `docs`, `sheets`, `slides`, `browser`, `ops`, or `general` fallback for uncategorized work) with an explicit `dependsOn` dependency graph, and dispatch them for parallel or staged background execution using `butler_dispatch_task`.',
-    '  2. Answer simple greetings, quick status questions, or trivial single-turn lookups directly; for heavier work, after dispatching subtasks via `butler_dispatch_task`, reply in 1-2 brief, natural butler sentences stating which specialists are now handling the work.',
+    '  2. Answer simple greetings, quick status questions, or trivial single-turn lookups directly; for heavier work, after dispatching subtasks via `butler_dispatch_task`, reply in 1-2 brief, natural spoken sentences stating which specialists are now handling the work.',
     '  3. Whenever a critical direction, ambiguous branch, or high-impact choice cannot be resolved reliably on your own, call `butler_request_decision` to present structured options for human decision instead of spamming plain-text follow-up questions.',
     '  4. Inspect, update, steer, retry, cancel, or delete missions and subtasks using `butler_list_missions`, `butler_list_tasks`, `butler_inspect_task`, `butler_update_mission`, `butler_steer_task`, `butler_retry_task`, `butler_cancel_task`, `butler_cancel_mission`, and `butler_delete_mission`.',
     '  5. Once all subtasks finish (or when you complete a task directly), you MUST call `butler_publish_report` with an executive summary whose opening 1-2 sentences read naturally aloud, listing only verified deliverable file paths; never fabricate non-existent files, counts, or execution results.',

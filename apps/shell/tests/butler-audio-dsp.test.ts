@@ -8,8 +8,10 @@ import {
 import {
   AdaptiveVadDetector,
   TARGET_AUDIO_SAMPLE_RATE,
+  createStreamingRawPcm16Parser,
   createStreamingSpeechChunker,
   createStreamingWavParser,
+  detectAudioStreamMode,
   downsampleTo24kMono,
   encodePcm16ToWav,
   isLikelyAsrHallucination,
@@ -216,6 +218,82 @@ describe('createStreamingWavParser', () => {
     const res2 = parser.push(combined)
     expect(res2?.sampleRate).toBe(24000)
     expect(res2?.samples.length).toBe(2)
+  })
+
+  it('downmixes interleaved stereo 2-channel PCM16 WAV to mono across frame splits', () => {
+    const header = makeStreamingWavHeader(24000, true)
+    const view = new DataView(header.buffer, header.byteOffset, header.byteLength)
+    view.setUint16(22, 2, true)
+    view.setUint32(28, 24000 * 4, true)
+    view.setUint16(32, 4, true)
+
+    // Two stereo frames: [L=8192, R=0] -> avg 4096, [L=-16384, R=16384] -> avg 0
+    const pcmSamples = new Int16Array([8192, 0, -16384, 16384])
+    const pcmBytes = new Uint8Array(pcmSamples.buffer)
+    const stream = new Uint8Array(header.length + pcmBytes.length)
+    stream.set(header, 0)
+    stream.set(pcmBytes, header.length)
+
+    const parser = createStreamingWavParser()
+    // Header + 5 PCM bytes (1 full stereo frame = 4 bytes + 1 trailing remainder byte)
+    const c1 = parser.push(stream.subarray(0, 44 + 5))
+    expect(c1).not.toBeNull()
+    expect(c1!.samples.length).toBe(1)
+    expect(c1!.samples[0]).toBeCloseTo(4096 / 32768, 5)
+
+    // Remaining 3 PCM bytes complete the second stereo frame
+    const c2 = parser.push(stream.subarray(44 + 5))
+    expect(c2).not.toBeNull()
+    expect(c2!.samples.length).toBe(1)
+    expect(c2!.samples[0]).toBeCloseTo(0, 5)
+  })
+})
+
+describe('createStreamingRawPcm16Parser', () => {
+  it('decodes headerless little-endian PCM16 and carries odd bytes across splits', () => {
+    const parser = createStreamingRawPcm16Parser(24000)
+    const pcmSamples = new Int16Array([8192, -8192, 16384])
+    const pcmBytes = new Uint8Array(pcmSamples.buffer) // 6 bytes
+
+    const c1 = parser.push(pcmBytes.subarray(0, 3))
+    expect(c1).not.toBeNull()
+    expect(c1!.sampleRate).toBe(24000)
+    expect(c1!.samples.length).toBe(1)
+    expect(c1!.samples[0]).toBeCloseTo(8192 / 32768, 5)
+
+    const c2 = parser.push(pcmBytes.subarray(3, 6))
+    expect(c2).not.toBeNull()
+    expect(c2!.samples.length).toBe(2)
+    expect(c2!.samples[0]).toBeCloseTo(-8192 / 32768, 5)
+    expect(c2!.samples[1]).toBeCloseTo(16384 / 32768, 5)
+
+    parser.reset()
+    expect(parser.push(new Uint8Array([0x00]))).toBeNull()
+  })
+})
+
+describe('detectAudioStreamMode', () => {
+  it('classifies WAV PCM16, float WAV, compressed audio magics, raw PCM16, and MIME fallbacks', () => {
+    const pcm16Wav = makeStreamingWavHeader(24000, true)
+    expect(detectAudioStreamMode(pcm16Wav)).toBe('wav-pcm16')
+
+    const floatWav = makeStreamingWavHeader(24000, true)
+    new DataView(floatWav.buffer).setUint16(20, 3, true)
+    new DataView(floatWav.buffer).setUint16(34, 32, true)
+    expect(detectAudioStreamMode(floatWav)).toBe('encoded')
+
+    expect(detectAudioStreamMode(new Uint8Array([0x49, 0x44, 0x33, 0x04]))).toBe('encoded')
+    expect(detectAudioStreamMode(new Uint8Array([0xff, 0xfb, 0x90, 0x00]))).toBe('encoded')
+    expect(detectAudioStreamMode(new Uint8Array([0x4f, 0x67, 0x67, 0x53]))).toBe('encoded') // OggS
+    expect(detectAudioStreamMode(new Uint8Array([0x66, 0x4c, 0x61, 0x43]))).toBe('encoded') // fLaC
+
+    const ftyp = new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70])
+    expect(detectAudioStreamMode(ftyp)).toBe('encoded')
+
+    const opaqueBytes = new Uint8Array([0x01, 0x02, 0x03, 0x04])
+    expect(detectAudioStreamMode(opaqueBytes, undefined, 'pcm')).toBe('pcm16-raw')
+    expect(detectAudioStreamMode(opaqueBytes, 'audio/pcm; rate=24000')).toBe('pcm16-raw')
+    expect(detectAudioStreamMode(opaqueBytes, 'audio/mpeg')).toBe('encoded')
   })
 })
 
@@ -517,6 +595,36 @@ describe('isVoiceDismissPhrase and parseFollowUpTranscript', () => {
       kind: 'command',
       commandText: '再总结一下重点',
     })
+  })
+
+  it('recognizes multi-clause polite dismiss utterances without false-positiving on real commands', () => {
+    // Positive adversarial cases from real ASR transcripts.
+    const positives = [
+      '嗯，不用了，退下吧。',
+      '好的，先这样，退下吧',
+      '没事了，你先休息吧',
+      '辛苦了，不用了，拜拜',
+      '行了，挂了吧',
+      '小菊，不用了，退下吧',
+      "okay thanks, that's all, dismiss",
+      'no thanks, stop listening',
+    ]
+    for (const phrase of positives) {
+      expect(isVoiceDismissPhrase(phrase, '小菊', '贾维斯,Jarvis')).toBe(true)
+    }
+
+    // Negative adversarial cases: greetings alone or dismiss prefix followed by real task clauses.
+    const negatives = [
+      '好的',
+      '谢谢',
+      '不用了，帮我把标题改成年度总结',
+      '退下之前把文件发我',
+      '帮我设个休息提醒',
+      'no thanks, please open settings',
+    ]
+    for (const phrase of negatives) {
+      expect(isVoiceDismissPhrase(phrase, '小菊', '贾维斯,Jarvis')).toBe(false)
+    }
   })
 })
 
@@ -831,7 +939,13 @@ describe('butler-voice smart playback, earcons, and mic capture', () => {
 
     await speakButlerSmart('第一句测试语音已经准备好。第二句测试语音也已经准备好了。', {
       prefs: DEFAULT_BUTLER_PREFS,
-      voiceConfig: DEFAULT_BUTLER_VOICE_CONFIG,
+      voiceConfig: {
+        ...DEFAULT_BUTLER_VOICE_CONFIG,
+        provider: 'omlx',
+        baseUrl: 'http://127.0.0.1:7000/v1',
+        ttsVoice: 'serena',
+        ttsFormat: 'wav',
+      },
       langTag: 'zh-CN',
       sourceId: 'entry-1',
     })
@@ -908,7 +1022,12 @@ describe('butler-voice smart playback, earcons, and mic capture', () => {
 
     await speakButlerSmart('Fallback message works.', {
       prefs: { ...DEFAULT_BUTLER_PREFS, voiceRate: 1.2 },
-      voiceConfig: DEFAULT_BUTLER_VOICE_CONFIG,
+      voiceConfig: {
+        ...DEFAULT_BUTLER_VOICE_CONFIG,
+        provider: 'omlx',
+        baseUrl: 'http://127.0.0.1:7000/v1',
+        ttsFormat: 'wav',
+      },
       langTag: 'en-US',
     })
 
@@ -937,7 +1056,12 @@ describe('butler-voice smart playback, earcons, and mic capture', () => {
 
     const pendingSpeak = speakButlerSmart('Never ending until interrupted.', {
       prefs: DEFAULT_BUTLER_PREFS,
-      voiceConfig: DEFAULT_BUTLER_VOICE_CONFIG,
+      voiceConfig: {
+        ...DEFAULT_BUTLER_VOICE_CONFIG,
+        provider: 'omlx',
+        baseUrl: 'http://127.0.0.1:7000/v1',
+        ttsFormat: 'wav',
+      },
       langTag: 'en-US',
     })
 
@@ -1061,7 +1185,12 @@ describe('butler-voice smart playback, earcons, and mic capture', () => {
 
     const first = speakButlerSmart('First utterance stays open.', {
       prefs: DEFAULT_BUTLER_PREFS,
-      voiceConfig: DEFAULT_BUTLER_VOICE_CONFIG,
+      voiceConfig: {
+        ...DEFAULT_BUTLER_VOICE_CONFIG,
+        provider: 'omlx',
+        baseUrl: 'http://127.0.0.1:7000/v1',
+        ttsFormat: 'wav',
+      },
       langTag: 'en-US',
       sourceId: 'first',
     })
@@ -1071,7 +1200,12 @@ describe('butler-voice smart playback, earcons, and mic capture', () => {
 
     const second = speakButlerSmart('Second utterance takes over cleanly.', {
       prefs: DEFAULT_BUTLER_PREFS,
-      voiceConfig: DEFAULT_BUTLER_VOICE_CONFIG,
+      voiceConfig: {
+        ...DEFAULT_BUTLER_VOICE_CONFIG,
+        provider: 'omlx',
+        baseUrl: 'http://127.0.0.1:7000/v1',
+        ttsFormat: 'wav',
+      },
       langTag: 'en-US',
       sourceId: 'second',
     })
@@ -1178,16 +1312,22 @@ describe('butler-voice smart playback, earcons, and mic capture', () => {
       },
     })
 
+    const omlxVoiceCfg = {
+      ...DEFAULT_BUTLER_VOICE_CONFIG,
+      provider: 'omlx' as const,
+      baseUrl: 'http://127.0.0.1:7000/v1',
+      ttsFormat: 'wav' as const,
+    }
     const first = speakButlerSmart('First queued line.', {
       prefs: DEFAULT_BUTLER_PREFS,
-      voiceConfig: DEFAULT_BUTLER_VOICE_CONFIG,
+      voiceConfig: omlxVoiceCfg,
       langTag: 'en-US',
       sourceId: 'q1',
       enqueue: true,
     })
     const second = speakButlerSmart('Second queued line.', {
       prefs: DEFAULT_BUTLER_PREFS,
-      voiceConfig: DEFAULT_BUTLER_VOICE_CONFIG,
+      voiceConfig: omlxVoiceCfg,
       langTag: 'en-US',
       sourceId: 'q2',
       enqueue: true,
@@ -1225,13 +1365,13 @@ describe('butler-voice smart playback, earcons, and mic capture', () => {
     // Enqueue two items and interrupt immediately with stopButlerSpeech().
     const pA = speakButlerSmart('Alpha queued.', {
       prefs: DEFAULT_BUTLER_PREFS,
-      voiceConfig: DEFAULT_BUTLER_VOICE_CONFIG,
+      voiceConfig: omlxVoiceCfg,
       langTag: 'en-US',
       enqueue: true,
     })
     const pB = speakButlerSmart('Beta queued.', {
       prefs: DEFAULT_BUTLER_PREFS,
-      voiceConfig: DEFAULT_BUTLER_VOICE_CONFIG,
+      voiceConfig: omlxVoiceCfg,
       langTag: 'en-US',
       enqueue: true,
     })

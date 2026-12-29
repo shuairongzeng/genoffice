@@ -497,4 +497,30 @@ describe('ButlerSettingsPane', () => {
     expect(butlerPatches.at(-1)).toEqual({ planConfirmBeforeDispatch: false })
     expect(planConfirmSwitch.getAttribute('aria-checked')).toBe('false')
   })
+
+  it('defaults toneStyle to natural, updates toneStyle via setButlerPrefs, and previews cleanly with empty honorific', async () => {
+    await renderPane()
+
+    const toneSelect = host.querySelector<HTMLSelectElement>('#butler-tone-style')!
+    expect(toneSelect).toBeTruthy()
+    expect(toneSelect.value).toBe('natural')
+
+    await act(async () => {
+      toneSelect.value = 'professional'
+      toneSelect.dispatchEvent(new Event('change', { bubbles: true }))
+      await Promise.resolve()
+    })
+    expect(butlerPatches.at(-1)).toEqual({ toneStyle: 'professional' })
+    expect(toneSelect.value).toBe('professional')
+
+    const previewBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find(
+      (b) => b.textContent?.trim() === t('setButlerVoicePreview'),
+    )!
+    await act(async () => {
+      previewBtn.click()
+      await Promise.resolve()
+    })
+    expect(spokenUtterances).toHaveLength(1)
+    expect(spokenUtterances[0]?.text).toBe('I am 贾维斯, ready when you are.')
+  })
 })

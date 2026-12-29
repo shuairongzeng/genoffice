@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { stat } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 
 import type { ButlerStep } from '../../shared/butler-api'
 import {
@@ -15,6 +16,7 @@ import {
   summarizeWorkerToolCall,
   type ButlerActionResult,
   type ButlerApproveMissionPlanRequest,
+  type ButlerArchiveResult,
   type ButlerArtifactRef,
   type ButlerConversationEntry,
   type ButlerDecisionItem,
@@ -27,6 +29,8 @@ import {
   type ButlerDesktopActionTarget,
   type ButlerDesktopTodoRequest,
   type ButlerDesktopTodoResult,
+  type ButlerMemoryEntry,
+  type ButlerMemoryKind,
   type ButlerMission,
   type ButlerMissionListFilter,
   type ButlerMissionPlan,
@@ -49,6 +53,13 @@ import {
   writeButlerMissionState,
   type ButlerPersistedMissions,
 } from './butler-mission-store'
+import {
+  readButlerMemories,
+  searchButlerMemories,
+  summarizeConversationForMemory,
+  summarizeMissionForMemory,
+  upsertButlerMemories,
+} from './butler-memory-store'
 
 const DEFAULT_MAX_CONCURRENT = 3
 const MAX_TITLE_LEN = 60
@@ -57,6 +68,13 @@ const MAX_LIVE_STATE_CHARS = 1100
 const MAX_ACTIVITY_LOG_ENTRIES = 8
 const TELEMETRY_NOTIFY_THROTTLE_MS = 150
 const STEER_ABORT_SETTLE_MS = 25
+const MAX_STARTUP_TERMINAL_MISSIONS = 3
+const MAX_STARTUP_FEED_ENTRIES = 12
+const MAX_STARTUP_KEEP_FEED = 8
+const MAX_RUNTIME_TERMINAL_MISSIONS = 6
+const MAX_RUNTIME_FEED_ENTRIES = 36
+const MAX_RUNTIME_KEEP_FEED = 16
+const LEGACY_SIR_WORD_RE = /\bsir\b/i
 
 const TERMINAL_MISSION_STATUSES = new Set<ButlerMissionStatus>([
   'done',
@@ -76,6 +94,10 @@ const FAILURE_TASK_STATUSES = new Set<ButlerSubTaskStatus>(['failed', 'cancelled
 
 export interface ButlerMissionEngineDeps {
   readonly statePath: string
+  readonly memoryPath?: string
+  readonly autoArchiveOnInit?: boolean
+  readonly resetChiefSession?: () => Promise<void> | void
+  readonly onEndVoiceSession?: (reason?: string) => Promise<ButlerActionResult> | ButlerActionResult
   readonly maxConcurrent?: number
   readonly defaultWorkdir?: () => string
   readonly runPrompt: (
@@ -210,6 +232,13 @@ export interface ButlerMissionEngine {
   deleteMission(missionId: string): Promise<ButlerActionResult>
   executeDesktopAction(req: ButlerDesktopActionRequest): Promise<ButlerDesktopActionResult>
   manageDesktopTodos(req: ButlerDesktopTodoRequest): Promise<ButlerDesktopTodoResult>
+  endVoiceSession(reason?: string): Promise<ButlerActionResult>
+  recallMemories(opts?: {
+    readonly query?: string
+    readonly kind?: ButlerMemoryKind
+    readonly limit?: number
+  }): Promise<readonly ButlerMemoryEntry[]>
+  archiveAndStartFresh(): Promise<ButlerArchiveResult>
   interceptWorkerConfirm(req: PiAgentConfirmRequest): Promise<PiAgentConfirmReply | null>
   requestWorkerChoice(
     sessionKey: string,
@@ -459,10 +488,13 @@ export function createButlerMissionEngine(deps: ButlerMissionEngineDeps): Butler
   const nowFn = deps.now ?? (() => Date.now())
   const checkPathExists = deps.pathExists ?? defaultPathExists
 
+  const memoryFilePath = deps.memoryPath ?? join(dirname(deps.statePath), 'butler-memories.json')
   let missions: ButlerMission[] = []
   let tasks: ButlerSubTask[] = []
   let decisions: ButlerDecisionItem[] = []
   let feed: ButlerConversationEntry[] = []
+  let cachedMemories: readonly ButlerMemoryEntry[] = []
+  let memoryChain: Promise<void> = Promise.resolve()
 
   const missionWorkdirById = new Map<string, string | undefined>()
   const taskWorkdirById = new Map<string, string | undefined>()
@@ -700,7 +732,10 @@ export function createButlerMissionEngine(deps: ButlerMissionEngineDeps): Butler
     const activeMissions = missions.filter((m) => !TERMINAL_MISSION_STATUSES.has(m.status))
     const pendingDecs = decisions.filter((d) => d.status === 'pending')
     const lines: string[] = [
-      `approvalGate=${gateOn ? 'on' : 'off'}; activeMissions=${activeMissions.length}; pendingDecisions=${pendingDecs.length}`,
+      `approvalGate=${gateOn ? 'on' : 'off'}; activeMissions=${activeMissions.length}; pendingDecisions=${pendingDecs.length}` +
+        (cachedMemories.length > 0
+          ? `; archivedMemories=${cachedMemories.length} (use butler_recall_memory for past tasks)`
+          : ''),
     ]
 
     const listedMissions =
@@ -775,6 +810,7 @@ export function createButlerMissionEngine(deps: ButlerMissionEngineDeps): Butler
         maxConcurrent,
         queued: tasks.filter((t) => t.status === 'queued').length,
       },
+      memoryCount: cachedMemories.length,
     }
   }
 
@@ -825,6 +861,150 @@ export function createButlerMissionEngine(deps: ButlerMissionEngineDeps): Butler
         // Persistence failures must not break in-memory scheduling or HITL resolution.
       })
     return persistChain
+  }
+
+  const enqueueMemoryWrite = (incoming: readonly Omit<ButlerMemoryEntry, 'id'>[]): Promise<void> => {
+    if (incoming.length === 0) return memoryChain
+    memoryChain = memoryChain
+      .then(async () => {
+        cachedMemories = await upsertButlerMemories(memoryFilePath, incoming)
+      })
+      .catch(() => {
+        // Long-term memory write errors must never disrupt active orchestration.
+      })
+    return memoryChain
+  }
+
+  const flushMissionToMemory = (mission: ButlerMission): void => {
+    const missionTasks = mission.taskIds
+      .map((id) => tasks.find((t) => t.id === id))
+      .filter((t): t is ButlerSubTask => t !== undefined)
+    void enqueueMemoryWrite([summarizeMissionForMemory(mission, missionTasks)])
+  }
+
+  const archiveOldState = async (opts: {
+    readonly archiveAllTerminal: boolean
+    readonly keepTerminalMissions: number
+    readonly maxFeedEntries: number
+    readonly keepFeedEntries: number
+    readonly clearAllFeed?: boolean
+  }): Promise<{ readonly archivedMissions: number; readonly archivedEntries: number }> => {
+    const terminalMissions = missions
+      .filter((m) => TERMINAL_MISSION_STATUSES.has(m.status))
+      .sort((a, b) => (a.finishedAt ?? a.updatedAt) - (b.finishedAt ?? b.updatedAt))
+
+    const keepTerminalLimit = opts.archiveAllTerminal ? 0 : Math.max(0, opts.keepTerminalMissions)
+    const missionsToArchive =
+      terminalMissions.length > keepTerminalLimit
+        ? terminalMissions.slice(0, terminalMissions.length - keepTerminalLimit)
+        : []
+    const archivedMissionIds = new Set(missionsToArchive.map((m) => m.id))
+
+    const incomingMemories: Array<Omit<ButlerMemoryEntry, 'id'>> = []
+    for (const m of missionsToArchive) {
+      const mTasks = m.taskIds
+        .map((id) => tasks.find((t) => t.id === id))
+        .filter((t): t is ButlerSubTask => t !== undefined)
+      incomingMemories.push(summarizeMissionForMemory(m, mTasks))
+    }
+
+    const activeMissionIds = new Set(
+      missions.filter((m) => !TERMINAL_MISSION_STATUSES.has(m.status)).map((m) => m.id),
+    )
+
+    let remainingFeed = feed.filter(
+      (entry) => !entry.missionId || !archivedMissionIds.has(entry.missionId),
+    )
+    const feedFromArchivedMissions = feed.filter(
+      (entry) => entry.missionId && archivedMissionIds.has(entry.missionId),
+    )
+
+    let droppedFeedSlice: ButlerConversationEntry[] = []
+    if (opts.clearAllFeed) {
+      droppedFeedSlice = remainingFeed.filter(
+        (entry) => !entry.missionId || !activeMissionIds.has(entry.missionId),
+      )
+      remainingFeed = remainingFeed.filter(
+        (entry) => Boolean(entry.missionId && activeMissionIds.has(entry.missionId)),
+      )
+    } else if (remainingFeed.length > opts.maxFeedEntries) {
+      const cutCount = Math.max(0, remainingFeed.length - Math.max(0, opts.keepFeedEntries))
+      const head = remainingFeed.slice(0, cutCount)
+      const tail = remainingFeed.slice(cutCount)
+      const keepFromHead = head.filter(
+        (entry) => Boolean(entry.missionId && activeMissionIds.has(entry.missionId)),
+      )
+      droppedFeedSlice = head.filter(
+        (entry) => !entry.missionId || !activeMissionIds.has(entry.missionId),
+      )
+      remainingFeed = [...keepFromHead, ...tail]
+    }
+
+    const convoToSummarize = [...feedFromArchivedMissions.filter((e) => !e.report), ...droppedFeedSlice]
+    const convoSummary = summarizeConversationForMemory(convoToSummarize)
+    if (convoSummary) {
+      incomingMemories.push(convoSummary)
+    }
+
+    const archivedEntries = feed.length - remainingFeed.length
+    if (missionsToArchive.length === 0 && archivedEntries === 0) {
+      return { archivedMissions: 0, archivedEntries: 0 }
+    }
+
+    if (incomingMemories.length > 0) {
+      try {
+        cachedMemories = await upsertButlerMemories(memoryFilePath, incomingMemories)
+      } catch {
+        // Keep active history intact if writing long-term memory fails.
+        return { archivedMissions: 0, archivedEntries: 0 }
+      }
+    }
+
+    if (archivedMissionIds.size > 0) {
+      missions = missions.filter((m) => !archivedMissionIds.has(m.id))
+      tasks = tasks.filter((t) => !archivedMissionIds.has(t.missionId))
+      decisions = decisions.filter((d) => !archivedMissionIds.has(d.missionId))
+      for (const id of archivedMissionIds) {
+        missionWorkdirById.delete(id)
+      }
+    }
+    feed = remainingFeed
+
+    return {
+      archivedMissions: missionsToArchive.length,
+      archivedEntries,
+    }
+  }
+
+  let runtimeRollScheduled = false
+  const maybeRollArchiveWindow = (): void => {
+    if (disposed || runtimeRollScheduled) return
+    if (chiefBusy || chiefPendingCount > 0) return
+    const terminalCount = missions.filter((m) => TERMINAL_MISSION_STATUSES.has(m.status)).length
+    if (terminalCount <= MAX_RUNTIME_TERMINAL_MISSIONS && feed.length <= MAX_RUNTIME_FEED_ENTRIES) {
+      return
+    }
+    runtimeRollScheduled = true
+    void trackBackgroundOp(
+      (async () => {
+        try {
+          const rolled = await archiveOldState({
+            archiveAllTerminal: false,
+            keepTerminalMissions: MAX_RUNTIME_TERMINAL_MISSIONS,
+            maxFeedEntries: MAX_RUNTIME_FEED_ENTRIES,
+            keepFeedEntries: MAX_RUNTIME_KEEP_FEED,
+          })
+          if (rolled.archivedEntries > 0) {
+            await Promise.resolve(deps.resetChiefSession?.()).catch(() => {})
+          }
+          if (rolled.archivedMissions > 0 || rolled.archivedEntries > 0) {
+            commitState()
+          }
+        } finally {
+          runtimeRollScheduled = false
+        }
+      })(),
+    )
   }
 
   const commitState = (): void => {
@@ -1279,6 +1459,7 @@ export function createButlerMissionEngine(deps: ButlerMissionEngineDeps): Butler
         }))
 
         if (updated) {
+          flushMissionToMemory(updated)
           appendFeedEntry({
             role: 'butler',
             text: report.summary,
@@ -1288,6 +1469,7 @@ export function createButlerMissionEngine(deps: ButlerMissionEngineDeps): Butler
           })
           commitState()
           deps.onMissionCompleted?.(cloneMission(updated), cloneReport(report))
+          maybeRollArchiveWindow()
         }
       } finally {
         synthesizingMissions.delete(missionId)
@@ -1841,9 +2023,13 @@ export function createButlerMissionEngine(deps: ButlerMissionEngineDeps): Butler
           report,
           createdAt: endTs,
         })
+        if (completed) {
+          flushMissionToMemory(completed)
+        }
         commitState()
         if (completed) {
           deps.onMissionCompleted?.(cloneMission(completed), cloneReport(report))
+          maybeRollArchiveWindow()
         }
       } finally {
         planningMissions.delete(missionId)
@@ -2028,6 +2214,7 @@ export function createButlerMissionEngine(deps: ButlerMissionEngineDeps): Butler
         })
         commitState()
         deps.onConversationalReply?.(replyText)
+        maybeRollArchiveWindow()
       }
     })
   }
@@ -2045,7 +2232,42 @@ export function createButlerMissionEngine(deps: ButlerMissionEngineDeps): Butler
       for (const d of decisions) usedIds.add(d.id)
       for (const f of feed) usedIds.add(f.id)
 
-      if (loaded.recovered) {
+      cachedMemories = await readButlerMemories(memoryFilePath)
+
+      let archivedOnInit = false
+      if (deps.autoArchiveOnInit !== false) {
+        const sirFeedCount = feed.filter(
+          (entry) => entry.role === 'butler' && LEGACY_SIR_WORD_RE.test(entry.text),
+        ).length
+        if (sirFeedCount >= 3) {
+          const res = await archiveOldState({
+            archiveAllTerminal: true,
+            keepTerminalMissions: 0,
+            maxFeedEntries: 0,
+            keepFeedEntries: 0,
+            clearAllFeed: true,
+          })
+          if (res.archivedMissions > 0 || res.archivedEntries > 0) {
+            archivedOnInit = true
+            await Promise.resolve(deps.resetChiefSession?.()).catch(() => {})
+          }
+        } else {
+          const res = await archiveOldState({
+            archiveAllTerminal: false,
+            keepTerminalMissions: MAX_STARTUP_TERMINAL_MISSIONS,
+            maxFeedEntries: MAX_STARTUP_FEED_ENTRIES,
+            keepFeedEntries: MAX_STARTUP_KEEP_FEED,
+          })
+          if (res.archivedMissions > 0 || res.archivedEntries > 0) {
+            archivedOnInit = true
+            if (res.archivedEntries > 0) {
+              await Promise.resolve(deps.resetChiefSession?.()).catch(() => {})
+            }
+          }
+        }
+      }
+
+      if (loaded.recovered || archivedOnInit) {
         await enqueuePersist()
         notifySnapshot()
       }
@@ -2070,6 +2292,7 @@ export function createButlerMissionEngine(deps: ButlerMissionEngineDeps): Butler
         trackedBackgroundOps.clear()
 
         await enqueuePersist()
+        await memoryChain
       })()
       return disposePromise
     },
@@ -2817,12 +3040,16 @@ export function createButlerMissionEngine(deps: ButlerMissionEngineDeps): Butler
         waiterNote: 'Mission cancelled',
       })
 
-      updateMission(mission.id, (prev) => ({
+      const cancelled = updateMission(mission.id, (prev) => ({
         ...prev,
         status: 'cancelled',
         finishedAt: ts,
         updatedAt: ts,
       }))
+
+      if (cancelled) {
+        flushMissionToMemory(cancelled)
+      }
 
       appendFeedEntry({
         role: 'system',
@@ -2832,6 +3059,7 @@ export function createButlerMissionEngine(deps: ButlerMissionEngineDeps): Butler
       })
 
       commitState()
+      maybeRollArchiveWindow()
       return { ok: true }
     },
 
@@ -2910,6 +3138,62 @@ export function createButlerMissionEngine(deps: ButlerMissionEngineDeps): Butler
           ok: false,
           error: err instanceof Error ? err.message : String(err ?? 'Desktop todo operation failed'),
         }
+      }
+    },
+
+    async endVoiceSession(reason?: string): Promise<ButlerActionResult> {
+      if (disposed) {
+        return { ok: false, error: 'Engine disposed' }
+      }
+      if (!deps.onEndVoiceSession) {
+        return { ok: true }
+      }
+      try {
+        return await deps.onEndVoiceSession(reason)
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err ?? 'Failed to end voice session'),
+        }
+      }
+    },
+
+    async recallMemories(opts?: {
+      readonly query?: string
+      readonly kind?: ButlerMemoryKind
+      readonly limit?: number
+    }): Promise<readonly ButlerMemoryEntry[]> {
+      await memoryChain
+      cachedMemories = await readButlerMemories(memoryFilePath)
+      return searchButlerMemories(cachedMemories, opts)
+    },
+
+    async archiveAndStartFresh(): Promise<ButlerArchiveResult> {
+      if (disposed) {
+        return {
+          ok: false,
+          archivedMissions: 0,
+          archivedEntries: 0,
+          memoryCount: cachedMemories.length,
+          error: 'Engine disposed',
+        }
+      }
+      await memoryChain
+      const archived = await archiveOldState({
+        archiveAllTerminal: true,
+        keepTerminalMissions: 0,
+        maxFeedEntries: 0,
+        keepFeedEntries: 0,
+        clearAllFeed: true,
+      })
+      await Promise.resolve(deps.resetChiefSession?.()).catch(() => {})
+      commitState()
+      await enqueuePersist()
+      return {
+        ok: true,
+        archivedMissions: archived.archivedMissions,
+        archivedEntries: archived.archivedEntries,
+        memoryCount: cachedMemories.length,
       }
     },
 
@@ -3219,6 +3503,10 @@ export function createButlerMissionEngine(deps: ButlerMissionEngineDeps): Butler
         updatedAt: ts,
       }))
 
+      if (updated) {
+        flushMissionToMemory(updated)
+      }
+
       appendFeedEntry({
         role: 'butler',
         text: summary,
@@ -3230,6 +3518,7 @@ export function createButlerMissionEngine(deps: ButlerMissionEngineDeps): Butler
       commitState()
       if (updated) {
         deps.onMissionCompleted?.(cloneMission(updated), cloneReport(report))
+        maybeRollArchiveWindow()
       }
       return { ok: true, report: cloneReport(report) }
     },
@@ -3405,6 +3694,7 @@ export function createButlerMissionEngine(deps: ButlerMissionEngineDeps): Butler
 
         if (!busyNow) {
           await persistChain
+          await memoryChain
           const stillBusy =
             trackedBackgroundOps.size > 0 ||
             activeWorkers.size > 0 ||

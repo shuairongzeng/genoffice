@@ -85,7 +85,7 @@ import {
 const MAX_CACHED_SESSIONS = 8
 const BACKFILL_MESSAGE_LIMIT = 40
 const COMMAND_WAIT_IDLE_MS = 10_000
-export const CHIEF_SESSION_MAX_BYTES = 32_768
+export const CHIEF_SESSION_MAX_BYTES = 20_480
 const MAX_TRANSIENT_SOCKET_RETRIES = 2
 const TRANSIENT_RETRY_BACKOFF_MS = [120, 280] as const
 
@@ -95,6 +95,8 @@ const CHIEF_TOOL_RESULT_ROLE_RE = /"role"\s*:\s*"toolResult"/
 const CHIEF_CONTEXT_EDIT_TYPE_RE = /"type"\s*:\s*"context_edit"/
 const CHIEF_LEGACY_PROMPT_MARKER = 'Two-Stage Alignment Instructions for Chief Butler:'
 const CHIEF_TOOL_RESULT_MAX_LINE_BYTES = 4096
+const CHIEF_LEGACY_SIR_RE = /\bsir\b/gi
+const CHIEF_LEGACY_CLICHE_RE = /退下待命|为您效劳/
 
 const dynamicImportEsm = new Function('specifier', 'return import(specifier)') as (
   specifier: string,
@@ -315,16 +317,18 @@ export function shouldResetBloatedChiefSession(filePath: string): boolean {
     ) {
       return true
     }
+    let assistantSirCount = 0
     for (const line of content.split(/\r?\n/)) {
       if (line.length > CHIEF_TOOL_RESULT_MAX_LINE_BYTES && CHIEF_TOOL_RESULT_ROLE_RE.test(line)) {
         return true
       }
-      if (line.includes('"totalTokens":0') || line.includes('"totalTokens": 0')) {
+      if (line.includes('"assistant"')) {
         try {
           const parsed = JSON.parse(line) as {
             message?: {
               role?: unknown
               stopReason?: unknown
+              content?: unknown
               usage?: {
                 input?: unknown
                 output?: unknown
@@ -343,6 +347,31 @@ export function shouldResetBloatedChiefSession(filePath: string): boolean {
             msg.usage?.cacheRead === 0
           ) {
             return true
+          }
+          if (msg?.role === 'assistant') {
+            let assistantText = ''
+            if (typeof msg.content === 'string') {
+              assistantText = msg.content
+            } else if (Array.isArray(msg.content)) {
+              for (const part of msg.content) {
+                if (part && typeof part === 'object' && (part as { type?: unknown }).type === 'text') {
+                  const txt = (part as { text?: unknown }).text
+                  if (typeof txt === 'string') assistantText += `${txt}\n`
+                }
+              }
+            }
+            if (assistantText) {
+              if (CHIEF_LEGACY_CLICHE_RE.test(assistantText)) {
+                return true
+              }
+              const sirMatches = assistantText.match(CHIEF_LEGACY_SIR_RE)
+              if (sirMatches) {
+                assistantSirCount += sirMatches.length
+                if (assistantSirCount >= 2) {
+                  return true
+                }
+              }
+            }
           }
         } catch {
           // Ignore malformed JSONL lines while scanning legacy Chief session frames.

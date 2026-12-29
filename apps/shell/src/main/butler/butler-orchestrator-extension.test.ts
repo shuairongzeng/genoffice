@@ -185,6 +185,23 @@ function createMockChiefBridge() {
       todos: [],
       remainingCount: 0,
     })
+  const endVoiceSession = vi
+    .fn<NonNullable<ButlerChiefToolBridge['endVoiceSession']>>()
+    .mockResolvedValue({ ok: true })
+  const recallMemories = vi
+    .fn<NonNullable<ButlerChiefToolBridge['recallMemories']>>()
+    .mockResolvedValue([
+      {
+        id: 'mem-1',
+        kind: 'mission',
+        sourceKey: 'mission:m-1',
+        title: 'Weekly report',
+        summary: '[done] 结果: Done',
+        keywords: ['weekly'],
+        createdAt: 1000,
+        updatedAt: 2000,
+      },
+    ])
 
   const bridge: ButlerChiefToolBridge = {
     proposePlan,
@@ -203,6 +220,8 @@ function createMockChiefBridge() {
     publishReport,
     executeDesktopAction,
     manageDesktopTodos,
+    endVoiceSession,
+    recallMemories,
   }
 
   return {
@@ -224,6 +243,8 @@ function createMockChiefBridge() {
       publishReport,
       executeDesktopAction,
       manageDesktopTodos,
+      endVoiceSession,
+      recallMemories,
     },
     fixtures: {
       sampleMission,
@@ -237,13 +258,13 @@ function createMockChiefBridge() {
 }
 
 describe('butler-orchestrator-extension', () => {
-  it('registers all 16 BUTLER_CHIEF_TOOL_NAMES tools and forwards every call to bridge', async () => {
+  it('registers all 18 BUTLER_CHIEF_TOOL_NAMES tools and forwards every call to bridge', async () => {
     const { bridge, spies, fixtures } = createMockChiefBridge()
     const harness = createMockPiHarness()
     createButlerChiefExtension(bridge)(harness.pi)
 
     expect(harness.registeredNames).toEqual([...BUTLER_CHIEF_TOOL_NAMES])
-    expect(harness.registeredNames).toHaveLength(16)
+    expect(harness.registeredNames).toHaveLength(18)
 
     // 0. butler_propose_plan
     const proposeTool = harness.tools.get('butler_propose_plan')!
@@ -799,6 +820,47 @@ describe('butler-orchestrator-extension', () => {
       dummyCtx,
     )
     expect(missingTodoLocator.isError).toBe(true)
+
+    // 17. butler_end_voice_session
+    const endVoiceTool = harness.tools.get('butler_end_voice_session')!
+    const endVoiceRes = await endVoiceTool.execute(
+      'call-end-voice',
+      { reason: 'user_dismissed' },
+      undefined,
+      undefined,
+      dummyCtx,
+    )
+    expect(spies.endVoiceSession).toHaveBeenCalledWith('user_dismissed')
+    expect(endVoiceRes.isError).toBeUndefined()
+
+    // 18. butler_recall_memory
+    const recallTool = harness.tools.get('butler_recall_memory')!
+    const recallRes = await recallTool.execute(
+      'call-recall-mem',
+      { query: 'weekly', kind: 'mission', limit: 5 },
+      undefined,
+      undefined,
+      dummyCtx,
+    )
+    expect(spies.recallMemories).toHaveBeenCalledWith({
+      query: 'weekly',
+      kind: 'mission',
+      limit: 5,
+    })
+    expect(recallRes.isError).toBeUndefined()
+    expect(JSON.parse((recallRes.content[0] as { text: string }).text)).toMatchObject({
+      ok: true,
+      count: 1,
+    })
+
+    const badRecallKind = await recallTool.execute(
+      'call-recall-bad-kind',
+      { kind: 'invalid' },
+      undefined,
+      undefined,
+      dummyCtx,
+    )
+    expect(badRecallKind.isError).toBe(true)
   })
 
   it('catches bridge rejections gracefully as structured error tool results', async () => {
@@ -948,7 +1010,9 @@ describe('butler-orchestrator-extension', () => {
     expect(chiefFallback.systemPrompt).toContain('butler_publish_report')
     expect(chiefFallback.systemPrompt).toContain('Jarvis ## Injected')
     expect(chiefFallback.systemPrompt).toContain('"Boss tag"')
-    expect(chiefFallback.systemPrompt).toContain('(name: Alice admin)')
+    expect(chiefFallback.systemPrompt).toContain('(their name is Alice admin)')
+    expect(chiefFallback.systemPrompt).not.toContain('J.A.R.V.I.S.')
+    expect(chiefFallback.systemPrompt).toContain('never use "sir"')
     expect(chiefFallback.systemPrompt).not.toContain('Jarvis\n')
 
     // Structured sections mode (matches Pi ExtensionRunner behavior)

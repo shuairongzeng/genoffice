@@ -857,6 +857,37 @@ describe('chief orchestrator isolation, session rotation, and transient socket r
       'utf8',
     )
     expect(shouldResetBloatedChiefSession(legacyPromptFile)).toBe(true)
+
+    const sirPollutedFile = join(dir, 'sir-polluted.jsonl')
+    writeFileSync(
+      sirPollutedFile,
+      [
+        JSON.stringify({
+          type: 'message',
+          id: 's1',
+          message: { role: 'assistant', content: [{ type: 'text', text: '好的，sir。' }] },
+        }),
+        JSON.stringify({
+          type: 'message',
+          id: 's2',
+          message: { role: 'assistant', content: [{ type: 'text', text: '收到，sir，我先退下了。' }] },
+        }),
+      ].join('\n') + '\n',
+      'utf8',
+    )
+    expect(shouldResetBloatedChiefSession(sirPollutedFile)).toBe(true)
+
+    const clicheFile = join(dir, 'cliche.jsonl')
+    writeFileSync(
+      clicheFile,
+      JSON.stringify({
+        type: 'message',
+        id: 'c1',
+        message: { role: 'assistant', content: [{ type: 'text', text: '我退下待命。' }] },
+      }) + '\n',
+      'utf8',
+    )
+    expect(shouldResetBloatedChiefSession(clicheFile)).toBe(true)
   })
 
   it('isolates Chief session resources, rotates bloated JSONL, skips synthetic backfill, and skips workbench_context', async () => {

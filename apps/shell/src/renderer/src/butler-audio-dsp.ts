@@ -27,6 +27,8 @@ export type WakeWordMatchResult =
       readonly commandText: string
     }
 
+export type DetectedAudioStreamMode = 'wav-pcm16' | 'pcm16-raw' | 'encoded'
+
 export interface StreamingWavChunk {
   readonly sampleRate: number
   readonly samples: Float32Array
@@ -186,26 +188,183 @@ function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
   return merged
 }
 
+function inspectWavPcm16(buf: Uint8Array): boolean {
+  if (buf.length < 12) return false
+  if (readAscii(buf, 0, 4) !== 'RIFF' || readAscii(buf, 8, 4) !== 'WAVE') return false
+  if (buf.length < 36) return true
+  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
+  let cursor = 12
+  while (cursor + 8 <= buf.length) {
+    const chunkId = readAscii(buf, cursor, 4)
+    const chunkSize = view.getUint32(cursor + 4, true)
+    if (chunkId === 'fmt ') {
+      if (cursor + 24 > buf.length) return true
+      const audioFormat = view.getUint16(cursor + 8, true)
+      const bitsPerSample = view.getUint16(cursor + 22, true)
+      return audioFormat === 1 && bitsPerSample === 16
+    }
+    if (chunkSize === 0xffffffff) break
+    const nextCursor = cursor + 8 + chunkSize + (chunkSize & 1)
+    if (nextCursor <= cursor) break
+    cursor = nextCursor
+  }
+  return true
+}
+
+function hasEncodedAudioMagic(buf: Uint8Array): boolean {
+  if (buf.length >= 3 && buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) {
+    return true // ID3v2 MP3
+  }
+  if (buf.length >= 2 && buf[0] === 0xff && (buf[1]! & 0xe0) === 0xe0) {
+    return true // MP3 / ADTS frame sync
+  }
+  if (buf.length >= 4) {
+    const head = readAscii(buf, 0, 4)
+    if (head === 'OggS' || head === 'fLaC') return true
+  }
+  if (buf.length >= 8 && readAscii(buf, 4, 4) === 'ftyp') {
+    return true // MP4 / M4A / AAC container
+  }
+  return false
+}
+
+/**
+ * Inspect magic bytes, HTTP content-type, and declared output format to decide
+ * whether incoming TTS audio should stream via PCM16 decoders or be buffered
+ * for browser `decodeAudioData` (MP3/Opus/AAC/FLAC/non-PCM16 WAV).
+ */
+export function detectAudioStreamMode(
+  firstChunk: Uint8Array,
+  contentType?: string,
+  declaredFormat?: string,
+): DetectedAudioStreamMode {
+  if (firstChunk.length >= 12 && readAscii(firstChunk, 0, 4) === 'RIFF' && readAscii(firstChunk, 8, 4) === 'WAVE') {
+    return inspectWavPcm16(firstChunk) ? 'wav-pcm16' : 'encoded'
+  }
+  if (hasEncodedAudioMagic(firstChunk)) {
+    return 'encoded'
+  }
+
+  const ct = (contentType ?? '').toLowerCase()
+  const fmt = (declaredFormat ?? '').toLowerCase()
+  if (ct.includes('audio/pcm') || ct.includes('audio/l16')) {
+    return 'pcm16-raw'
+  }
+  if (
+    ct.includes('mpeg') ||
+    ct.includes('mp3') ||
+    ct.includes('ogg') ||
+    ct.includes('opus') ||
+    ct.includes('aac') ||
+    ct.includes('mp4') ||
+    ct.includes('flac') ||
+    ct.includes('webm')
+  ) {
+    return 'encoded'
+  }
+  if (fmt === 'pcm') {
+    return 'pcm16-raw'
+  }
+  if (fmt === 'mp3' || fmt === 'opus' || fmt === 'aac' || fmt === 'flac') {
+    return 'encoded'
+  }
+  if (firstChunk.length >= 4 && readAscii(firstChunk, 0, 4) === 'RIFF') {
+    return 'wav-pcm16'
+  }
+  return 'encoded'
+}
+
+function decodeInterleavedPcm16(
+  pcmBytes: Uint8Array,
+  channels: number,
+  sampleRate: number,
+): StreamingWavChunk | null {
+  const safeChannels = channels >= 2 ? channels : 1
+  const frameBytes = safeChannels * 2
+  const frameCount = Math.floor(pcmBytes.length / frameBytes)
+  if (frameCount <= 0) return null
+
+  const samples = new Float32Array(frameCount)
+  const view = new DataView(pcmBytes.buffer, pcmBytes.byteOffset, pcmBytes.byteLength)
+  if (safeChannels === 1) {
+    for (let i = 0; i < frameCount; i += 1) {
+      samples[i] = view.getInt16(i * 2, true) / 32768
+    }
+  } else {
+    for (let i = 0; i < frameCount; i += 1) {
+      let sum = 0
+      const base = i * frameBytes
+      for (let c = 0; c < safeChannels; c += 1) {
+        sum += view.getInt16(base + c * 2, true) / 32768
+      }
+      samples[i] = sum / safeChannels
+    }
+  }
+  return { sampleRate, samples }
+}
+
+/**
+ * Create a streaming parser for headerless little-endian 16-bit mono PCM audio
+ * (e.g. OpenAI `response_format: "pcm"` at 24 kHz).
+ */
+export function createStreamingRawPcm16Parser(
+  sampleRate = TARGET_AUDIO_SAMPLE_RATE,
+): StreamingWavParser {
+  let oddByte: number | null = null
+  const safeRate =
+    Number.isFinite(sampleRate) && sampleRate >= MIN_VALID_SAMPLE_RATE && sampleRate <= MAX_VALID_SAMPLE_RATE
+      ? Math.round(sampleRate)
+      : TARGET_AUDIO_SAMPLE_RATE
+
+  return {
+    push(chunk: Uint8Array): StreamingWavChunk | null {
+      if (chunk.length === 0) return null
+      let pcmBytes = chunk
+      if (oddByte !== null) {
+        const combined = new Uint8Array(1 + chunk.length)
+        combined[0] = oddByte
+        combined.set(chunk, 1)
+        pcmBytes = combined
+        oddByte = null
+      }
+      if ((pcmBytes.length & 1) === 1) {
+        oddByte = pcmBytes[pcmBytes.length - 1]!
+        pcmBytes = pcmBytes.subarray(0, pcmBytes.length - 1)
+      }
+      return decodeInterleavedPcm16(pcmBytes, 1, safeRate)
+    },
+    reset(): void {
+      oddByte = null
+    },
+  }
+}
+
 /**
  * Create a stateful streaming WAV parser that handles arbitrary chunk splits,
- * `0xFFFFFFFF` streaming placeholder lengths, and trailing odd bytes across
- * PCM16 little-endian chunk boundaries.
+ * `0xFFFFFFFF` streaming placeholder lengths, multi-channel downmixing, and
+ * trailing frame remainder bytes across PCM16 little-endian chunk boundaries.
  */
 export function createStreamingWavParser(): StreamingWavParser {
   let headerBytes: Uint8Array = new Uint8Array(0)
   let headerParsed = false
   let sampleRate = TARGET_AUDIO_SAMPLE_RATE
-  let oddByte: number | null = null
+  let channels = 1
+  let frameTail: Uint8Array = new Uint8Array(0)
 
-  const parseHeader = (buf: Uint8Array): { dataOffset: number; rate: number } | null => {
+  const parseHeader = (
+    buf: Uint8Array,
+  ): { dataOffset: number; rate: number; channels: number } | null => {
     if (buf.length < WAV_HEADER_BYTES) return null
 
     const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
     const isRiffWave = readAscii(buf, 0, 4) === 'RIFF' && readAscii(buf, 8, 4) === 'WAVE'
     if (!isRiffWave) {
-      return { dataOffset: WAV_HEADER_BYTES, rate: TARGET_AUDIO_SAMPLE_RATE }
+      return { dataOffset: WAV_HEADER_BYTES, rate: TARGET_AUDIO_SAMPLE_RATE, channels: 1 }
     }
 
+    const offset22Channels = view.getUint16(22, true)
+    let resolvedChannels =
+      offset22Channels >= 1 && offset22Channels <= 8 ? offset22Channels : 1
     const offset24Rate = view.getUint32(24, true)
     let resolvedRate =
       offset24Rate >= MIN_VALID_SAMPLE_RATE && offset24Rate <= MAX_VALID_SAMPLE_RATE
@@ -213,7 +372,7 @@ export function createStreamingWavParser(): StreamingWavParser {
         : TARGET_AUDIO_SAMPLE_RATE
 
     if (readAscii(buf, 36, 4) === 'data') {
-      return { dataOffset: WAV_HEADER_BYTES, rate: resolvedRate }
+      return { dataOffset: WAV_HEADER_BYTES, rate: resolvedRate, channels: resolvedChannels }
     }
 
     // Fallback scan for non-standard WAV files containing extra subchunks before `data`.
@@ -222,13 +381,17 @@ export function createStreamingWavParser(): StreamingWavParser {
       const chunkId = readAscii(buf, cursor, 4)
       const chunkSize = view.getUint32(cursor + 4, true)
       if (chunkId === 'fmt ' && cursor + 16 <= buf.length) {
+        const fmtChannels = view.getUint16(cursor + 10, true)
+        if (fmtChannels >= 1 && fmtChannels <= 8) {
+          resolvedChannels = fmtChannels
+        }
         const fmtRate = view.getUint32(cursor + 12, true)
         if (fmtRate >= MIN_VALID_SAMPLE_RATE && fmtRate <= MAX_VALID_SAMPLE_RATE) {
           resolvedRate = fmtRate
         }
       }
       if (chunkId === 'data') {
-        return { dataOffset: cursor + 8, rate: resolvedRate }
+        return { dataOffset: cursor + 8, rate: resolvedRate, channels: resolvedChannels }
       }
       if (chunkSize === 0xffffffff) break
       const paddedSize = chunkSize + (chunkSize & 1)
@@ -241,7 +404,7 @@ export function createStreamingWavParser(): StreamingWavParser {
       cursor = nextCursor
     }
 
-    return { dataOffset: WAV_HEADER_BYTES, rate: resolvedRate }
+    return { dataOffset: WAV_HEADER_BYTES, rate: resolvedRate, channels: resolvedChannels }
   }
 
   return {
@@ -255,6 +418,7 @@ export function createStreamingWavParser(): StreamingWavParser {
         if (!parsed) return null
         headerParsed = true
         sampleRate = parsed.rate
+        channels = parsed.channels
         payload = headerBytes.subarray(parsed.dataOffset)
         headerBytes = new Uint8Array(0)
       } else {
@@ -263,37 +427,25 @@ export function createStreamingWavParser(): StreamingWavParser {
 
       if (payload.length === 0) return null
 
-      let pcmBytes = payload
-      if (oddByte !== null) {
-        const combined = new Uint8Array(1 + payload.length)
-        combined[0] = oddByte
-        combined.set(payload, 1)
-        pcmBytes = combined
-        oddByte = null
+      let pcmBytes = frameTail.length > 0 ? concatBytes(frameTail, payload) : payload
+      frameTail = new Uint8Array(0)
+
+      const frameBytes = Math.max(2, channels * 2)
+      const rem = pcmBytes.length % frameBytes
+      if (rem !== 0) {
+        frameTail = new Uint8Array(pcmBytes.subarray(pcmBytes.length - rem))
+        pcmBytes = pcmBytes.subarray(0, pcmBytes.length - rem)
       }
 
-      if ((pcmBytes.length & 1) === 1) {
-        oddByte = pcmBytes[pcmBytes.length - 1]!
-        pcmBytes = pcmBytes.subarray(0, pcmBytes.length - 1)
-      }
-
-      if (pcmBytes.length < 2) return null
-
-      const sampleCount = pcmBytes.length >> 1
-      const samples = new Float32Array(sampleCount)
-      const view = new DataView(pcmBytes.buffer, pcmBytes.byteOffset, pcmBytes.byteLength)
-      for (let i = 0; i < sampleCount; i += 1) {
-        samples[i] = view.getInt16(i * 2, true) / 32768
-      }
-
-      return { sampleRate, samples }
+      return decodeInterleavedPcm16(pcmBytes, channels, sampleRate)
     },
 
     reset(): void {
       headerBytes = new Uint8Array(0)
       headerParsed = false
       sampleRate = TARGET_AUDIO_SAMPLE_RATE
-      oddByte = null
+      channels = 1
+      frameTail = new Uint8Array(0)
     },
   }
 }
@@ -725,34 +877,70 @@ export function matchWakeWord(
   return { matched: false }
 }
 
-const DISMISS_LEADING_POLITE_CJK = ['谢谢', '多谢', '麻烦', '好的', '好', '行', '嗯', '哦', '噢', '那']
-const DISMISS_LEADING_POLITE_ASCII = ['thank you', 'thanks', 'okay', 'ok']
-const DISMISS_TRAILING_PARTICLE_RE = /[吧啦呀啊呢喔哦\s\p{P}\p{S}]+$/gu
+const DISMISS_LEADING_POLITE_CJK = [
+  '谢谢',
+  '多谢',
+  '麻烦',
+  '好的',
+  '好了',
+  '行了',
+  '可以了',
+  '那好',
+  '你先',
+  '你就',
+  '好',
+  '行',
+  '嗯',
+  '哦',
+  '噢',
+  '那',
+]
+const DISMISS_LEADING_POLITE_ASCII = ['thank you', 'thanks', 'okay', 'ok', 'alright', 'all right']
+const DISMISS_TRAILING_PARTICLE_RE = /[吧啦呀啊呢喔哦嘛哈\s\p{P}\p{S}]+$/gu
 
 const DISMISS_EXACT_CJK = new Set([
   '退下',
+  '先退下',
+  '退下待命',
+  '去休息',
+  '休息一下',
   '没事',
   '没事了',
   '没有',
   '没有了',
   '没别的事',
+  '没别的了',
   '没其他事',
+  '没有其他事',
   '先这样',
   '就这样',
+  '就这些',
+  '先到这',
+  '到此为止',
   '不用',
   '不用了',
   '不用管',
   '不用管了',
+  '挂了',
+  '挂断',
+  '挂掉',
   '结束',
   '结束对话',
+  '结束通话',
+  '关闭通话',
   '停止对话',
+  '停止通话',
   '停止倾听',
   '关闭语音',
+  '别听了',
+  '不用听了',
   '闭嘴',
   '安静',
   '休息',
   '再见',
   '拜拜',
+  '回头见',
+  '回见',
 ])
 
 const DISMISS_EXACT_EN = new Set([
@@ -760,15 +948,66 @@ const DISMISS_EXACT_EN = new Set([
   'stop listening',
   'end chat',
   'end conversation',
+  'end call',
+  'hang up',
   'dismiss',
+  'stand down',
   'that is all',
   'thats all',
   "that's all",
   'nothing else',
+  'no thanks',
+  'no thank you',
+  'all good',
+  'i am good',
+  "i'm good",
+  'we are done',
+  "we're done",
+  'quiet',
+  'you can go',
+  'take a break',
   'never mind',
   'nevermind',
   'bye',
   'goodbye',
+])
+
+const DISMISS_FILLER_CLAUSE_CJK = new Set([
+  '嗯',
+  '哦',
+  '噢',
+  '好',
+  '好的',
+  '好了',
+  '行',
+  '行了',
+  '行吧',
+  '可以',
+  '可以了',
+  '谢谢',
+  '多谢',
+  '谢了',
+  '辛苦',
+  '辛苦了',
+  '麻烦',
+  '麻烦了',
+  '那',
+  '那好',
+  '算了',
+])
+
+const DISMISS_FILLER_CLAUSE_EN = new Set([
+  'ok',
+  'okay',
+  'thanks',
+  'thank you',
+  'alright',
+  'all right',
+  'no',
+  'nope',
+  'yeah',
+  'yep',
+  'fine',
 ])
 
 function stripLeadingDismissPolite(input: string): string {
@@ -806,9 +1045,51 @@ function stripLeadingDismissPolite(input: string): string {
   return cursor
 }
 
+function classifyDismissClause(rawClause: string): 'core' | 'filler' | 'other' {
+  const trimmed = rawClause.replace(LEADING_PUNCT_OR_SPACE_RE, '').replace(TRAILING_PUNCT_OR_SPACE_RE, '').trim()
+  if (!trimmed) return 'filler'
+
+  const strippedPolite = stripLeadingDismissPolite(trimmed)
+  const candidates = strippedPolite && strippedPolite !== trimmed ? [trimmed, strippedPolite] : [trimmed]
+  const forms: string[] = []
+  for (const cand of candidates) {
+    forms.push(cand)
+    const noParticle = cand.replace(DISMISS_TRAILING_PARTICLE_RE, '').trim()
+    if (noParticle && noParticle !== cand) {
+      forms.push(noParticle)
+    }
+  }
+
+  for (const form of forms) {
+    const en = form
+      .toLowerCase()
+      .replace(/(?:(?!')[\p{P}\p{S}])+/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (en && DISMISS_EXACT_EN.has(en)) return 'core'
+
+    const cjk = form.replace(/[\s\p{P}\p{S}]+/gu, '')
+    if (cjk && DISMISS_EXACT_CJK.has(cjk)) return 'core'
+  }
+
+  for (const form of forms) {
+    const en = form
+      .toLowerCase()
+      .replace(/(?:(?!')[\p{P}\p{S}])+/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (en && DISMISS_FILLER_CLAUSE_EN.has(en)) return 'filler'
+
+    const cjk = form.replace(/[\s\p{P}\p{S}]+/gu, '')
+    if (cjk && DISMISS_FILLER_CLAUSE_CJK.has(cjk)) return 'filler'
+  }
+
+  return 'other'
+}
+
 /**
  * Return true when an ASR transcript is a standalone conversational dismiss
- * command (e.g. "stop listening", "dismiss", or localized equivalents) rather
+ * command (including localized multi-clause polite farewells) rather
  * than a task instruction with trailing clauses.
  */
 export function isVoiceDismissPhrase(
@@ -822,7 +1103,7 @@ export function isVoiceDismissPhrase(
   const withoutPolite = stripLeadingDismissPolite(raw)
   const inputsToCheck = withoutPolite && withoutPolite !== raw ? [raw, withoutPolite] : [raw]
 
-  let subject = withoutPolite || raw
+  let subject = raw
   for (const input of inputsToCheck) {
     const wake = matchWakeWord(input, butlerName, aliasesCsv)
     if (wake.matched) {
@@ -834,7 +1115,7 @@ export function isVoiceDismissPhrase(
 
   let normalized = stripLeadingDismissPolite(subject)
   normalized = normalized.replace(DISMISS_TRAILING_PARTICLE_RE, '').trim()
-  if (!normalized || normalized.length > 24) return false
+  if (!normalized || normalized.length > 48) return false
 
   const enCandidate = normalized
     .toLowerCase()
@@ -850,7 +1131,21 @@ export function isVoiceDismissPhrase(
     return true
   }
 
-  return false
+  const clauses = subject
+    .split(/[,，。！？!?;；、]+/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+  if (clauses.length < 2 || clauses.length > 4) {
+    return false
+  }
+
+  let hasCore = false
+  for (const clause of clauses) {
+    const kind = classifyDismissClause(clause)
+    if (kind === 'other') return false
+    if (kind === 'core') hasCore = true
+  }
+  return hasCore
 }
 
 const ASR_HALLUCINATION_WATERMARK_RE =
