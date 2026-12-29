@@ -1331,8 +1331,17 @@ async function buildBlock(
   // ins/del) live in pPr and survive editing via Block.rawPPr passthrough.
   // moveFrom / moveTo are now parsed as editable with move-revision markers.
   // Only run-level revision constructs the run model cannot round-trip stay
-  // protected: run-property changes, deleted field instructions, table-cell ins/del.
-  if (/<w:(delInstrText|cellIns|cellDel)[ />]/.test(detect)) {
+  // protected: table-cell ins/del, and deleted field instructions that do not
+  // fold as one whole deleted field (non-foldable or partially deleted fields).
+  if (/<w:(cellIns|cellDel)[ />]/.test(detect)) {
+    return {
+      ...base,
+      type: 'passthrough',
+      label: 'Revised paragraph',
+      previewText: plainText(detect),
+    }
+  }
+  if (/<w:delInstrText[ />]/.test(detect) && !onlyXeFields(detect)) {
     return {
       ...base,
       type: 'passthrough',

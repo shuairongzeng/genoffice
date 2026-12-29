@@ -55,10 +55,12 @@ function extOf(path: string): string {
 
 function overrideContentType(ct: string | null, partPath: string): string | undefined {
   if (!ct) return undefined
-  const re = new RegExp(
-    `<Override[^>]*PartName=["']/${partPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["'][^>]*ContentType=["']([^"']+)["']`,
-  )
-  return re.exec(ct)?.[1]
+  const expected = `/${partPath}`
+  for (const m of ct.matchAll(/<Override\b[^>]*>/g)) {
+    if (/\bPartName=["']([^"']+)["']/.exec(m[0])?.[1] !== expected) continue
+    return /\bContentType=["']([^"']+)["']/.exec(m[0])?.[1]
+  }
+  return undefined
 }
 
 function defaultContentType(ct: string | null, ext: string): string | undefined {
@@ -313,6 +315,18 @@ function reusableParts(
  * nothing; a cross-deck paste imports media/charts under non-conflicting names.
  * Returns the source→destination path map.
  */
+/**
+ * Copies a bag of bundled parts into `archive` under non-conflicting names without
+ * reusing identical existing parts (used when cloning mutable parts like charts).
+ */
+export function importSlideParts(
+  archive: PackageArchive,
+  parts: Readonly<Record<string, string>>,
+  contentTypes: Readonly<Record<string, string>>,
+): Map<string, string> {
+  return writeParts(archive, parts, contentTypes)
+}
+
 export function importClipboardParts(
   archive: PackageArchive,
   parts: Readonly<Record<string, string>>,

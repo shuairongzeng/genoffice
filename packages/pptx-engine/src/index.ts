@@ -81,11 +81,18 @@ import type {
 } from './types'
 import { patchTableStyleXml, ensureTableStyleXml, type TableStyleEdit } from './table-edit'
 import {
+  CHART_REL_TYPE,
+  CHARTEX_REL_TYPE,
   buildChartSpaceXml,
+  cloneChartPart,
+  cloneSlideChartParts,
+  isChartRelType,
+  retargetRelationshipTarget,
   writeChartWorkbook,
   type NewChartKind,
   type NewChartOptions,
 } from './chart-insert'
+import { appendRelationship } from './notes'
 import { parseLayoutPlaceholders, placeholderSpXml, prepareInsertSlideWithLayout } from './layout'
 import {
   chooseLayout,
@@ -2045,6 +2052,8 @@ export function duplicateSlide(
     const cleaned = srcRels.replace(/<Relationship\s[^>]*\/notesSlide"[^>]*\/>/g, '')
     archive.entries.set(relsPathFor(newPath), Buffer.from(cleaned, 'utf8'))
   }
+  // Charts and their embedded workbooks are edited in place: the copy gets parts of its own.
+  cloneSlideChartParts(archive, newPath)
 
   const slide = registerNewSlide(opened, sourceIndex, newPath)
   if (!slide) return null
@@ -2980,11 +2989,46 @@ export function editChartElement(
   if (!rIdInFrame) return false
   const rId = rIdInFrame[1]!
 
-  // Find the chart part path in the rels
+  // Find the chart part path in the rels and ensure copy-on-write if shared elsewhere.
   const relRe = new RegExp(`Id=["']${escapeRegex(rId)}["'][^>]*Target=["']([^"']+)["']`)
   const relMatch = relRe.exec(rels)
   if (!relMatch) return false
-  const chartPath = resolveTarget(slide.path, relMatch[1]!)
+  let chartPath = resolveTarget(slide.path, relMatch[1]!)
+  let sharedElsewhere = false
+  for (const s of opened.deck.slides) {
+    for (const rel of archive.readRels(s.path).values()) {
+      if (s.path === slide.path && rel.id === rId) continue
+      if (rel.targetMode !== 'External' && resolveTarget(s.path, rel.target) === chartPath) {
+        sharedElsewhere = true
+        break
+      }
+    }
+    if (sharedElsewhere) break
+  }
+  const chartRidRe = new RegExp(`<(?:c|cx):chart\\b[^>]*\\br:id=["']${escapeRegex(rId)}["']`, 'g')
+  let sameSlideRefs = 0
+  for (const candidate of slide.elements) {
+    const matches = candidate.anchor.originalXml.match(chartRidRe)
+    if (matches) sameSlideRefs += matches.length
+  }
+  if (sharedElsewhere || sameSlideRefs > 1) {
+    const cloned = cloneChartPart(archive, chartPath)
+    if (cloned) {
+      if (sameSlideRefs <= 1) {
+        if (retargetRelationshipTarget(archive, slide.path, rId, cloned)) chartPath = cloned
+      } else {
+        const relType =
+          archive.readRels(slide.path).get(rId)?.type ??
+          (/\/chartEx\d+\.xml$/.test(cloned) ? CHARTEX_REL_TYPE : CHART_REL_TYPE)
+        const newRid = appendRelationship(archive, slide.path, relType, relTargetFromSlide(cloned))
+        el.anchor.originalXml = el.anchor.originalXml.replace(
+          new RegExp(`(<(?:c|cx):chart\\b[^>]*\\br:id=)(["'])${escapeRegex(rId)}\\2`),
+          (_, prefix: string, q: string) => `${prefix}${q}${newRid}${q}`,
+        )
+        chartPath = cloned
+      }
+    }
+  }
 
   // Read existing chart data (used to fill unspecified fields)
   const existing = chartEl.chart
@@ -4239,11 +4283,32 @@ export function pasteElements(
     ? importClipboardParts(archive, bundledParts, bundledCT)
     : null
 
+  // A pasted chart (and its embedded workbook/style parts) never shares a part with
+  // an existing chart or another pasted item: editChartElement mutates it in place.
+  const existingChartTargets = new Set<string>()
+  for (const s of deck.slides) {
+    for (const rel of archive.readRels(s.path).values()) {
+      if (!isChartRelType(rel.type) || rel.targetMode === 'External') continue
+      existingChartTargets.add(resolveTarget(s.path, rel.target))
+    }
+  }
+  const claimedCharts = new Set<string>()
+  const ownChartPart = (type: string, landed: string): string => {
+    if (!isChartRelType(type)) return landed
+    const target =
+      existingChartTargets.has(landed) || claimedCharts.has(landed)
+        ? (cloneChartPart(archive, landed) ?? landed)
+        : landed
+    claimedCharts.add(target)
+    return target
+  }
+
   let nextId = nextCNvPrId(slide)
   const xmls = items.map((item) => {
     let xml = item.xml
     for (const rel of item.rels) {
-      const landed = rel.external ? rel.target : (pathMap?.get(rel.target) ?? rel.target)
+      const imported = rel.external ? rel.target : (pathMap?.get(rel.target) ?? rel.target)
+      const landed = rel.external ? imported : ownChartPart(rel.type, imported)
       const key = `${rel.type} ${landed}`
       let rid = byKey.get(key)
       if (!rid) {
