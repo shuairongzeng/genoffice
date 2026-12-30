@@ -156,7 +156,7 @@ export function DockAskIcon(): React.JSX.Element {
   )
 }
 
-// the cloud launcher (云项目): the Genspark web projects surface — a cloud
+// the cloud launcher (Cloud Projects): the Genspark web projects surface — a cloud
 // with the spark the brand's project tiles carry, so the launcher family
 // reads as one set (same 32×32 stroke weights as the launchers above)
 export function CloudGlyph(): React.JSX.Element {

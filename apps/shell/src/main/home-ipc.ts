@@ -651,7 +651,7 @@ export function registerHomeFileIpc(host: HomeFileIpcHost): void {
   /** the sources report's entry cap: the center lists the index's own truth, bounded like the kb list */
   const KB_SOURCES_CAP = 5000
 
-  // ── the Knowledge Base center (知识库): the management surface for the
+  // ── the Knowledge Base center: the management surface for the
   // corpus the AI answers from. Three verbs the Home view drives: the
   // sources report (every folder root plus every indexed file outside the
   // roots, each with its readiness), the recall test (a full-index search

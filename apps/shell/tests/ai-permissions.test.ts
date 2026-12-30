@@ -128,7 +128,7 @@ describe("shouldAskBrowserPageAction (the native dialog's verdict)", () => {
     })
 
   it('AUTO: never asks — the action runs, dialog or not', () => {
-    // the person chose 完全自动: no ask anywhere, the marker and the
+    // the person chose full auto: no ask anywhere, the marker and the
     // session set included (they are moot in this mode)
     expect(ask({ mode: 'auto' })).toBe(false)
     expect(ask({ mode: 'auto', confirmed: false, sessionAllowed: false })).toBe(false)
@@ -147,7 +147,7 @@ describe("shouldAskBrowserPageAction (the native dialog's verdict)", () => {
   })
 
   it('SMART: a marker-less call honors the recorded always-allow, dialog-free', () => {
-    // the card\'s 始终允许 landed in the main-side app-session set: a call
+    // the card\'s Always Allow landed in the main-side app-session set: a call
     // that bypassed the renderer gate (a stale panel without the marker)
     // still rides the person's recorded answer
     expect(ask({ sessionAllowed: true })).toBe(false)
@@ -158,7 +158,7 @@ describe("shouldAskBrowserPageAction (the native dialog's verdict)", () => {
   })
 
   it('PARANOID: a marker-less call asks even when the set holds an entry', () => {
-    // 始终询问: every side effect asks. The session set can only hold an
+    // Always Ask: every side effect asks. The session set can only hold an
     // answer recorded in smart mode, and it must not leak a silent pass into
     // the always-ask posture — no renderer card stood behind this call
     expect(ask({ mode: 'paranoid', sessionAllowed: true })).toBe(true)

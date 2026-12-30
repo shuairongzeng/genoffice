@@ -21,7 +21,7 @@ export interface DesktopStrings {
   /** the utility tiles */
   appAsk: string
   appButler: string
-  /** the knowledge base center's tile (知识库) */
+  /** the knowledge base center's tile (Knowledge Base) */
   appKb: string
   appSessions: string
   appTemplates: string

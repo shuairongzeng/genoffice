@@ -108,7 +108,7 @@ export interface ChatMeta {
    * untouched — this lives in chat-meta.json beside them.
    */
   title?: string
-  /** The sidecar's pin (the library's 置顶): the thread leads the list */
+  /** The sidecar's pin (the library's Pin): the thread leads the list */
   pinned?: boolean
   /**
    * The document this thread follows, when chatIdByPath maps a file to it

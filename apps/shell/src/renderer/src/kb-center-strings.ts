@@ -1,7 +1,7 @@
 import type { Lang } from '@genoffice/i18n'
 
 /**
- * The Knowledge Base center's words (知识库), owned by the view itself — one
+ * The Knowledge Base center's words, owned by the view itself — one
  * entry per UI language, the same single-file shape as desktop-strings.ts:
  * the center is a Home surface like the desktop, not a strings/ dictionary
  * consumer, and its copy is all it carries. zh/zh-TW/en are natural copy;

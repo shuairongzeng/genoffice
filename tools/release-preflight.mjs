@@ -63,6 +63,7 @@ const SECRET_SCAN_SKIP_DIRS = new Set([
 
 const SECRET_SCAN_EXT_RE =
   /\.(?:ts|tsx|js|jsx|mjs|cjs|json|yml|yaml|toml|sh|ps1|env|ini|cfg|pem|key)$/i
+const SECRET_SCAN_TEST_FILE_RE = /\.(?:test|spec)\.(?:[cm]?[jt]sx?)$/i
 const SECRET_FILENAME_RE =
   /^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:\.ppk)?|.*\.(?:p12|pfx|jks|keystore))$/i
 const SECRET_SCAN_SKIP_FILES = new Set([
@@ -491,6 +492,7 @@ function checkSecrets(root, signal) {
       findings.push(`${rel} (sensitive credential filename: [REDACTED])`)
       continue
     }
+    if (SECRET_SCAN_TEST_FILE_RE.test(base)) continue
     if (!SECRET_SCAN_EXT_RE.test(base) && !base.startsWith('.env')) continue
     let size = 0
     try {

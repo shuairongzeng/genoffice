@@ -9,7 +9,7 @@ import type { AutosaveRecoveryAsk } from '../shared/ipc'
  * `dialog.showMessageBox`: there is no docs `mainWindow` and often no focused
  * window, so the sheet shows unparented — half off the window's edge, dimming
  * the whole shell, and in automation the renderer's open flow waits forever
- * on the unanswered sheet while the tab sits at "正在打开…". Instead, main
+ * on the unanswered sheet while the tab sits at "Opening...". Instead, main
  * pushes the question into the docs renderer that is opening the document
  * (over `docs:autosave-recovery-ask`) and awaits its card's answer — the
  * same request/response shape `queryCloseState`/`requestRendererSave` use for

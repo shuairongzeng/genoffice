@@ -11,7 +11,7 @@ import { LocaleProvider } from '../src/renderer/src/locale'
 import { normalizeDockPrefs, dockCustomId, type DockPrefs } from '../src/shared/dock-prefs'
 
 /**
- * The dock's settings section (设置 ▸ 程序坞): the macOS System Settings
+ * The dock's settings section (Settings > Dock): the macOS System Settings
  * parity surface — the magnification switch, the icon-size and strength
  * sliders, the auto-hide switch, the order reset — wired to the same
  * `dockPrefs` store both dock mounts read. The mock bridge keeps the prefs

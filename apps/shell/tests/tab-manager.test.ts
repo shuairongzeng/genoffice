@@ -2492,7 +2492,7 @@ describe('the AI drawer overlay (W2: the drawer, or the pet, over an active docu
     })
 
     it('feeds the dock overlay the live prefs, and exposes its webContents', () => {
-      // 设置 ▸ 程序坞: the icon size and strength re-cut the overlay's rect
+      // Settings > Dock: the icon size and strength re-cut the overlay's rect
       // from every sync, the same way the aiDock getter re-fits the drawer
       const dock: DockSpy = {
         sync: vi.fn(),

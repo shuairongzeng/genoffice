@@ -45,11 +45,11 @@ import { getMediaPlayerStrings } from './media-player-strings'
  * the raiseHomeTab semantics the Home-side dock performs locally), the ask
  * item through the ordinary `home:ai-dock-set` write (the drawer overlay
  * already handles doc mode) — and, since the dock became a first-class
- * surface, the macOS operability layer: the settings-fed physics (设置 ▸
- * 程序坞, pushed by the store's watcher), the running dots and the ask
+ * surface, the macOS operability layer: the settings-fed physics (Settings >
+ * Dock, pushed by the store's watcher), the running dots and the ask
  * item's launch bounce (fed by Home's open-target report, cached in main
  * and pulled at mount), the right-click menus (rendered inside this view,
- * their verbs routed like clicks — a custom launcher's 移除 writes the
+ * their verbs routed like clicks — a custom launcher's Remove writes the
  * prefs this view already holds), and the drag-to-reorder (persisted
  * through the same prefs channel — the pin below holds the dock revealed
  * while it runs).
@@ -67,7 +67,7 @@ export function DockEntry(): React.JSX.Element {
   const { t, lang } = useI18n()
   const rootRef = useRef<HTMLDivElement>(null)
 
-  // ── the dock's prefs (设置 ▸ 程序坞), pushed by the store's watcher
+  // ── the dock's prefs (Settings > Dock), pushed by the store's watcher
   // through this view: the physics and the shape follow whatever the
   // settings pane (or a drag on Home's pill) last committed
   const [dockPrefs, setDockPrefs] = useState<DockPrefs>(() => normalizeDockPrefs(undefined))

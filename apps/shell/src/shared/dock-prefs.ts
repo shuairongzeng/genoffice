@@ -1,6 +1,6 @@
 /**
  * The dock's own persisted preferences (app-settings.json `dockPrefs`): the
- * settings-pane surface (设置中心 ▸ 程序坞) and every mount that renders the
+ * settings-pane surface (Settings Center > Dock) and every mount that renders the
  * dock — Home's HTML pill and the doc-mode `?view=dock` overlay — share this
  * shape, so a change one mount writes reaches the others through the store's
  * watcher exactly the way `aiDock` reaches every drawer surface.
@@ -27,13 +27,13 @@
 
 /** the dock's base icon size in CSS px at rest — the slot pitch */
 export const DOCK_BASE_DEFAULT = 48
-/** the icon-size slider's range (设置 ▸ 图标大小) */
+/** the icon-size slider's range (Settings > Icon size) */
 export const DOCK_BASE_MIN = 40
 export const DOCK_BASE_MAX = 64
 
 /** the default peak magnification M (dock-math's own default) */
 export const DOCK_MAX_SCALE_DEFAULT = 1.7
-/** the magnification-strength slider's range (设置 ▸ 放大强度) */
+/** the magnification-strength slider's range (Settings > Magnification) */
 export const DOCK_MAX_SCALE_MIN = 1.2
 export const DOCK_MAX_SCALE_MAX = 2.0
 
@@ -299,13 +299,13 @@ export function removeDockCustom(prefs: DockPrefs, id: string): DockPrefs {
  */
 export interface DockOpenState {
   view: 'desktop' | 'recent' | 'starred' | 'cloud' | null
-  /** the settings modal is open (设置中心) */
+  /** the settings modal is open (Settings Center) */
   settings: boolean
-  /** the plugins pane is the settings modal's open section (插件) */
+  /** the plugins pane is the settings modal's open section (Plugins) */
   plugins: boolean
-  /** the template gallery is open (模板中心) */
+  /** the template gallery is open (Template Center) */
   templates: boolean
-  /** the AI drawer is open (AI 问答) */
+  /** the AI drawer is open (AI Chat) */
   ask: boolean
   /** the Genspark account is signed in (the cloud launcher's gate) */
   loggedIn: boolean

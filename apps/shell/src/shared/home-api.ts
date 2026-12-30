@@ -287,7 +287,7 @@ export interface AiLineageEntry {
   at: string
 }
 
-// ---- the Knowledge Base center's answer shapes (知识库) ----
+// ---- the Knowledge Base center's answer shapes ----
 
 /** one corpus source's readiness, as the center lists it */
 export interface KbSourceEntry {
@@ -1603,7 +1603,7 @@ export interface HomeApi {
    * performs.
    */
   takeDockNavPending?(): Promise<DockNavIntent | null>
-  // ---- the dock's own prefs (app-settings.json `dockPrefs`, the 程序坞
+  // ---- the dock's own prefs (app-settings.json `dockPrefs`, the Dock
   // settings section) ----
   // Optional like the aiDock pair so partial test stubs and stale preloads
   // keep typing: every consumer clamps what it reads and degrades to the
@@ -1659,7 +1659,7 @@ export interface HomeApi {
   aiLineageGet?(path: string): Promise<AiLineageEntry | null>
   /**
    * Record an always-allow into the app-session set
-   * (`home:ai-session-allow-add`): the confirm card's 始终允许（本会话） lands
+   * (`home:ai-session-allow-add`): the confirm card's Always allow (this session) lands
    * here. Fire-and-forget; the consult reads it on the very next call.
    */
   aiSessionAllowAdd?(tool: string): Promise<void>
@@ -1776,19 +1776,19 @@ export interface HomeApi {
     limit?: number
     onlyPaths?: readonly string[]
   }): Promise<KbSearchHit[] | KbScopedSearchResult>
-  // ---- the Knowledge Base center (知识库): the corpus management surface ----
+  // ---- the Knowledge Base center: the corpus management surface ----
   /** every source's readiness: the folder roots plus the indexed files
    *  outside them, with the pipeline's own state on top */
   kbSources?(): Promise<KbSourcesReport>
   /**
-   * The recall test (召回测试): a full-index search — no scope narrowing,
+   * The recall test: a full-index search — no scope narrowing,
    * the center tests the whole KB — answering the top hits with their
    * matched excerpt, so the person can verify retrieval quality before
    * trusting the corpus.
    */
   kbRecallTest?(query: { q: string; limit?: number }): Promise<KbRecallHit[]>
   /**
-   * Rebuild one source's index (重建索引): a file drops and re-extracts
+   * Rebuild one source's index: a file drops and re-extracts
    * through the first-sight path; a folder drops every entry under it and
    * the re-walk rebuilds them; omitted path = global (every errored entry
    * drops, then a full re-walk). Answers how many entries dropped.

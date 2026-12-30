@@ -760,7 +760,7 @@ function tabSleepEnabled(): boolean {
 }
 
 /**
- * The app-session tool-allow set (the AI confirm card's 始终允许（本会话）),
+ * The app-session tool-allow set (the AI confirm card's Always allow (this session)),
  * main-side memory only: created here, handed to the workbench IPC, and
  * never persisted — the set's lifetime IS the app's (see
  * ai-session-allows.ts).
@@ -4252,7 +4252,7 @@ let tabManager: TabManager | null = null
  * The verdict order (shouldAskBrowserPageAction, all readable synchronously
  * here because they are main-side already):
  *
- * - 完全自动 (auto) — no ask at all.
+ * - full auto (auto) — no ask at all.
  * - the renderer gate's `confirmed` marker (the delete_file precedent) — the
  *   dock's card, or the mode / app-session verdict that stood behind the call,
  *   already asked; a second native dialog on top of an answered card is the
@@ -4260,7 +4260,7 @@ let tabManager: TabManager | null = null
  *   wiring guard, not proof against a compromised renderer — and it only ever
  *   skips THIS ask; the channel's sender gate and the input validation stand
  *   regardless.
- * - smart + a recorded 始终允许 for the tool (the main-side app-session set)
+ * - smart + a recorded Always Allow for the tool (the main-side app-session set)
  *   — dialog-free even for a marker-less call.
  * - anything else (a marker-less call: a bypassed or stale renderer) gets the
  *   native dialog below — a dialog parented to the shell window whenever it
@@ -7315,7 +7315,7 @@ registerSelectionStore()
 registerHomeWorkbenchIpc({
   appSettingsPath: () => APP_SETTINGS_PATH(),
   getTabManager: () => tabManager,
-  // the app-session tool-allow set (the confirm card's 始终允许（本会话）):
+  // the app-session tool-allow set (the confirm card's Always allow (this session)):
   // one main-side set both panel mounts consult, surviving thread switches
   // and dying with the process — see ai-session-allows.ts for why it is not
   // persisted. A module-level instance: the set's lifetime IS the app's.
@@ -7411,7 +7411,7 @@ registerHomeWorkbenchIpc({
   // rise (the same-beat ordering the dock-open write uses — Home flips its
   // state as it becomes visible, never one broadcast late), then the Home
   // tab activates so the clicked surface is actually seen. A close intent
-  // (the dock context menu's 关闭标签) skips the raise: the surface it
+  // (the dock context menu's Close Tab) skips the raise: the surface it
   // closes is covered by the document anyway, and stealing focus to show a
   // close would be the wrong verb. The push can beat Home's subscription
   // (cold boot: the renderer is still mounting, and a push nobody is

@@ -195,7 +195,7 @@ describe('buildMatches spans (issue #56 P1 #7)', () => {
   })
 
   it('Final_Sigma needs a CASED letter: CJK/Hebrew neighbors keep Σ ordinary, ignorables are skipped', () => {
-    // V8 folds '事Σ' to '事σ' (事 is a letter but not cased); folding it to 'ς'
+    // V8 folds U+4E8B + 'Σ' to U+4E8B + 'σ' (U+4E8B is an uncased CJK letter); folding it to 'ς'
     // would lose the 'σ' match the old joined-text scan found — and fabricate
     // one for 'ς'
     const cjk = [slideOf(textNode('e0', layout([line([run('事Σ', 0, 20)])])))]

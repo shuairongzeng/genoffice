@@ -31,7 +31,7 @@ describe('PtyReplayBuffer', () => {
   })
 
   it('clips oversized single chunks cleanly at valid UTF-8 character boundaries', () => {
-    // Each CJK character occupies 3 UTF-8 bytes ('你好世界测试' = 18 bytes).
+    // Each CJK character occupies 3 UTF-8 bytes (6 CJK characters = 18 bytes).
     const buf = new PtyReplayBuffer(7)
     buf.append('你好世界测试')
     const snap = buf.snapshot()

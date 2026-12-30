@@ -111,7 +111,7 @@ let runs: ReturnType<typeof runsApiStub>
  */
 let permissionMode: AiPermissionMode
 const permissionListeners = new Set<(mode: AiPermissionMode) => void>()
-/** the main-side app-session allow set (the card's 始终允许（本会话）), faked per test */
+/** the main-side app-session allow set (the card's Always allow (this session)), faked per test */
 let sessionAllowed: Set<string>
 
 /**
@@ -1057,7 +1057,7 @@ describe('the permission mode (auto / smart / paranoid)', () => {
     expect(host.querySelector('.ai-confirm-card')).toBeTruthy()
     click('.ai-confirm-session')
     await settle()
-    // the card's 始终允许 recorded through the channel — the main-side set,
+    // the card's Always Allow recorded through the channel — the main-side set,
     // which the next call (this mount, the other mount, another thread)
     // consults
     expect(sessionAllowed.has('run_genoffice')).toBe(true)
@@ -1216,7 +1216,7 @@ describe("the browser page actions' renderer-gate marker (the one-ask contract)"
 
   it('smart, always-allowed earlier: the cardless call still carries the marker', async () => {
     const bridge = await mountWithBrowser()
-    // an earlier card\'s 始终允许 landed in the main-side set
+    // an earlier card\'s Always Allow landed in the main-side set
     sessionAllowed.add('browser:fill_field')
     toolCallStream('browser:fill_field', { selector: '#q', value: 'hello' })
     await ask('fill the search')
@@ -1279,7 +1279,7 @@ describe("the answer row's hover toolbar (the redesign)", () => {
     const copy = [...actions.querySelectorAll<HTMLButtonElement>('.kb-ask-action-copy')].at(-1)!
     act(() => copy.focus())
     expect(actions.matches(':focus-within')).toBe(true)
-    // the copy answers the clipboard and reports back: 已复制 for a beat —
+    // the copy answers the clipboard and reports back: Copied for a beat —
     // fake timers from here so the feedback's own timer is theirs to clear
     const writeText = vi.fn(async () => undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })

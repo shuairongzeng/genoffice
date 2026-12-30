@@ -552,7 +552,7 @@ function dockPillSize(
  * centers over a clipped view — the same clamp the drawer's bounds take).
  *
  * `baseSize` and `maxScale` are the live dock settings (the icon-size and
- * magnification-strength sliders in 设置 ▸ 程序坞); both default to the
+ * magnification-strength sliders in Settings > Dock); both default to the
  * dock-math defaults, so a caller without prefs (tests, a fallback) still
  * gets the canonical pill.
  */
@@ -562,9 +562,9 @@ export function dockOverlayBounds(
     scale?: number
     itemCount: number
     separatorCount: number
-    /** the dock's base icon size, CSS px (设置 ▸ 图标大小; default 48) */
+    /** the dock's base icon size, CSS px (Settings > Icon size; default 48) */
     baseSize?: number
-    /** the dock's peak magnification M (设置 ▸ 放大强度; default 1.7) */
+    /** the dock's peak magnification M (Settings > Magnification; default 1.7) */
     maxScale?: number
   },
 ): { strip: Rect; dock: Rect } {

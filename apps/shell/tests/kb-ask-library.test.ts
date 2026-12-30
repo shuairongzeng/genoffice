@@ -673,7 +673,7 @@ describe('the merged header and the redesigned interior', () => {
       for (const handler of [...indexUpdatedHandlers]) handler()
     })
     await settle()
-    // a fresh thread: 新对话
+    // a fresh thread: New chat
     expect(host.querySelector('.kb-ask-header-title')?.textContent).toBe('New conversation')
     // a stored thread's own first question becomes the title
     metas = [

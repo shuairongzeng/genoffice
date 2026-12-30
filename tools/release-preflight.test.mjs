@@ -285,6 +285,26 @@ describe('release-preflight', () => {
     }
   })
 
+  it('skips *.test.* and *.spec.* source files in secret-scan while still scanning production files', () => {
+    const dir = makePassingFixture()
+    const fakeSk = ['sk-', '1234567890abcdefghijklmnop'].join('')
+    writeRel(
+      dir,
+      'apps/shell/src/main/butler/fake-redaction.test.ts',
+      `export const sample = '${fakeSk}'\n`,
+    )
+    writeRel(
+      dir,
+      'apps/shell/src/main/butler/fake-redaction.spec.tsx',
+      `export const sample = '${fakeSk}'\n`,
+    )
+    const report = runPreflight({ root: dir })
+    assert.equal(report.ok, true, JSON.stringify(report.checks, null, 2))
+    const secretCheck = checkByName(report, 'secret-scan')
+    assert.ok(secretCheck)
+    assert.equal(secretCheck.status, 'pass')
+  })
+
   it('honors AbortSignal cancellation immediately', () => {
     const dir = makePassingFixture()
     const controller = new AbortController()

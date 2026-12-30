@@ -2180,7 +2180,7 @@ export function SettingsModal({
   useEffect(() => {
     onSectionChange?.(section)
   }, [section, onSectionChange])
-  // ── the dock's prefs (设置 ▸ 程序坞): the same store every dock mount
+  // ── the dock's prefs (Settings > Dock): the same store every dock mount
   // reads, so a write here reaches both pills live through the watcher's
   // broadcast (the drag arrangement, the same sliders on another mount)
   const [dockPrefs, setDockPrefsState] = useState<DockPrefs>(() => normalizeDockPrefs(undefined))

@@ -5,7 +5,7 @@ import { basename, dirname } from 'node:path'
 import { readAppSettings } from './app-settings'
 import { normalizeDockPrefs, sameDockPrefs, type DockPrefs } from '../shared/dock-prefs'
 
-/** app-settings.json key holding the dock's own prefs (设置 ▸ 程序坞) */
+/** app-settings.json key holding the dock's own prefs (Settings > Dock) */
 export const DOCK_PREFS_KEY = 'dockPrefs'
 
 /** The `dockPrefs` value as the main process sees it (defaults on any malformed value). */

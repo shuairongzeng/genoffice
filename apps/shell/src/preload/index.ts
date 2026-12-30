@@ -1442,7 +1442,7 @@ const homeApi: HomeApi = {
   async takeDockNavPending() {
     return (await ipcRenderer.invoke(HOME_CHANNELS.dockNavPending)) as DockNavIntent | null
   },
-  // the dock's own prefs (设置 ▸ 程序坞): read/persist like the aiDock pair,
+  // the dock's own prefs (Settings > Dock): read/persist like the aiDock pair,
   // the settled write broadcast to every dock renderer
   async getDockPrefs() {
     return (await ipcRenderer.invoke(HOME_CHANNELS.dockPrefsGet)) as DockPrefs
@@ -1477,7 +1477,7 @@ const homeApi: HomeApi = {
     ipcRenderer.on(HOME_CHANNELS.aiPermissionsChanged, listener)
     return () => ipcRenderer.removeListener(HOME_CHANNELS.aiPermissionsChanged, listener)
   },
-  // the app-session tool-allow set (the confirm card's 始终允许（本会话）):
+  // the app-session tool-allow set (the confirm card's Always allow (this session)):
   // per-call consult and fire-and-forget record, both main-side memory
   async aiSessionAllowHas(tool) {
     return (await ipcRenderer.invoke(HOME_CHANNELS.aiSessionAllowHas, tool)) === true
@@ -1573,7 +1573,7 @@ const homeApi: HomeApi = {
   async aiLineageGet(path) {
     return (await ipcRenderer.invoke(HOME_CHANNELS.aiLineageGet, path)) as AiLineageEntry | null
   },
-  // the Knowledge Base center (知识库): the corpus management surface
+  // the Knowledge Base center: the corpus management surface
   async kbSources() {
     return (await ipcRenderer.invoke(HOME_CHANNELS.kbSources)) as KbSourcesReport
   },

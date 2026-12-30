@@ -13,7 +13,7 @@ const skillUpdateDue = (s: IntegrationsStatus): boolean => s.agents.some((a) => 
 // ── the settings modal's host ────────────────────────────
 // The retired sidebar's account entry owned the modal; the modal outlived it.
 // This host keeps that half: it opens on every existing opener (the dock's
-// 设置中心 launcher, the ask panel's scope CTA, deep links through Home's
+// Settings Center launcher, the ask panel's scope CTA, deep links through Home's
 // settingsRequest), reports its live state up (the dock's running dots and
 // the doc-mode open-target report), and carries the Genspark login
 // machinery the modal's account section needs — the polling, the device-code
@@ -39,7 +39,7 @@ export function SettingsModalHost({
   /** a fresh object per request: the home list asks to open the modal on a given block */
   openRequest?: SettingsTarget | null
   /**
-   * The imperative close signal (the dock context menu's 关闭标签, routed
+   * The imperative close signal (the dock context menu's Close Tab, routed
    * through the dock-nav intent): Home bumps the counter, this closes the
    * modal. A counter rather than a boolean so every bump is its own edge.
    */

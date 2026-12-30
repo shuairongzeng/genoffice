@@ -7,7 +7,7 @@ import {
 
 /**
  * The app-session tool-allow set (src/main/ai-session-allows.ts): the
- * main-side memory behind the confirm card's 始终允许（本会话） — one set for
+ * main-side memory behind the confirm card's Always allow (this session) — one set for
  * both panel mounts, surviving thread switches, dying with the process.
  * The tests pin the set semantics and the channel input guard; "an app
  * restart clears it" is the trivial property the fresh instance below

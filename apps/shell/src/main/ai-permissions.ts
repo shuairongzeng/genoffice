@@ -15,16 +15,16 @@ import {
  * index.ts's confirmBrowserPageAction so the matrix is pinnable without a
  * dialog:
  *
- * - auto (完全自动): never ask — the call runs.
+ * - auto (full auto): never ask — the call runs.
  * - the renderer gate's `confirmed` marker: never ask — the dock's card (or
  *   the mode / session verdict that stood behind the call) was the one ask.
  *   RENDERER-ASSERTED: a wiring guard, not proof against a compromised
  *   renderer; the marker only ever skips THIS ask — the channel's sender
  *   gate and every validation run regardless.
  * - smart + a recorded app-session always-allow for the tool: never ask —
- *   the person's 始终允许 answer covers the call dialog-free.
+ *   the person's Always Allow answer covers the call dialog-free.
  * - anything else (a marker-less call — a bypassed or stale renderer): ask.
- *   Paranoid deliberately skips the session consult: 始终询问 means every
+ *   Paranoid deliberately skips the session consult: Always Ask means every
  *   side effect asks, and no renderer card stood behind a marker-less call.
  */
 export function shouldAskBrowserPageAction(input: {

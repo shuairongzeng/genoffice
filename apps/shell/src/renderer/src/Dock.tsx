@@ -134,7 +134,7 @@ export interface DockProps {
    */
   readonly reducedMotion?: boolean
   /**
-   * The magnification preference (设置 ▸ 程序坞): false is the static dock
+   * The magnification preference (Settings > Dock): false is the static dock
    * by choice rather than by accessibility — distinct from reducedMotion,
    * which also stands the bounce down.
    */

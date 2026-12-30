@@ -63,7 +63,7 @@ export const DOCK_BOUNCE_PERIOD_MS = 850
 /** the bounce's hard cap: a ready signal that never arrives must not bounce forever */
 export const DOCK_BOUNCE_TIMEOUT_MS = 8000
 /**
- * The auto-hide grace (设置 ▸ 自动隐藏程序坞): how long the pointer may be
+ * The auto-hide grace (Settings > Auto-hide dock): how long the pointer may be
  * off the pill before Home slides it away — short enough to feel like the
  * dock's own reveal grace, long enough to forgive diagonal travel toward
  * the stage's bottom edge.

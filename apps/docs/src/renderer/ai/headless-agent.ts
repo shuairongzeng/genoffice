@@ -64,7 +64,7 @@ import {
  * Live progress: the loop's own events (onToolStart / onToolExecuted) are
  * mapped to a semantic status and pushed over `docs:agent-task-progress`;
  * the shell relays it to the panel, which renders the rolling
- * "文档助手：…" line. Readiness is announced like the MCP bridge's
+ * "Document Assistant: ..." line. Readiness is announced like the MCP bridge's
  * (`docs:agent-ready`), so the shell never routes a task at a tab whose
  * editor has not loaded.
  */

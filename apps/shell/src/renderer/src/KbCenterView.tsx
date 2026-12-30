@@ -4,7 +4,7 @@ import type { HomeApi, KbRecallHit, KbSourceEntry, KbSourcesReport } from '../..
 import { KB_CENTER_STRINGS } from './kb-center-strings'
 
 /**
- * The Knowledge Base center (知识库): a Home surface — the recents/starred
+ * The Knowledge Base center: a Home surface — the recents/starred
  * pattern, not a modal — opened by the desktop's KB tile. Three jobs:
  *
  * - Sources: every folder root plus every indexed file outside the roots,
@@ -14,11 +14,11 @@ import { KB_CENTER_STRINGS } from './kb-center-strings'
  *   folders (the folder stays on disk); a file source leaves the corpus by
  *   un-starring and un-recenting it — the index follows at the next
  *   refresh, because those lists ARE the file sources.
- * - The recall test (召回测试): a full-index search — no scope narrowing,
+ * - The recall test: a full-index search — no scope narrowing,
  *   the center tests the whole KB — answered as the top hits with their
  *   matched excerpt, so the person can verify retrieval quality before
  *   trusting the corpus (the Cherry Studio/Dify pattern).
- * - Reindex (重建索引): a genuine rebuild — a file source drops and
+ * - Reindex: a genuine rebuild — a file source drops and
  *   re-extracts, a folder's entries drop and the re-walk rebuilds them,
  *   the global verb drops every errored entry first so the scan's diff
  *   (which only re-extracts changed files) cannot leave an error frozen.

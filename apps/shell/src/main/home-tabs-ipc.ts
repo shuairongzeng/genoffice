@@ -508,7 +508,7 @@ const DEFAULT_WINDOW_CHROME_STATE: WindowChromeState = {
 const DOCK_NAV_VIEWS = ['desktop', 'recent', 'starred', 'cloud', 'sessions'] as const
 /** the settings sections a dock action may open */
 const DOCK_SETTINGS_SECTIONS = ['general', 'plugins'] as const
-/** the open targets a dock close action may name (the context menu's 关闭标签) */
+/** the open targets a dock close action may name (the context menu's Close Tab) */
 const DOCK_CLOSE_TARGETS = ['settings', 'templates', 'plugins'] as const
 /** the desktop media player actions routed from the doc-mode dock */
 const DOCK_PLAYER_ACTIONS = ['show', 'toggle-play', 'next', 'prev', 'mini', 'close'] as const
@@ -648,7 +648,7 @@ function clampStageRect(rect: Rectangle, window: { width: number; height: number
  *   (auto / smart / paranoid) is one setting for the whole app — persisted
  *   in app-settings.json `aiPermissions`, broadcast to both panel mounts by
  *   the store watcher, and consulted by the panel's confirm gate before any
- *   card. The session-allow pair backs the card's 始终允许（本会话）: the set
+ *   card. The session-allow pair backs the card's Always allow (this session): the set
  *   lives main-side (one set for both mounts, surviving thread switches,
  *   dying at app restart), the consult runs per gated call (no mirror to go
  *   stale), and a malformed write keeps the stored mode — the trust posture
@@ -836,7 +836,7 @@ export function registerHomeWorkbenchIpc(deps: HomeWorkbenchIpcDeps): void {
     if (intent) deps.dockNavAction(intent)
   })
   ipcMain.handle(HOME_CHANNELS.dockNavPending, () => deps.takeDockNavPending())
-  // the dock's own prefs (设置 ▸ 程序坞): the aiDock pair's shape — read
+  // the dock's own prefs (Settings > Dock): the aiDock pair's shape — read
   // normalized, set merged-and-clamped, the write tripping the store watcher
   // whose broadcast re-fits both dock mounts
   ipcMain.handle(HOME_CHANNELS.dockPrefsGet, () => readDockPrefs(deps.appSettingsPath()))
@@ -881,7 +881,7 @@ export function registerHomeWorkbenchIpc(deps: HomeWorkbenchIpcDeps): void {
     return effective
   })
   // the app-session tool-allow set: the consult (per gated call — no mirror to
-  // go stale) and the record (the confirm card's 始终允许（本会话）). The set
+  // go stale) and the record (the confirm card's Always allow (this session)). The set
   // itself is main-side memory (injectable; absent answers false — fail
   // closed, the panel cards)
   ipcMain.handle(HOME_CHANNELS.aiSessionAllowHas, (_event, raw: unknown): boolean => {

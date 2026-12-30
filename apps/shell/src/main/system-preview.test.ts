@@ -331,7 +331,7 @@ describe('decodePreviewTextBytes', () => {
     const utf16BeBom = encodeUtf16BeWithBom('你好 UTF16-BE')
     expect(decodePreviewTextBytes(utf16BeBom)).toBe('你好 UTF16-BE')
 
-    // GB18030 bytes for "[配置]\r\n名称=中文预览测试"
+    // GB18030-encoded INI sample with Chinese section, key, and preview text
     const gbBytes = Buffer.from([
       0x5b, 0xc5, 0xe4, 0xd6, 0xc3, 0x5d, 0x0d, 0x0a, 0xc3, 0xfb, 0xb3, 0xc6, 0x3d, 0xd6, 0xd0,
       0xce, 0xc4, 0xd4, 0xa4, 0xc0, 0xc0, 0xb2, 0xe2, 0xca, 0xd4,

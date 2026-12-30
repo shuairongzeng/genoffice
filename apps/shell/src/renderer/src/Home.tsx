@@ -426,7 +426,7 @@ export function Home() {
     })
   }, [commitPetPrefs])
 
-  // ── the dock's own prefs (设置 ▸ 程序坞: magnify, icon size, strength,
+  // ── the dock's own prefs (Settings > Dock: magnify, icon size, strength,
   // auto-hide, item order). The aiDock pair's shape: read normalized on
   // mount, follow the store's broadcast, write through the channel — the
   // optimistic local state keeps a drag's arrangement from snapping back
@@ -1887,7 +1887,7 @@ export function Home() {
   const handleDockDrop = useCallback(
     (candidate: DockCustomCandidate, at: DockGhostFrom): DockCustomAddStatus => {
       // an app tile that already IS a built-in dock item must not duplicate
-      // itself — the dock's own 设置中心 beside a dragged-in one reads as a
+      // itself — the dock's own Settings Center beside a dragged-in one reads as a
       // bug, not a feature (the mapping is app:X → dock:X by convention; the
       // built-in ids arrive through a ref because the groups are built later
       // in this component body)
@@ -2119,7 +2119,7 @@ export function Home() {
         return
       }
       if (intent.kind === 'close') {
-        // the dock context menu's 关闭标签 (a doc-mode click routed here):
+        // the dock context menu's Close Tab (a doc-mode click routed here):
         // close the named surface without raising the Home tab — main's
         // dockNavAction already skips the raise for close intents
         if (intent.target === 'templates') setTemplatesOpen(false)
@@ -3089,7 +3089,7 @@ export function Home() {
     dockOpen.playerTitle,
   ])
 
-  // ── Home-mode auto-hide (设置 ▸ 自动隐藏程序坞): the pill slides below
+  // ── Home-mode auto-hide (Settings > Auto-hide dock): the pill slides below
   // the window edge once the pointer leaves (a short grace, the same idea
   // as the doc-mode overlay's reveal grace), and the stage's own bottom hot
   // zone summons it back — Home's HTML, no native view (the doc-mode
@@ -3275,7 +3275,7 @@ export function Home() {
       },
     ],
     [
-      // the cloud launcher (云项目): the retired sidebar's one nav item the
+      // the cloud launcher (Cloud Projects): the retired sidebar's one nav item the
       // dock did not carry, now a launcher in its own right — visible only
       // while signed in (the report's loggedIn gate, mirroring the old
       // sidebar gating), its dot lit while the projects view is showing
@@ -3349,7 +3349,7 @@ export function Home() {
       // the dragged-in launchers (desktop icons dropped onto the pill): they
       // join the launchers group after the coded members, before the ask
       // tail — the persisted order ranks them within the group like any
-      // other item, and each carries its open verb plus the remove (移除)
+      // other item, and each carries its open verb plus the remove (Remove)
       // that takes the definition and its order entry together
       ...dockPrefs.customItems.map((custom) => {
         const isPlayerCustom = custom.kind === 'app' && custom.target === 'app:player'

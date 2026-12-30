@@ -591,7 +591,7 @@ const FAMILY_SUGGESTIONS: ReadonlyArray<{
 /**
  * The merged header's title (pure): the doc's file name when the panel is
  * doc-bound, the current thread's honest label otherwise (the library row's
- * — the rename's title, the doc name, the first question), and 新对话 for a
+ * — the rename's title, the doc name, the first question), and New chat for a
  * thread too fresh to have either. Whatever it is, one ellipsized line.
  */
 export function askHeaderTitle(
@@ -622,7 +622,7 @@ export interface LibraryThread {
   readonly messageCount?: number
   readonly pinned: boolean
   readonly hasCustomTitle?: boolean
-  /** the document this thread follows (the 跟着文档走 section's rows) */
+  /** the document this thread follows (the Follow active document section's rows) */
   readonly docPath?: string
   readonly docExists?: boolean
 }
@@ -714,8 +714,8 @@ function globalMetasToLibrarySections(
 }
 
 /**
- * A thread's relative time, the mockup's ladder (pure): 刚刚 → N 分钟前 →
- * N 小时前 → 昨天 → 上周 → a short month-day date through the caller's
+ * A thread's relative time, the mockup's ladder (pure): Just now → N min ago →
+ * N hr ago → Yesterday → Last week → a short month-day date through the caller's
  * locale. `format` is the panel's translator (the tests' stub); an
  * unparseable or missing timestamp answers ''.
  */
@@ -962,7 +962,7 @@ const AskMessageRow = memo(function AskMessageRow({
   onCopyAnswer: (text: string) => Promise<boolean>
 }): React.JSX.Element {
   const { t } = useI18n()
-  /** the copy verb's brief 已复制 feedback (the honest answer to a click) */
+  /** the copy verb's brief Copied feedback (the honest answer to a click) */
   const [copied, setCopied] = useState(false)
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(
@@ -1457,7 +1457,7 @@ export function KbAskPanel({
     return api.onAiPermissionsChanged?.((mode) => setPermissionMode(mode))
   }, [])
   /**
-   * The app-session tool-allow set (the card's 始终允许（本会话）) lives
+   * The app-session tool-allow set (the card's Always allow (this session)) lives
    * MAIN-SIDE now — one set shared with the overlay's panel copy (a
    * different conversation, the same person's trust), surviving thread
    * switches and dying at app restart. The consult runs per gated call
@@ -1525,7 +1525,7 @@ export function KbAskPanel({
   }
   /** the approval gate for gated tools (run_genoffice, create_document, edit_file…, delete_file) */
   const confirm = useToolConfirm({
-    // the card's 始终允许（本会话） records into the MAIN-side app-session set:
+    // the card's Always allow (this session) records into the MAIN-side app-session set:
     // the other panel mount's next call of the same tool consults it, and a
     // thread switch keeps it — the set dies only with the app
     onSessionAllow: (toolName) => {
@@ -3568,7 +3568,7 @@ export function KbAskPanel({
       create: (request) => window.aiOffice.kbCreateDocument(request),
       alsoSaves: [RUN_GENOFFICE_TOOL],
     })
-    // the file write powers (读写查删): edit_file patches an in-scope text
+    // the file write powers (read/write/search/delete): edit_file patches an in-scope text
     // file (risk:'high' — the card, session-allowable), delete_file moves one
     // to the OS trash (risk:'always-ask' — the card every single time). The
     // deleteFile dep's `confirmed` flag is a RENDERER-ASSERTED marker: it says
@@ -3770,18 +3770,18 @@ export function KbAskPanel({
         // The approval gate consults the PERMISSION MODE first, then the
         // app-session allow set, then cards:
         //
-        // - auto (完全自动): every tool runs — deletion included, whose honest
+        // - auto (full auto): every tool runs — deletion included, whose honest
         //   safety net is the OS trash (delete_file moves files there, so
         //   "fully automatic" is recoverable, not irreversible; the activity
         //   cards still record each run). The card's decision-relevant
         //   summaries (edit sizes, the delegation's target pin) are skipped
         //   with it — there is nothing to decide.
-        // - smart (必要时询问, the default): today's matrix — risk:'high' tools
+        // - smart (ask when needed, the default): today's matrix — risk:'high' tools
         //   card once per app session (the set is MAIN-side now, so the other
         //   panel mount and the next thread both honor an always-allow),
         //   'always-ask' tools (delete_file) card every single time, reads
         //   never card.
-        // - paranoid (始终询问): every call with a side effect cards (the risk-
+        // - paranoid (always ask): every call with a side effect cards (the risk-
         //   graded ones plus the shell operator's visible acts — see
         //   PARANOID_CARDS_TOOLS); pure reads stay cardless, and the card
         //   offers no always-allow button: the posture says ask every time, so
@@ -4110,7 +4110,7 @@ export function KbAskPanel({
 
   /**
    * The lineage seed's context line: the model-facing half of the continuity
-   * ("你刚才做了什么" must answer). English by the scaffold precedent (the
+   * ("What did you just do?" must answer). English by the scaffold precedent (the
    * browser note's evidence line rides the question in the model's language;
    * the VISIBLE marker is the localized one). The task and outcome are the
    * store's own clamped text.

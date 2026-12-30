@@ -842,8 +842,8 @@ export class TabManager {
       window: { width, height },
       itemCount: this.dockItemCount(),
       separatorCount: DOCK_SEPARATOR_COUNT,
-      // the pill's live shape: the icon-size and strength sliders (设置 ▸
-      // 程序坞) size both the pill the entry renders and the rect cut here
+      // the pill's live shape: the icon-size and strength sliders (Settings >
+      // Dock) size both the pill the entry renders and the rect cut here
       baseSize: prefs.baseSize,
       maxScale: prefs.maxScale,
     })

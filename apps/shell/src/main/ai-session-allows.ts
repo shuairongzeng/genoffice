@@ -1,6 +1,6 @@
 /**
  * The app-session tool-allow set: the tools the person always-allowed in a
- * confirm card ("始终允许（本会话）"), held MAIN-SIDE so one set serves every
+ * confirm card ("Always allow (this session)"), held MAIN-SIDE so one set serves every
  * panel mount — Home's kb-ask copy and the doc-mode overlay's copy are
  * different conversations, but the person's trust is one thing, and a thread
  * switch is a view change, not a trust change.

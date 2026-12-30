@@ -655,7 +655,7 @@ export interface BrowserAgentDeps {
   /**
    * The main-process gate for the risk:'high' page actions, mode-aware since
    * the permission-mode wave: the wiring decides whether this call still
-   * needs the person's answer — 完全自动 (auto) never asks; the renderer
+   * needs the person's answer — full auto (auto) never asks; the renderer
    * gate's `confirmed` marker means the dock's card already asked exactly
    * once; smart honors a recorded app-session always-allow; anything else
    * (a marker-less call from a bypassed renderer) gets this process's own

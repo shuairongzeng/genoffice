@@ -84,9 +84,9 @@ export interface DockOverlayState {
   /** the dock's composition — the pill math's inputs (mirrors the renderer's groups) */
   itemCount: number
   separatorCount: number
-  /** the dock's base icon size, CSS px (设置 ▸ 图标大小) — sizes the pill */
+  /** the dock's base icon size, CSS px (Settings > Icon size) — sizes the pill */
   baseSize: number
-  /** the dock's peak magnification M (设置 ▸ 放大强度) — sizes the headroom */
+  /** the dock's peak magnification M (Settings > Magnification) — sizes the headroom */
   maxScale: number
 }
 

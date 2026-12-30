@@ -242,7 +242,7 @@ export interface DesktopViewProps {
   readonly roots: readonly FolderRoot[]
   /** expand the docked AI panel and focus its composer (the ask tile) */
   readonly onOpenAsk: () => void
-  /** open the knowledge base center (the 知识库 tile) */
+  /** open the knowledge base center (the Knowledge Base tile) */
   readonly onOpenKb: () => void
   /** open the global AI Sessions center */
   readonly onOpenSessions?: () => void
