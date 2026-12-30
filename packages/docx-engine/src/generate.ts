@@ -1114,7 +1114,7 @@ function injectShapeText(
       const bodyPrAt = shapeXml.search(/<wps:bodyPr[\s/>]/)
       shapeXml =
         bodyPrAt === -1
-          ? shapeXml.replace('</wps:wsp>', `${txbx}<wps:bodyPr anchor="ctr"/></wps:wsp>`)
+          ? shapeXml.replace('</wps:wsp>', () => `${txbx}<wps:bodyPr anchor="ctr"/></wps:wsp>`)
           : shapeXml.slice(0, bodyPrAt) +
             txbx +
             shapeXml
@@ -2438,6 +2438,8 @@ export function setPPrChange(rawPPr: string, changeJson: string): string {
  * paragraph properties pass through byte-identical instead of being rebuilt.
  */
 export function generateParagraphXml(block: GeneratedBlock, ctx: GenerateContext): string {
+  if (block.rawParagraph)
+    return `${block.rawParagraph.open}${block.rawPPr ?? ''}${block.rawParagraph.content}</w:p>`
   const crossStarts = (block.commentStarts ?? [])
     .map((id) => `<w:commentRangeStart w:id="${escapeXmlAttr(id)}"/>`)
     .join('')
@@ -3773,11 +3775,15 @@ export function generateIndexFieldXml(terms: string[]): string[] {
 /**
  * The instruction runs of a field. A mail-merge IF, SKIPIF or NEXTIF carries its nested
  * MERGEFIELD operands as «Name»; Word only reads them as nested fields, so
- * each one is written back as a field of its own.
+ * each one is written back as a field of its own. A tracked-deleted field
+ * carries its instruction as w:delInstrText and any literal operand result
+ * as w:delText, the way Word records a field deleted with track changes.
  */
-function fieldInstructionXml(instr: string): string {
+function fieldInstructionXml(instr: string, deleted = false): string {
+  const instrTag = deleted ? 'w:delInstrText' : 'w:instrText'
+  const textTag = deleted ? 'w:delText' : 'w:t'
   const text = (part: string): string =>
-    `<w:r><w:instrText xml:space="preserve">${escapeXmlText(part)}</w:instrText></w:r>`
+    `<w:r><${instrTag} xml:space="preserve">${escapeXmlText(part)}</${instrTag}></w:r>`
   if (!MERGE_RULE_INSTR_RE.test(instr)) return text(` ${instr} `)
   return ` ${instr} `
     .split(/(«[^»]+»)/)
@@ -3789,7 +3795,7 @@ function fieldInstructionXml(instr: string): string {
         '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
         text(` MERGEFIELD ${code} `) +
         '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
-        `<w:r><w:t>${escapeXmlText(part)}</w:t></w:r>` +
+        `<w:r><${textTag}>${escapeXmlText(part)}</${textTag}></w:r>` +
         '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
       )
     })
@@ -4042,6 +4048,8 @@ function runFragmentXml(run: Run, insideLink: boolean): string {
       : ''
     return `<w:r>${markerRPr}<${tag} w:customMarkFollows="1" w:id="${escapeXmlAttr(run.noteRef.id)}"/>${markText}</w:r>`
   }
+  const deletedInstr = !!run.del && run.del.move === undefined
+  const instrTag = deletedInstr ? 'w:delInstrText' : 'w:instrText'
   if (run.refField !== undefined) {
     // cross-reference: full REF field, run text is the cached display result;
     // the original instruction (with its switches) is written back verbatim
@@ -4049,7 +4057,7 @@ function runFragmentXml(run: Run, insideLink: boolean): string {
     const instr = run.refInstr ?? ` REF ${name} \\h `
     return (
       `<w:r><w:fldChar w:fldCharType="begin"${run.fldDirty ? ' w:dirty="true"' : ''}/></w:r>` +
-      `<w:r><w:instrText xml:space="preserve">${escapeXmlText(instr)}</w:instrText></w:r>` +
+      `<w:r><${instrTag} xml:space="preserve">${escapeXmlText(instr)}</${instrTag}></w:r>` +
       '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
       generateRunXml({ ...run, refField: undefined, fldDirty: undefined }, insideLink) +
       '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
@@ -4075,13 +4083,15 @@ function runFragmentXml(run: Run, insideLink: boolean): string {
     // Generic inline field: run text is the cached result; the instruction is written back verbatim.
     // A preserved begin run (form fields: w:ffData) replaces the bare begin, and the run text is a
     // synthesized glyph Word must not see as a cached result — Word draws the box from ffData.
+    // A tracked-deleted field keeps Word's form: the instruction rides w:delInstrText.
     const instrXml =
-      fieldInstructionXml(run.instrField) + '<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+      fieldInstructionXml(run.instrField, deletedInstr) +
+      '<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
     const endXml = '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
     if (run.text === NO_FIELD_RESULT)
       return (
         '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
-        fieldInstructionXml(run.instrField) +
+        fieldInstructionXml(run.instrField, deletedInstr) +
         endXml
       )
     if (run.zoteroFieldPart && run.zoteroFieldPart !== 'single') {
@@ -4144,7 +4154,7 @@ function runFragmentXml(run: Run, insideLink: boolean): string {
       fieldCodeRuns(` ${kept} `, run.taRuns)
         .map(
           (piece) =>
-            `<w:r>${fieldTextRPr(piece)}<w:instrText xml:space="preserve">${escapeXmlText(piece.text)}</w:instrText></w:r>`,
+            `<w:r>${fieldTextRPr(piece)}<${instrTag} xml:space="preserve">${escapeXmlText(piece.text)}</${instrTag}></w:r>`,
         )
         .join('') +
       '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
@@ -4153,9 +4163,9 @@ function runFragmentXml(run: Run, insideLink: boolean): string {
     const term = run.xeTerm.replace(/"/g, '')
     xml +=
       '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
-      `<w:r><w:instrText xml:space="preserve"> XE "${escapeXmlText(term)}" ${
+      `<w:r><${instrTag} xml:space="preserve"> XE "${escapeXmlText(term)}" ${
         run.xeSwitches ? escapeXmlText(run.xeSwitches) + ' ' : ''
-      }</w:instrText></w:r>` +
+      }</${instrTag}></w:r>` +
       '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
   }
   return xml
@@ -4368,6 +4378,11 @@ function rawOnOff(xml: string | undefined): boolean | undefined {
   const val = rawAttr(xml, 'w:val')
   if (val === undefined) return true
   return !['0', 'false', 'none', 'off'].includes(val.toLowerCase())
+}
+
+/** A model false is the run's own off, which only an off element in the raw rPr matches */
+function rawToggleEqual(xml: string | undefined, model: boolean | undefined): boolean {
+  return model === false ? rawOnOff(xml) === false : rawBool(xml) === !!model
 }
 
 const rawInt = (xml: string | undefined): number | undefined => {
@@ -4672,15 +4687,15 @@ export function mergeRPrModel(rawRPr: string, run: Run, insideLink: boolean): st
         )
       }
       case 'bold':
-        return rawBool(rawOf(cs ? 'w:bCs' : 'w:b')) === !!run.bold
+        return rawToggleEqual(rawOf(cs ? 'w:bCs' : 'w:b'), run.bold)
       case 'italic':
-        return rawBool(rawOf(cs ? 'w:iCs' : 'w:i')) === !!run.italic
+        return rawToggleEqual(rawOf(cs ? 'w:iCs' : 'w:i'), run.italic)
       case 'strike':
-        return rawBool(rawOf('w:strike')) === !!run.strike
+        return rawToggleEqual(rawOf('w:strike'), run.strike)
       case 'caps':
         return rawCaps(rawOf('w:caps'), rawOf('w:smallCaps')) === run.caps
       case 'dstrike':
-        return rawBool(rawOf('w:dstrike')) === !!run.dstrike
+        return rawToggleEqual(rawOf('w:dstrike'), run.dstrike)
       // `vanish` may be style-inherited; only the run's own value is compared
       case 'vanish':
         return run.vanishOwn === undefined || rawOnOff(rawOf('w:vanish')) === run.vanishOwn

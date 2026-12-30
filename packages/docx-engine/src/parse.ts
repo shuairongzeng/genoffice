@@ -6,7 +6,7 @@ import { hasPermRanges, permRangeMap } from './perm-ranges'
 import { parseCustGeom } from '@genoffice/pptx-engine/custgeom'
 import { parseChartPartXml } from './chart'
 import { findInkRuns, stripInkRuns } from './ink'
-import { isMetafileMime, metafileToDataUrl } from './metafile'
+import { isMetafileMime, MAX_METAFILE_RASTER_PX, metafileToDataUrl } from './metafile'
 import { isTiffMime, tiffToDataUrlAsync } from './tiff'
 import { ommlEndsWithBreak, ommlFragmentsOf, ommlToLatex, ommlToMathML } from './math'
 import { readMathPr, type MathLimits, type MathPr } from './math-pr'
@@ -269,6 +269,7 @@ import {
   parseNumbering,
   parseProtection,
   parseRels,
+  parseRemoveDateAndTime,
   parseRemovePersonalInfo,
   parseWriteProtection,
   resolveMainDocumentPath,
@@ -319,7 +320,7 @@ const emuToPx = (emu: number): number => Math.round((emu / EMU_PER_PX) * 100) / 
 const BREAK_CHAR: Record<string, string> = { page: '\f', column: '\v' }
 
 /** a w:br that clears floats (Word's Text Wrapping break) travels as \u001e */
-function breakCharOf(attrs: Record<string, string | undefined>): string {
+export function breakCharOf(attrs: Record<string, string | undefined>): string {
   if (attrs['w:clear']) return '\u001e'
   return BREAK_CHAR[attrs['w:type'] ?? ''] ?? '\n'
 }
@@ -450,6 +451,7 @@ export async function parseDocx(
   const protection = await parseProtection(zip)
   const writeProtection = await parseWriteProtection(zip)
   const removePersonalInfo = await parseRemovePersonalInfo(zip)
+  const removeDateAndTime = await parseRemoveDateAndTime(zip)
   const { sources, style: citationStyle } = await parseSources(zip)
   // a damaged docProps/custom.xml must not keep the document from opening
   const zoteroDocumentData = await readZoteroDocumentData(zip).catch(() => '')
@@ -754,6 +756,7 @@ export async function parseDocx(
     protection,
     writeProtection,
     removePersonalInfo,
+    ...(removeDateAndTime ? { removeDateAndTime } : {}),
     footnotes,
     endnotes,
     ...(footnoteSeparator ? { footnoteSeparator } : {}),
@@ -1331,8 +1334,17 @@ async function buildBlock(
   // ins/del) live in pPr and survive editing via Block.rawPPr passthrough.
   // moveFrom / moveTo are now parsed as editable with move-revision markers.
   // Only run-level revision constructs the run model cannot round-trip stay
-  // protected: run-property changes, deleted field instructions, table-cell ins/del.
-  if (/<w:(delInstrText|cellIns|cellDel)[ />]/.test(detect)) {
+  // protected: table-cell ins/del, and deleted field instructions that do not
+  // fold as one whole deleted field (non-foldable or partially deleted fields).
+  if (/<w:(cellIns|cellDel)[ />]/.test(detect)) {
+    return {
+      ...base,
+      type: 'passthrough',
+      label: 'Revised paragraph',
+      previewText: plainText(detect),
+    }
+  }
+  if (/<w:delInstrText[ />]/.test(detect) && !onlyXeFields(detect)) {
     return {
       ...base,
       type: 'passthrough',
@@ -5216,6 +5228,7 @@ function extractRuns(
         pushRun({ ...(base ?? {}), text: control.glyph, sdtCheckboxXml: control.sdtPrXml }, rev)
       } else if (
         name === 'w:smartTag' ||
+        name === 'w:customXml' ||
         name === 'w:sdt' ||
         name === 'w:sdtContent' ||
         name === 'w:dir' ||
@@ -5255,7 +5268,7 @@ function extractRuns(
 /** Word probe (2026-09-03): a literal newline inside w:t renders as one space
  *  (never a line break); without xml:space="preserve" in scope Word also drops
  *  the element's leading/trailing whitespace and shows a literal tab as a space */
-function wtText(raw: string, preserve: boolean): string {
+export function wtText(raw: string, preserve: boolean): string {
   const text = raw.replace(/\r\n?|\n/g, ' ')
   return preserve ? text : text.replace(/^[ \t]+|[ \t]+$/g, '').replace(/\t/g, ' ')
 }
@@ -8976,7 +8989,10 @@ async function readMediaPartDataUrl(zip: JSZip, partPath: string): Promise<strin
   if (!file) return null
   const mime = await imagePartMime(zip, partPath)
   if (!mime) return null
-  if (isMetafileMime(mime)) return metafileToDataUrl(await file.async('arraybuffer'), mime)
+  if (isMetafileMime(mime))
+    return metafileToDataUrl(await file.async('arraybuffer'), mime, {
+      maxSidePx: MAX_METAFILE_RASTER_PX,
+    })
   if (isTiffMime(mime)) return tiffToDataUrlAsync(await file.async('arraybuffer'))
   return mediaPartSrc(zip, file, partPath, mime)
 }
@@ -9441,7 +9457,10 @@ async function extractDiagramDrawing(
     if (!f) return null
     const mime = await imagePartMime(ctx.zip, path)
     if (!mime) return null
-    if (isMetafileMime(mime)) return metafileToDataUrl(await f.async('arraybuffer'), mime)
+    if (isMetafileMime(mime))
+      return metafileToDataUrl(await f.async('arraybuffer'), mime, {
+        maxSidePx: MAX_METAFILE_RASTER_PX,
+      })
     return mediaPartSrc(ctx.zip, f, path, mime)
   }
   const sps: XNode[] = []
@@ -9558,7 +9577,9 @@ async function oleDisplay(
   if (file && path) {
     const mime = await imagePartMime(ctx.zip, path)
     if (isMetafileMime(mime)) {
-      const converted = await metafileToDataUrl(await file.async('arraybuffer'), mime)
+      const converted = await metafileToDataUrl(await file.async('arraybuffer'), mime, {
+        maxSidePx: MAX_METAFILE_RASTER_PX,
+      })
       if (converted) out.imageDataUrl = converted
     } else if (mime) {
       out.imageDataUrl = await mediaPartSrc(ctx.zip, file, path, mime)

@@ -71,21 +71,60 @@ const DIGEST_BY_ALGORITHM: Record<string, string> = {
   'SHA-1': 'SHA-1',
 }
 
+const NODE_DIGEST_BY_ALGORITHM: Record<string, string> = {
+  'SHA-512': 'sha512',
+  'SHA-384': 'sha384',
+  'SHA-256': 'sha256',
+  'SHA-1': 'sha1',
+}
+
+type NodeCreateHash = (algorithm: string) => {
+  update: (data: Uint8Array) => { digest: () => Uint8Array }
+}
+
+function getNodeCreateHash(): NodeCreateHash | null {
+  const proc = (
+    globalThis as {
+      process?: { getBuiltinModule?: (id: string) => { createHash?: NodeCreateHash } | undefined }
+    }
+  ).process
+  const mod = proc?.getBuiltinModule?.('node:crypto')
+  return typeof mod?.createHash === 'function' ? mod.createHash : null
+}
+
 async function iteratedHash(
   algorithm: string,
   password: string,
   salt: Uint8Array,
   spinCount: number,
 ): Promise<Uint8Array> {
+  // Node's WebCrypto subtle.digest dispatches each short hash through the libuv
+  // threadpool (~60s for 100k rounds under load). Use Node's built-in sync hash
+  // dynamically via getBuiltinModule so renderer bundles stay pure WebCrypto
+  // with zero bundler warnings.
+  const createHash = getNodeCreateHash()
+  const nodeAlg = NODE_DIGEST_BY_ALGORITHM[algorithm]
+  if (createHash && nodeAlg) {
+    let hash = new Uint8Array(createHash(nodeAlg).update(concat(salt, utf16le(password))).digest())
+    const step = new Uint8Array(hash.length + 4)
+    const view = new DataView(step.buffer, hash.length, 4)
+    for (let index = 0; index < spinCount; index += 1) {
+      step.set(hash, 0)
+      view.setUint32(0, index, true)
+      hash = new Uint8Array(createHash(nodeAlg).update(step).digest())
+    }
+    return hash
+  }
   const subtle = globalThis.crypto.subtle
   const digest = async (bytes: Uint8Array) =>
     new Uint8Array(await subtle.digest(algorithm, bytes as unknown as ArrayBuffer))
   let hash = await digest(concat(salt, utf16le(password)))
-  const iteration = new Uint8Array(4)
-  const view = new DataView(iteration.buffer)
+  const step = new Uint8Array(hash.length + 4)
+  const view = new DataView(step.buffer, hash.length, 4)
   for (let index = 0; index < spinCount; index += 1) {
+    step.set(hash, 0)
     view.setUint32(0, index, true)
-    hash = await digest(concat(hash, iteration))
+    hash = await digest(step)
   }
   return hash
 }
@@ -95,7 +134,11 @@ export async function hashSheetPassword(
   spinCount = DEFAULT_SPIN_COUNT,
   salt: Uint8Array = globalThis.crypto.getRandomValues(new Uint8Array(16)),
 ): Promise<SheetPasswordHash> {
-  const count = Math.min(Math.max(0, Math.trunc(spinCount)), MAX_SPIN_COUNT)
+  // Math.trunc(NaN) is NaN, which made the loop run zero times and wrote
+  // spinCount="NaN" into the workbook. Fall back to the documented default.
+  const count = Number.isFinite(spinCount)
+    ? Math.min(Math.max(0, Math.trunc(spinCount)), MAX_SPIN_COUNT)
+    : DEFAULT_SPIN_COUNT
   const hash = await iteratedHash('SHA-512', password, salt, count)
   return {
     algorithmName: 'SHA-512',
@@ -118,7 +161,8 @@ export async function verifySheetPassword(
   const salt = fromBase64(stored.saltValue)
   const expected = fromBase64(stored.hashValue)
   if (!salt || !expected) return false
-  const count = Math.min(Math.max(0, Math.trunc(stored.spinCount)), MAX_SPIN_COUNT)
+  if (!Number.isFinite(stored.spinCount) || stored.spinCount < 0) return false
+  const count = Math.min(Math.trunc(stored.spinCount), MAX_SPIN_COUNT)
   const actual = await iteratedHash(algorithm, password, salt, count)
   if (actual.length !== expected.length) return false
   let diff = 0

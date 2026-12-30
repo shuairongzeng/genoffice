@@ -4,6 +4,7 @@
 /// validations, conditional formatting). Anything that cannot be shifted
 /// safely throws — the save must fail closed rather than corrupt references.
 
+import { splitFormulaForRewrite } from '../domain/formula-shift'
 import type { WorkbookStyleEdit } from '../shared/edit-schemas'
 import { MAX_GRID_COLUMNS, MAX_GRID_ROWS } from '../shared/grid-bounds'
 import { decodeXmlText } from './xlsx-escapes'
@@ -206,7 +207,7 @@ export function applyStructuralOps(
     }
   }
   if (outlineTouched) xml = syncOutlineSummaryLevels(xml)
-  return shiftOleObjectAnchors(xml, ops)
+  return shiftThresholds(shiftOleObjectAnchors(xml, ops), sheetName, ops)
 }
 
 /// Embedded OLE objects anchor through the worksheet's own `<oleObjects>`
@@ -411,7 +412,9 @@ function applyRowAttributeOp(xml: string, op: AxisAttributeOp): string {
     seen.add(rowIndex)
     let patched = attributes
     if ('size' in op) {
-      patched = patched.replace(/\s*ht="[^"]*"/, '').replace(/\s*customHeight="[^"]*"/, '')
+      // Require leading whitespace: `\s*ht=` would match the tail of
+      // `customHeight=` and leave a malformed bare `customHeig` attribute.
+      patched = patched.replace(/\s+ht="[^"]*"/, '').replace(/\s+customHeight="[^"]*"/, '')
       if (op.size !== null) patched += ` ht="${formatSize(op.size)}" customHeight="1"`
     } else if ('level' in op) {
       patched = patched.replace(/\s*outlineLevel="[^"]*"/, '')
@@ -440,28 +443,49 @@ function applyRowAttributeOp(xml: string, op: AxisAttributeOp): string {
         ? (op.level > 0 ? ` outlineLevel="${op.level}"` : '') +
           (op.collapsed ? ' collapsed="1"' : '')
         : ' hidden="1"'
+  const missing: number[] = []
   for (let rowIndex = start; rowIndex <= end; rowIndex += 1) {
-    if (seen.has(rowIndex)) continue
-    result = insertEmptyRow(result, rowIndex + 1, newAttributes)
+    if (!seen.has(rowIndex)) missing.push(rowIndex + 1)
   }
+  if (missing.length > 0) result = insertEmptyRows(result, missing, newAttributes)
   return result
 }
 
-function insertEmptyRow(worksheetXml: string, rowNumber: number, attributes: string): string {
-  const newRow = `<row r="${rowNumber}"${attributes}/>`
-  const rowStartPattern = /<row\b[^>]*?\br="([1-9][0-9]*)"/g
-  let match: RegExpExecArray | null
-  while ((match = rowStartPattern.exec(worksheetXml)) !== null) {
-    if (Number(match[1]) > rowNumber) {
-      return worksheetXml.slice(0, match.index) + newRow + worksheetXml.slice(match.index)
+/// Inserts one empty row per number, each before the first row in document
+/// order with a greater number, else at the end of sheetData. `rowNumbers`
+/// ascends, so an inserted row never decides where a later one goes and one
+/// pass over the original row tags places them all.
+function insertEmptyRows(
+  worksheetXml: string,
+  rowNumbers: readonly number[],
+  attributes: string,
+): string {
+  let next = 0
+  const takeRowsBelow = (limit: number): string => {
+    let rows = ''
+    for (; next < rowNumbers.length && rowNumbers[next]! < limit; next += 1) {
+      rows += `<row r="${rowNumbers[next]}"${attributes}/>`
     }
+    return rows
   }
-  if (worksheetXml.includes('</sheetData>')) {
-    return worksheetXml.replace('</sheetData>', () => `${newRow}</sheetData>`)
+  let result = ''
+  let copied = 0
+  for (const match of worksheetXml.matchAll(/<row\b[^>]*?\br="([1-9][0-9]*)"/g)) {
+    const rows = takeRowsBelow(Number(match[1]))
+    if (rows === '') continue
+    result += worksheetXml.slice(copied, match.index) + rows
+    copied = match.index
+    if (next === rowNumbers.length) break
+  }
+  result += worksheetXml.slice(copied)
+  if (next === rowNumbers.length) return result
+  const tail = takeRowsBelow(Infinity)
+  if (result.includes('</sheetData>')) {
+    return result.replace('</sheetData>', () => `${tail}</sheetData>`)
   }
   const emptySheetData = /<sheetData\s*\/>/
-  if (emptySheetData.test(worksheetXml)) {
-    return worksheetXml.replace(emptySheetData, () => `<sheetData>${newRow}</sheetData>`)
+  if (emptySheetData.test(result)) {
+    return result.replace(emptySheetData, () => `<sheetData>${tail}</sheetData>`)
   }
   throw new StructuralShiftError('Worksheet has no sheetData element.')
 }
@@ -635,7 +659,7 @@ export function shiftCrossSheetFormulas(
         )}${suffix}`,
     )
   }
-  return xml
+  return shiftThresholds(xml, editedSheetName, ops, true)
 }
 
 /// Rewrites qualified references in workbook definedNames the same way.
@@ -1218,7 +1242,7 @@ function axisReferences(
   qualifiedOnly: boolean,
 ): AxisReference[] {
   const references: AxisReference[] = []
-  formula.split('"').forEach((segment, index) => {
+  splitFormulaForRewrite(formula).forEach((segment, index) => {
     if (index % 2 === 1) return
     for (const match of segment.matchAll(FORMULA_REFERENCE_PATTERN)) {
       const qualifier = match[2]
@@ -1735,6 +1759,42 @@ function transformRangedFeatures(xml: string, shift: Shift, axis: Axis): string 
   return result
 }
 
+/// The thresholds of color scales, data bars and icon sets can be formulas, too:
+/// `<cfvo type="formula" val="$H$1"/>`.
+export function rewriteThresholds(xml: string, rewrite: (formula: string) => string): string {
+  return xml.replace(/(<cfvo\b[^>]*?\sval=")([^"]*)/g, (full, open: string, value: string) => {
+    const formula = decodeXmlText(value)
+    const rewritten = rewrite(formula)
+    return rewritten === formula ? full : `${open}${escapeXmlAttribute(rewritten)}`
+  })
+}
+
+/// A threshold is the same for all cells of its rule, so it only follows the cells
+/// that it refers to. It is #REF! once they are deleted. If a row move would tear
+/// them apart, it stays: that must not keep the workbook from being saved.
+function shiftThresholds(
+  worksheetXml: string,
+  sheetName: string,
+  ops: readonly StructuralOp[],
+  qualifiedOnly = false,
+): string {
+  const shifts = rowColumnOps(ops).map((op) => ({ shift: toShift(op), axis: axisOf(op) }))
+  // The rules come after the cells, and those can be hundreds of megabytes.
+  const start = Math.max(worksheetXml.lastIndexOf('</sheetData>'), 0)
+  const rules = worksheetXml.slice(start)
+  const shifted = rewriteThresholds(rules, (threshold) =>
+    shifts.reduce((formula, { shift, axis }) => {
+      try {
+        return shiftFormulaText(formula, sheetName, shift, axis, qualifiedOnly)
+      } catch (error) {
+        if (!(error instanceof StructuralShiftError)) throw error
+        return shift.swap ? formula : '#REF!'
+      }
+    }, threshold),
+  )
+  return shifted === rules ? worksheetXml : worksheetXml.slice(0, start) + shifted
+}
+
 function shiftAutoFilterCriteria(element: string, shift: Shift, axis: Axis): string {
   const ref = /\bref="([^"]+)"/.exec(element)?.[1]
   if (ref === undefined) return element
@@ -1863,16 +1923,13 @@ export function shiftFormulaText(
   axis: Axis,
   qualifiedOnly = false,
 ): string {
-  // Formula string literals use "" escaping, so splitting on `"` leaves
-  // literal content in the odd-indexed segments.
-  return formula
-    .split('"')
+  return splitFormulaForRewrite(formula)
     .map((segment, index) =>
       index % 2 === 1
         ? segment
         : shiftFormulaSegment(segment, sheetName, shift, axis, qualifiedOnly),
     )
-    .join('"')
+    .join('')
 }
 
 function shiftFormulaSegment(
@@ -1962,8 +2019,7 @@ export function translateSharedFormula(
 ): string | null {
   if (rowDelta === 0 && columnDelta === 0) return formula
   let failed = false
-  const translated = formula
-    .split('"')
+  const translated = splitFormulaForRewrite(formula)
     .map((segment, index) =>
       index % 2 === 1
         ? segment
@@ -1979,7 +2035,7 @@ export function translateSharedFormula(
             },
           ),
     )
-    .join('"')
+    .join('')
   return failed ? null : translated
 }
 
@@ -2031,11 +2087,12 @@ function translateOrdinal(value: number, delta: number, maximum: number): number
   return moved < 0 || moved > maximum ? null : moved
 }
 
+export function sheetNameFromQualifier(qualifier: string): string {
+  return qualifier.startsWith("'") ? qualifier.slice(1, -1).replaceAll("''", "'") : qualifier
+}
+
 export function qualifierMatches(qualifier: string, sheetName: string): boolean {
-  const unquoted = qualifier.startsWith("'")
-    ? qualifier.slice(1, -1).replaceAll("''", "'")
-    : qualifier
-  return unquoted.toLowerCase() === sheetName.toLowerCase()
+  return sheetNameFromQualifier(qualifier).toLowerCase() === sheetName.toLowerCase()
 }
 
 function parseA1(ref: string): { row: number; column: number } | null {

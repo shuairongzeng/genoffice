@@ -81,11 +81,18 @@ import type {
 } from './types'
 import { patchTableStyleXml, ensureTableStyleXml, type TableStyleEdit } from './table-edit'
 import {
+  CHART_REL_TYPE,
+  CHARTEX_REL_TYPE,
   buildChartSpaceXml,
+  cloneChartPart,
+  cloneSlideChartParts,
+  isChartRelType,
+  retargetRelationshipTarget,
   writeChartWorkbook,
   type NewChartKind,
   type NewChartOptions,
 } from './chart-insert'
+import { appendRelationship } from './notes'
 import { parseLayoutPlaceholders, placeholderSpXml, prepareInsertSlideWithLayout } from './layout'
 import {
   chooseLayout,
@@ -98,7 +105,11 @@ import {
 } from './slide-transfer'
 import { moveSlide } from './sections'
 import { MODEL3D_REL_TYPE, syncModel3dFrame } from './model3d'
-import { cleanupSupersededSlideResources, removePartWithOwnedResources } from './resource-cleanup'
+import {
+  cleanupSupersededSlideResources,
+  pruneDanglingContentTypeOverrides,
+  removePartWithOwnedResources,
+} from './resource-cleanup'
 
 export * from './types'
 export {
@@ -777,11 +788,15 @@ export async function savePptx(opened: OpenedPptx): Promise<Uint8Array> {
 export async function savePptxToFile(opened: OpenedPptx, filePath: string): Promise<void> {
   const { createWriteStream } = await import('node:fs')
   const { pipeline } = await import('node:stream/promises')
+  // streamFiles: false still streams entry-by-entry to disk without building a
+  // single contiguous package buffer, while writing CRC32/sizes in every local
+  // file header instead of bit 3 data descriptors. PowerPoint 2007/2010 reject
+  // bit 3 data descriptors, and STORE + data descriptor is invalid for LibreOffice.
   const source = buildZip(opened).generateNodeStream({
     type: 'nodebuffer',
     compression: 'DEFLATE',
     compressionOptions: { level: 6 },
-    streamFiles: true,
+    streamFiles: false,
   })
   try {
     await pipeline(source, createWriteStream(filePath))
@@ -859,6 +874,7 @@ function slideIsDirty(s: Slide): boolean {
 function buildZip(opened: OpenedPptx): JSZip {
   const { deck, archive } = opened
   stripStaleEmbeddedFonts(deck, archive)
+  pruneDanglingContentTypeOverrides(archive)
   const patched = new Map<string, string>()
   for (const s of deck.slides) {
     if (slideIsDirty(s)) patched.set(s.path, patchSlideXml(s))
@@ -2036,6 +2052,8 @@ export function duplicateSlide(
     const cleaned = srcRels.replace(/<Relationship\s[^>]*\/notesSlide"[^>]*\/>/g, '')
     archive.entries.set(relsPathFor(newPath), Buffer.from(cleaned, 'utf8'))
   }
+  // Charts and their embedded workbooks are edited in place: the copy gets parts of its own.
+  cloneSlideChartParts(archive, newPath)
 
   const slide = registerNewSlide(opened, sourceIndex, newPath)
   if (!slide) return null
@@ -2971,11 +2989,46 @@ export function editChartElement(
   if (!rIdInFrame) return false
   const rId = rIdInFrame[1]!
 
-  // Find the chart part path in the rels
+  // Find the chart part path in the rels and ensure copy-on-write if shared elsewhere.
   const relRe = new RegExp(`Id=["']${escapeRegex(rId)}["'][^>]*Target=["']([^"']+)["']`)
   const relMatch = relRe.exec(rels)
   if (!relMatch) return false
-  const chartPath = resolveTarget(slide.path, relMatch[1]!)
+  let chartPath = resolveTarget(slide.path, relMatch[1]!)
+  let sharedElsewhere = false
+  for (const s of opened.deck.slides) {
+    for (const rel of archive.readRels(s.path).values()) {
+      if (s.path === slide.path && rel.id === rId) continue
+      if (rel.targetMode !== 'External' && resolveTarget(s.path, rel.target) === chartPath) {
+        sharedElsewhere = true
+        break
+      }
+    }
+    if (sharedElsewhere) break
+  }
+  const chartRidRe = new RegExp(`<(?:c|cx):chart\\b[^>]*\\br:id=["']${escapeRegex(rId)}["']`, 'g')
+  let sameSlideRefs = 0
+  for (const candidate of slide.elements) {
+    const matches = candidate.anchor.originalXml.match(chartRidRe)
+    if (matches) sameSlideRefs += matches.length
+  }
+  if (sharedElsewhere || sameSlideRefs > 1) {
+    const cloned = cloneChartPart(archive, chartPath)
+    if (cloned) {
+      if (sameSlideRefs <= 1) {
+        if (retargetRelationshipTarget(archive, slide.path, rId, cloned)) chartPath = cloned
+      } else {
+        const relType =
+          archive.readRels(slide.path).get(rId)?.type ??
+          (/\/chartEx\d+\.xml$/.test(cloned) ? CHARTEX_REL_TYPE : CHART_REL_TYPE)
+        const newRid = appendRelationship(archive, slide.path, relType, relTargetFromSlide(cloned))
+        el.anchor.originalXml = el.anchor.originalXml.replace(
+          new RegExp(`(<(?:c|cx):chart\\b[^>]*\\br:id=)(["'])${escapeRegex(rId)}\\2`),
+          (_, prefix: string, q: string) => `${prefix}${q}${newRid}${q}`,
+        )
+        chartPath = cloned
+      }
+    }
+  }
 
   // Read existing chart data (used to fill unspecified fields)
   const existing = chartEl.chart
@@ -4230,11 +4283,32 @@ export function pasteElements(
     ? importClipboardParts(archive, bundledParts, bundledCT)
     : null
 
+  // A pasted chart (and its embedded workbook/style parts) never shares a part with
+  // an existing chart or another pasted item: editChartElement mutates it in place.
+  const existingChartTargets = new Set<string>()
+  for (const s of deck.slides) {
+    for (const rel of archive.readRels(s.path).values()) {
+      if (!isChartRelType(rel.type) || rel.targetMode === 'External') continue
+      existingChartTargets.add(resolveTarget(s.path, rel.target))
+    }
+  }
+  const claimedCharts = new Set<string>()
+  const ownChartPart = (type: string, landed: string): string => {
+    if (!isChartRelType(type)) return landed
+    const target =
+      existingChartTargets.has(landed) || claimedCharts.has(landed)
+        ? (cloneChartPart(archive, landed) ?? landed)
+        : landed
+    claimedCharts.add(target)
+    return target
+  }
+
   let nextId = nextCNvPrId(slide)
   const xmls = items.map((item) => {
     let xml = item.xml
     for (const rel of item.rels) {
-      const landed = rel.external ? rel.target : (pathMap?.get(rel.target) ?? rel.target)
+      const imported = rel.external ? rel.target : (pathMap?.get(rel.target) ?? rel.target)
+      const landed = rel.external ? imported : ownChartPart(rel.type, imported)
       const key = `${rel.type} ${landed}`
       let rid = byKey.get(key)
       if (!rid) {
@@ -4398,6 +4472,8 @@ export function groupElements(
  *   so child coordinates are directly slide coordinates; groups from old files
  *   get the generic conversion too.
  * - Conversion: slideX = childX - chOff.x + group.off.x (plus * ext/chExt when scaled)
+ * - Group rot: quarter turns (90/180/270) rotate each child box about the group
+ *   centre (extents swap for 90/270) and add to the child's own rot
  *
  * Old-file groups pass their bytes through wholesale; after ungrouping they take
  * the rebuild path (structureDirty=true). Passthrough children (charts etc.)
@@ -4426,6 +4502,14 @@ export function ungroupElement(
   const scaleX = chOff.cx > 0 ? gOff.cx / chOff.cx : 1
   const scaleY = chOff.cy > 0 ? gOff.cy / chOff.cy : 1
 
+  // The group's rot turns the scaled result about the group centre (rot applies
+  // after the chOff/chExt scale). Only quarter turns keep boxes axis-aligned, so
+  // only they are representable as a plain off/ext/rot: extents swap for 90/270
+  // and each child inherits the group's rotation on top of its own. Other angles
+  // are not expressible and keep the unrotated mapping.
+  const gRot = ((grp.transform.rot % 21600000) + 21600000) % 21600000
+  const quarter = gRot % 5400000 === 0 ? Math.round(gRot / 5400000) % 4 : 0
+
   // Direct child fragments in document order — same order as grp.children (parseGroup
   // sorts by source offset), so index i on both sides refers to the same child
   const childXmls = sliceGroupChildXmls(grp.anchor.originalXml)
@@ -4441,17 +4525,38 @@ export function ungroupElement(
       continue
     }
     const co = child.transform.offset
-    const slideX = Math.round((co.x - chOff.x) * scaleX + gOff.x)
-    const slideY = Math.round((co.y - chOff.y) * scaleY + gOff.y)
-    const slideCx = Math.round(co.cx * scaleX)
-    const slideCy = Math.round(co.cy * scaleY)
+    // Child box mapped into the group's slide-space extent (pre-rotation)
+    const gx = (co.x - chOff.x) * scaleX
+    const gy = (co.y - chOff.y) * scaleY
+    const gcx = co.cx * scaleX
+    const gcy = co.cy * scaleY
+    let slideX = gx + gOff.x
+    let slideY = gy + gOff.y
+    let slideCx = gcx
+    let slideCy = gcy
+    if (quarter !== 0) {
+      // Rotate the box about the group centre; extents swap for 90/270
+      const dx = gx + gcx / 2 - gOff.cx / 2
+      const dy = gy + gcy / 2 - gOff.cy / 2
+      const ndx = quarter === 1 ? -dy : quarter === 2 ? -dx : dy
+      const ndy = quarter === 1 ? dx : quarter === 2 ? -dy : -dx
+      if (quarter !== 2) {
+        slideCx = gcy
+        slideCy = gcx
+      }
+      slideX = gOff.x + gOff.cx / 2 + ndx - slideCx / 2
+      slideY = gOff.y + gOff.cy / 2 + ndy - slideCy / 2
+    }
+    const rot = quarter
+      ? (((child.transform.rot + gRot) % 21600000) + 21600000) % 21600000
+      : child.transform.rot
     const newXml = patchElementXfrmDirect(
       childXml,
-      slideX,
-      slideY,
-      slideCx,
-      slideCy,
-      child.transform.rot,
+      Math.round(slideX),
+      Math.round(slideY),
+      Math.round(slideCx),
+      Math.round(slideCy),
+      rot,
     )
     liftedXmls.push(newXml)
   }

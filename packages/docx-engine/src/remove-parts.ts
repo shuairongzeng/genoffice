@@ -141,8 +141,8 @@ function extensionOf(path: string): string | null {
 
 /** The source part a relationships part belongs to ("_rels/.rels" is the package root). */
 function relationshipSourcePath(relsPath: string): string | null {
-  if (relsPath === '_rels/.rels') return ''
-  const match = /^(.*\/)?_rels\/([^/]+)\.rels$/.exec(relsPath)
+  if (/^_rels\/\.rels$/i.test(relsPath)) return ''
+  const match = /^(.*\/)?_rels\/([^/]+)\.rels$/i.exec(relsPath)
   return match ? `${match[1] ?? ''}${match[2]}` : null
 }
 
@@ -225,10 +225,18 @@ async function wantedParts(
 /** Add the relationship part of every selected part (it belongs to the part and leaves with it). */
 function withOwnRels(zip: JSZip, paths: Set<string>): Set<string> {
   const out = new Set(paths)
+  const filesByLower = new Map<string, string[]>()
+  for (const name of Object.keys(zip.files)) {
+    if (zip.files[name]!.dir) continue
+    const lower = name.toLowerCase()
+    const bucket = filesByLower.get(lower)
+    if (bucket) bucket.push(name)
+    else filesByLower.set(lower, [name])
+  }
   for (const path of paths) {
     if (/\.rels$/i.test(path)) continue
-    const relsPath = relationshipPartPath(path)
-    if (zip.file(relsPath)) out.add(relsPath)
+    const relsPath = relationshipPartPath(path).toLowerCase()
+    for (const match of filesByLower.get(relsPath) ?? []) out.add(match)
   }
   return out
 }
@@ -349,7 +357,7 @@ async function planInZip(zip: JSZip, options: RemovePartsOptions): Promise<ZipPl
 /** Rewrite every remaining relationships part so relations to removed parts are gone. */
 async function dropDanglingRelationships(zip: JSZip, removed: Set<string>): Promise<void> {
   for (const path of Object.keys(zip.files)) {
-    if (zip.files[path]!.dir || !path.endsWith('.rels')) continue
+    if (zip.files[path]!.dir || !/\.rels$/i.test(path)) continue
     const source = relationshipSourcePath(path)
     if (source === null) continue
     const file = zip.file(path)

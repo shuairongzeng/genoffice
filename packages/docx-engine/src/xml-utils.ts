@@ -22,7 +22,10 @@ export const xmlParser = new XMLParser(parserOptions)
 export const deepXmlParser = new XMLParser({ ...parserOptions, maxNestedTags: 100_000 })
 
 export function nameOf(node: XNode): string | undefined {
-  return Object.keys(node).find((k) => k !== ':@' && k !== '#text')
+  for (const k in node) {
+    if (Object.prototype.hasOwnProperty.call(node, k) && k !== ':@' && k !== '#text') return k
+  }
+  return undefined
 }
 
 export function childrenOf(node: XNode): XNode[] {
@@ -59,7 +62,12 @@ export function textOf(node: XNode): string {
 }
 
 export function findChild(node: XNode, name: string): XNode | undefined {
-  return childrenOf(node).find((c) => nameOf(c) === name)
+  const children = childrenOf(node)
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i]!
+    if (nameOf(child) === name) return child
+  }
+  return undefined
 }
 
 export function findChildren(node: XNode, name: string): XNode[] {
@@ -67,10 +75,11 @@ export function findChildren(node: XNode, name: string): XNode[] {
 }
 
 /**
- * Direct children with `name`, looking through w:sdt → w:sdtContent wrappers
- * (nested sdt included). Structured document tags may wrap table rows, cells
- * or paragraphs at any level; for display purposes the wrapper is transparent
- * (research-report templates wrap every field in an sdt).
+ * Direct children with `name`, looking through transparent OOXML wrappers:
+ * w:sdt → w:sdtContent and w:customXml (nested wrappers included). Both may
+ * wrap table rows, cells or paragraphs at any level; for display purposes the
+ * wrapper is transparent (research-report templates wrap every field in an
+ * sdt; Word's custom XML markup wraps block/row/cell content directly).
  */
 export function childrenThroughSdt(node: XNode, name: string | readonly string[]): XNode[] {
   const names = Array.isArray(name) ? (name as readonly string[]) : [name as string]
@@ -82,6 +91,9 @@ export function childrenThroughSdt(node: XNode, name: string | readonly string[]
       else if (cn === 'w:sdt') {
         const content = findChild(child, 'w:sdtContent')
         if (content) visit(content)
+      } else if (cn === 'w:customXml') {
+        // CT_CustomXmlBlock holds its block content directly (no sdtContent).
+        visit(child)
       }
     }
   }
@@ -127,9 +139,11 @@ export function serializeXNode(node: XNode): string {
   return inner === '' ? `<${name}${attrs}/>` : `<${name}${attrs}>${inner}</${name}>`
 }
 
-// Control characters outside \t \n \r are illegal in XML 1.0 even when escaped
-// eslint-disable-next-line no-control-regex
-const ILLEGAL_XML_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g
+// Control characters outside \t \n \r, noncharacters, and lone surrogates are
+// all illegal in XML 1.0 even when escaped
+const ILLEGAL_XML_CHARS =
+  // eslint-disable-next-line no-control-regex
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g
 
 export function escapeXmlText(text: string): string {
   return text

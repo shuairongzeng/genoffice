@@ -1,4 +1,6 @@
-import { existsSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, rmSync, utimesSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { evictOldestEntry } from '../src/advance'
@@ -63,6 +65,29 @@ describe('fileAdvanceWidths', () => {
 
   it('returns null for a missing file', () => {
     expect(fileAdvanceWidths('/no/such/font.ttf', 'x', 12)).toBeNull()
+  })
+
+  it('re-reads a font file replaced at the same path', () => {
+    const regular = fileURLToPath(
+      new URL('../../ui/src/fonts/Carlito-Regular.ttf', import.meta.url),
+    )
+    const bold = fileURLToPath(new URL('../../ui/src/fonts/Carlito-Bold.ttf', import.meta.url))
+    const dir = mkdtempSync(join(tmpdir(), 'font-metrics-face-'))
+    try {
+      const face = join(dir, 'face.ttf')
+      copyFileSync(regular, face)
+      const before = fileAdvanceWidths(face, 'Hamburgefonstiv', 11)!
+      copyFileSync(bold, face)
+      // A replaced file can keep its size; force the mtime forward as well.
+      const later = new Date(Date.now() + 5000)
+      utimesSync(face, later, later)
+      const after = fileAdvanceWidths(face, 'Hamburgefonstiv', 11)!
+      const expected = fileAdvanceWidths(bold, 'Hamburgefonstiv', 11)!
+      expect(after).toEqual(expected)
+      expect(after).not.toEqual(before)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
 

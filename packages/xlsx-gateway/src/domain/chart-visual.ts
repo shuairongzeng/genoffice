@@ -214,7 +214,8 @@ export function valueAxisScale(
   // non-negative default rather than scaling to -Infinity. Folding dataMax in
   // keeps the invariant that the axis always contains the data it was given:
   // a bare valueAxisScale(-100) can only be scaled by a negative floor.
-  const floor = Math.min(Number.isFinite(dataMin) ? dataMin : 0, dataMax)
+  const finiteMax = Number.isFinite(dataMax) ? dataMax : 0
+  const floor = Math.min(Number.isFinite(dataMin) ? dataMin : 0, finiteMax)
   // Below-zero data gets the same 5% headroom under its floor that the
   // maximum gets above (Excel: -100 -> -120, -500 -> -600).
   const autoMin =
@@ -227,8 +228,8 @@ export function valueAxisScale(
   // Data that never rises above zero tops out AT zero, not above it: Excel
   // shows no headroom over a zero baseline, and a bar/column needs that
   // baseline inside the plot to have something to stand on.
-  const zeroTop = explicit?.max === undefined && dataMax <= 0
-  const target = explicit?.max ?? (zeroTop ? 0 : Math.max(dataMax, min))
+  const zeroTop = explicit?.max === undefined && finiteMax <= 0
+  const target = explicit?.max ?? (zeroTop ? 0 : Math.max(finiteMax, min))
   const span = target - min
   // Flat data (all zeros, or one repeated negative value): Excel scales
   // 0..1 in 0.2 steps.
@@ -368,6 +369,16 @@ export type ComboPlotFamily = 'barChart' | 'lineChart'
 /// Document order the save pipeline writes combo plot groups in.
 const COMBO_PLOT_ORDER: readonly ComboPlotFamily[] = ['barChart', 'lineChart']
 
+/// Cap a chart series/category label at Excel's 255 UTF-16 units without
+/// splitting a trailing surrogate pair (an emoji would otherwise become U+FFFD).
+function cutLabelUnits(text: string, end: number): number {
+  if (end <= 0 || end >= text.length) return end
+  const high = text.charCodeAt(end - 1)
+  const low = text.charCodeAt(end)
+  if (high < 0xd800 || high > 0xdbff || low < 0xdc00 || low > 0xdfff) return end
+  return end - 1
+}
+
 /// Switch Row/Column: cache-based transpose — old series names become the
 /// categories, each old category becomes a series (cell references cannot
 /// survive a transpose). Null when there are no categories to pivot on.
@@ -378,11 +389,14 @@ export function transposeChartSeries(
   const seriesNames = series.map((entry, index) => entry.name || seriesLabel(index + 1))
   const categories = series[0]?.categories ?? []
   if (categories.length === 0) return null
-  return categories.slice(0, 24).map((category, index) => ({
-    name: (category || seriesLabel(index + 1)).slice(0, 255),
-    values: series.map((entry) => entry.values[index] ?? 0),
-    categories: seriesNames,
-  }))
+  return categories.slice(0, 24).map((category, index) => {
+    const label = category || seriesLabel(index + 1)
+    return {
+      name: label.slice(0, cutLabelUnits(label, 255)),
+      values: series.map((entry) => entry.values[index] ?? 0),
+      categories: seriesNames,
+    }
+  })
 }
 
 /// Combo tagging for a full series replacement that carries no plot tags
