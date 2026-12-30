@@ -20,7 +20,12 @@ import type {
 
 const api: HtmlApi = {
   consumePending: () => ipcRenderer.invoke(HTML_CHANNELS.consumePending),
-  openSourcePath: (path: string, text?: string) => ipcRenderer.invoke('home:open-path', path, text),
+  openSourcePath: (path: string, text?: string, page?: number) =>
+    ipcRenderer.invoke(
+      'home:open-path',
+      path,
+      page !== undefined ? { ...(text ? { text } : {}), page } : text,
+    ),
   consumeHeadlessExport: () => ipcRenderer.invoke(HTML_CHANNELS.consumeHeadlessExport),
   headlessExportDone: (result: { ok: boolean; error?: string }) =>
     ipcRenderer.send(HTML_CHANNELS.headlessExportDone, result),

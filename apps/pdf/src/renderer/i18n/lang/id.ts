@@ -459,4 +459,16 @@ export const id = {
   drawCaret: 'Tanda sisip',
   exportImagesJpg: 'Ekspor sebagai JPG',
   exportImagesAllJpg: 'Ekspor setiap halaman sebagai file JPG terpisah',
+  aiScopeOnly: 'Hanya pilihan',
+  aiScopeOnlyOnTitle:
+    'Hanya pilihan aktif: hanya pilihan yang dikirim, tanpa bagian lain dokumen atau pesan sebelumnya, dan hanya itu yang bisa diubah',
+  aiScopeOnlyOffTitle:
+    'Kirim hanya pilihan: tanpa bagian lain dokumen atau pesan sebelumnya, dan perubahan tetap di dalamnya',
+  aiScopeOnlyQuote: 'Hanya pilihan: {words} kata',
+  aiSumScopeBlocked: 'Tidak diterapkan: di luar pilihan',
+  aiRegionTool: 'Pilih area untuk AI',
+  aiRegionToolTip:
+    'Seret persegi panjang di halaman untuk memberikan isinya kepada AI; halaman hasil pindaian dikirim sebagai gambar',
+  aiRegionChip: 'Area di halaman {page}',
+  aiRegionPicture: ' (gambar)',
 }

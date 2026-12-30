@@ -96,7 +96,7 @@ import { createSkillsSkill } from './skills-skill'
 import { boundChatHistory } from './chat-retention'
 import { createElectronTransport } from './transport'
 import { useI18n, t as tModule, aiLangDirective, type StringKey } from '../i18n/locale'
-import { createFileNav, Markdown } from '@genoffice/ui'
+import { aiReplyStyleSuffix, createFileNav, Markdown } from '@genoffice/ui'
 import { AiComposer, AiScopeQuote, AiTypingIndicator, type AiScopeQuoteData } from '@genoffice/ui'
 import { GensparkMark } from '../components/icons'
 import filePdfIcon from '../assets/file-pdf.png'
@@ -779,6 +779,12 @@ export function AiPanel({
   }
   const trackChangesRef = useRef(trackChanges)
   trackChangesRef.current = trackChanges
+  /** "Selection only" (#3164): off by default; a send with a selection then carries only that selection */
+  const [selectionOnly, setSelectionOnly] = useState(false)
+  const selectionOnlyRef = useRef(selectionOnly)
+  selectionOnlyRef.current = selectionOnly
+  /** the run about to start is limited to the selection; read by the docs skill as its context is built */
+  const scopedRunRef = useRef(false)
   const commentsAccessRef = useRef(commentsAccess)
   commentsAccessRef.current = commentsAccess
   const hfAccessRef = useRef(hfAccess)
@@ -1033,7 +1039,7 @@ export function AiPanel({
     })
     loopRef.current = new AgentLoop<PmNode>({
       transport: transportRef.current,
-      systemSuffix: aiLangDirective,
+      systemSuffix: () => aiReplyStyleSuffix(aiLangDirective),
       // the document-writing tools stop at the inline allow/deny card; a denial
       // feeds the model a do-not-retry result so it can answer without editing
       confirmTool: (call) => confirm.confirm(call),
@@ -1066,6 +1072,7 @@ export function AiPanel({
           () => notesAccessRef.current,
           () => mediaAnalysisAvailable(settingsRef.current, gskLoggedInRef.current),
           () => settingsRef.current != null && endpointSupportsVision(settingsRef.current),
+          () => scopedRunRef.current,
         ),
         createFilesSkill(availableAttachments),
         createSkillsSkill(),
@@ -1253,8 +1260,11 @@ export function AiPanel({
       .replace(/\s+/g, ' ')
       .trim()
     if (!text) return undefined
+    const words = countWords(text)
     return {
-      label: t('aiScopeSelection', { words: countWords(text) }),
+      label: selectionOnlyRef.current
+        ? t('aiScopeOnlyQuote', { words })
+        : t('aiScopeSelection', { words }),
       text: text.length > SCOPE_TEXT_MAX ? `${text.slice(0, SCOPE_TEXT_MAX)}…` : text,
     }
   }
@@ -1292,8 +1302,8 @@ export function AiPanel({
     },
   }
   // [name](filenav:///abs/path) citations open the cited file in its own app
-  const fileNav = createFileNav((path, text) => {
-    void window.desktop.openSourcePath(path, text)
+  const fileNav = createFileNav((path, text, page) => {
+    void window.desktop.openSourcePath(path, text, page)
   })
 
   // follow the stream, but stop yanking once the user scrolls up to read;
@@ -1428,16 +1438,19 @@ export function AiPanel({
           setBusy(false)
           return
         }
-        // document pictures ride the message on vision-capable endpoints (text-only
-        // endpoints: collectDocImages returns null and the block list keeps the
-        // analyze_media wording); the plan is set before loop.run because
-        // buildContext runs synchronously inside it
-        const docImages = await collectDocImages(editor, settingsRef.current).catch(() => null)
+        const body = await withSkillBodies(instruction, sentSkills, skillSelection)
+        // decided in the same tick the skill builds its context, from the same selection
+        const scopedRun = selectionOnlyRef.current && !editorRef.current.state.selection.empty
+        scopedRunRef.current = scopedRun
+        // document pictures ride the message on vision-capable endpoints unless scoped to selection only
+        const docImages = scopedRun
+          ? null
+          : await collectDocImages(editor, settingsRef.current).catch(() => null)
         const plan = docImages ? withImageOffset(docImages, images.length) : null
         setDocImagePlan(plan)
         const merged =
           docImages && docImages.images.length > 0 ? [...images, ...docImages.images] : images
-        return loop.run(await withSkillBodies(instruction, sentSkills, skillSelection), merged)
+        return loop.run(body, merged, scopedRun ? { isolated: true } : undefined)
       })
   }
 
@@ -2134,6 +2147,7 @@ export function AiPanel({
           onFocus={(qid) => onQueueFocus?.(qid)}
         />
         <AiComposer
+          replyStyleLang={lang}
           queueStrip={
             <AiQueueStrip
               items={msgQueue.queued}
@@ -2179,6 +2193,16 @@ export function AiPanel({
                         </svg>
                       </button>
                     </span>
+                    <button
+                      type="button"
+                      className={`ai-track-btn ai-scope-only-btn${selectionOnly ? ' on' : ''}`}
+                      onClick={() => setSelectionOnly((v) => !v)}
+                      aria-pressed={selectionOnly}
+                      data-tip={t(selectionOnly ? 'aiScopeOnlyOnTitle' : 'aiScopeOnlyOffTitle')}
+                    >
+                      <span className="ai-track-dot" aria-hidden />
+                      <span className="ai-track-label">{t('aiScopeOnly')}</span>
+                    </button>
                     {scopePreviewOpen && (
                       <div className="ai-scope-preview">
                         {selectionText.length > 400

@@ -214,4 +214,11 @@ export const en = {
   aiMindMapToggleLayout: 'Switch layout',
   aiMindMapLayoutTopDown: 'Switch to the top-down layout',
   aiMindMapLayoutLeftRight: 'Switch to the left-right layout',
+  aiScopeOnly: 'Selection only',
+  aiScopeOnlyOnTitle:
+    'Selection only is on: only the selection is sent, without the rest of the document or earlier messages, and only it can be changed',
+  aiScopeOnlyOffTitle:
+    'Send only the selection: no rest of the document, no earlier messages, and edits stay inside it',
+  aiScopeOnlyQuote: 'Selection only: {words} words',
+  aiSumScopeBlocked: 'Not applied: outside the selection',
 } satisfies Record<keyof typeof zh, string>

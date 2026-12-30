@@ -447,4 +447,14 @@ export const zh = {
   drawCaret: '插入符',
   exportImagesJpg: '导出为 JPG',
   exportImagesAllJpg: '将全部页面分别导出为 JPG',
+  aiScopeOnly: '仅选中内容',
+  aiScopeOnlyOnTitle:
+    '仅选中内容已开启：只发送选中的内容，不含文档其余部分和之前的对话，AI 也只能修改选中部分',
+  aiScopeOnlyOffTitle: '只发送选中的内容：不含文档其余部分和之前的对话，修改限定在选中部分',
+  aiScopeOnlyQuote: '仅选中内容 · {words} 字',
+  aiSumScopeBlocked: '未应用：超出选中范围',
+  aiRegionTool: '为 AI 框选区域',
+  aiRegionToolTip: '在页面上拖出一个矩形，把其中的内容交给 AI；扫描页会以图片发送',
+  aiRegionChip: '第 {page} 页的框选区域',
+  aiRegionPicture: '（图片）',
 }

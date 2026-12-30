@@ -217,4 +217,11 @@ export const fr = {
   aiMindMapToggleLayout: 'Changer la disposition',
   aiMindMapLayoutTopDown: 'Passer à la disposition de haut en bas',
   aiMindMapLayoutLeftRight: 'Passer à la disposition de gauche à droite',
+  aiScopeOnly: 'Sélection seule',
+  aiScopeOnlyOnTitle:
+    'Sélection seule activée : seule la sélection est envoyée, sans le reste du document ni les messages précédents, et elle seule peut être modifiée',
+  aiScopeOnlyOffTitle:
+    'Envoyer seulement la sélection : sans le reste du document ni les messages précédents ; les modifications restent dans la sélection',
+  aiScopeOnlyQuote: 'Sélection seule : {words} mots',
+  aiSumScopeBlocked: 'Non appliqué : hors de la sélection',
 } satisfies Record<keyof typeof zh, string>

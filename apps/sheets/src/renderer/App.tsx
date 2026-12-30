@@ -90,6 +90,7 @@ import {
 import {
   useAutoSavePref,
   addTokenUsage,
+  aiReplyStyleSuffix,
   ImageViewer,
   useAiPanelPrefs,
   useToolConfirm,
@@ -1777,7 +1778,7 @@ export function App({
           patchLastAssistant((entry) => ({ ...entry, reasoning: runReasoningRef.current }))
         },
       }),
-      systemSuffix: aiLangDirective,
+      systemSuffix: () => aiReplyStyleSuffix(aiLangDirective),
       // the workbook-write tools (propose_operations, create_document,
       // merge_attached_workbooks) stop at the inline allow/deny card; a denial
       // feeds the model a do-not-retry result so it can answer without editing

@@ -2,6 +2,7 @@ import {
   aiPanelAutoWidth,
   aiPanelClampWidth,
   aiPanelWidthAtPointer,
+  aiReplyStyleSuffix,
   AiPanelSideButton,
   AiModelPicker,
   AiPermissionModePicker,
@@ -9,6 +10,7 @@ import {
   type AiPermissionModePickerBridge,
   AiSkillChips,
   AiSkillsMenu,
+  ReplyStylePicker,
   useImeEnterGuard,
 } from '@genoffice/ui'
 import { boundChatHistory } from '@genoffice/ui/chat-retention'
@@ -1115,7 +1117,7 @@ export function AiPanel({
         () => settingsRef.current,
         (text) => onReasoningDeltaRef.current(text),
       ),
-      systemSuffix: aiLangDirective,
+      systemSuffix: () => aiReplyStyleSuffix(aiLangDirective),
       // the deck-editing tools stop at the inline allow/deny card; a denial
       // feeds the model a do-not-retry result so it can answer without editing
       confirmTool: (call) => confirm.confirm(call),
@@ -1768,7 +1770,7 @@ export function AiPanel({
           transport,
           pageIndex: page,
           screenshot: shot,
-          systemSuffix: aiLangDirective,
+          systemSuffix: () => aiReplyStyleSuffix(aiLangDirective),
           signal: controller.signal,
         })
         if (shot && result.error && isUnsupportedImageInputError(result.error)) {
@@ -1778,7 +1780,7 @@ export function AiPanel({
             transport,
             pageIndex: page,
             screenshot: null,
-            systemSuffix: aiLangDirective,
+            systemSuffix: () => aiReplyStyleSuffix(aiLangDirective),
             signal: controller.signal,
           })
         }
@@ -2430,6 +2432,7 @@ export function AiPanel({
                 onAddFile={() => void pickAttachments()}
                 onManage={() => void window.slidesApi.openSkillsSettings?.().catch(() => {})}
               />
+              <ReplyStylePicker lang={lang} />
               {busy ? (
                 <button
                   className="ai-send-btn ai-stop-btn"

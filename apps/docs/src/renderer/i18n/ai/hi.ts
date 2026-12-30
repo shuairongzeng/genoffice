@@ -213,4 +213,11 @@ export const hi = {
   aiMindMapToggleLayout: 'लेआउट बदलें',
   aiMindMapLayoutTopDown: 'ऊपर से नीचे वाले लेआउट पर स्विच करें',
   aiMindMapLayoutLeftRight: 'बाएँ से दाएँ वाले लेआउट पर स्विच करें',
+  aiScopeOnly: 'केवल चयन',
+  aiScopeOnlyOnTitle:
+    'केवल चयन चालू है: केवल चयन भेजा जाता है, बाकी दस्तावेज़ और पिछले संदेशों के बिना, और केवल उसे ही बदला जा सकता है',
+  aiScopeOnlyOffTitle:
+    'केवल चयन भेजें: बाकी दस्तावेज़ और पिछले संदेशों के बिना, और बदलाव उसी के भीतर रहते हैं',
+  aiScopeOnlyQuote: 'केवल चयन: {words} शब्द',
+  aiSumScopeBlocked: 'लागू नहीं हुआ: चयन के बाहर',
 } satisfies Record<keyof typeof zh, string>

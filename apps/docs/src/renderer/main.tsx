@@ -24,7 +24,7 @@ import '@genoffice/ui/ai-scope-quote.css'
 import '@genoffice/ui/image-viewer.css'
 import './styles.css'
 import './fonts/fonts.css'
-import { applyAiPanelPrefs, installScreenTips } from '@genoffice/ui'
+import { applyAiPanelPrefs, installScreenTips, registerAiPanelPrefsWriter } from '@genoffice/ui'
 import { setAltChunkHtmlConverter } from '@genoffice/docx-engine'
 
 installScreenTips()
@@ -69,6 +69,9 @@ async function bootstrap(): Promise<void> {
   applyDocumentTheme(docTheme ?? 'follow')
   window.desktop?.onThemeChanged(applyTheme)
   window.desktop?.onDocumentThemeChanged?.(applyDocumentTheme)
+  if (typeof window.desktop?.setAiPanelPrefs === 'function') {
+    registerAiPanelPrefsWriter((patch) => window.desktop!.setAiPanelPrefs!(patch))
+  }
   await window.desktop
     ?.getAiPanelPrefs?.()
     .then(applyAiPanelPrefs)

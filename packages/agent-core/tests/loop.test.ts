@@ -2826,3 +2826,52 @@ describe('AgentLoop usage', () => {
     expect(onDone.mock.calls[1][0].usage).toEqual({ inputTokens: 100, outputTokens: 10 })
   })
 })
+
+describe('AgentLoop isolated runs (#3164)', () => {
+  it('sends only the isolated run messages and keeps full history for later ordinary runs', async () => {
+    const captured: AgentMessage[][] = []
+    const base = scriptedTransport([
+      (cb) => {
+        cb.onDelta('first reply')
+        cb.onDone()
+      },
+      (cb) => {
+        cb.onDelta('isolated reply')
+        cb.onDone()
+      },
+      (cb) => {
+        cb.onDelta('third reply')
+        cb.onDone()
+      },
+    ])
+    const transport: AgentTransport = {
+      stream(request, cb) {
+        captured.push([...request.messages])
+        return base.stream(request, cb)
+      },
+    }
+    let turn = 0
+    const skill = {
+      ...makeSkill(),
+      buildContext: () => `CTX-${++turn}`,
+    }
+    const loop = new AgentLoop({ transport, skill })
+    loop.run('first question')
+    await flush()
+    loop.run('scoped question', undefined, { isolated: true })
+    await flush()
+    loop.run('follow-up question')
+    await flush()
+
+    expect(captured).toHaveLength(3)
+    const isolatedMsgs = captured[1]!
+    expect(isolatedMsgs).toHaveLength(1)
+    expect((isolatedMsgs[0] as { text: string }).text).toContain('scoped question')
+    expect((isolatedMsgs[0] as { text: string }).text).not.toContain(CONTEXT_SUPERSEDES_NOTE)
+
+    const followUpMsgs = captured[2]!
+    expect(followUpMsgs.length).toBeGreaterThanOrEqual(5)
+    expect(followUpMsgs.some((m) => 'text' in m && m.text.includes('first question'))).toBe(true)
+    expect(followUpMsgs.some((m) => 'text' in m && m.text.includes('scoped question'))).toBe(true)
+  })
+})

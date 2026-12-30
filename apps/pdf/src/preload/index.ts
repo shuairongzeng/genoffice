@@ -16,7 +16,12 @@ import type {
 
 const api: PdfApi = {
   consumePending: () => ipcRenderer.invoke(PDF_CHANNELS.consumePending),
-  openSourcePath: (path: string, text?: string) => ipcRenderer.invoke('home:open-path', path, text),
+  openSourcePath: (path: string, text?: string, page?: number) =>
+    ipcRenderer.invoke(
+      'home:open-path',
+      path,
+      page !== undefined ? { ...(text ? { text } : {}), page } : text,
+    ),
   readFile: (path) => ipcRenderer.invoke(PDF_CHANNELS.readFile, path),
   readFileChunk: (path: string, start: number, end: number) =>
     ipcRenderer.invoke(PDF_CHANNELS.readFileChunk, path, start, end),

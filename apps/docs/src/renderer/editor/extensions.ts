@@ -27,6 +27,7 @@ import {
 import { encloseMarkClass, eqLayoutText } from './eq-layout'
 import { StreamingTailGuardExtension } from './streaming-tail-guard'
 import { PermRegionsExtension } from './perm-regions'
+import { AiScopeGuardExtension } from './ai-scope-guard'
 import { wrapGroupCss, type WrapPicture } from './wrap-group'
 import type { ChainedCommands, RawCommands } from '@tiptap/core'
 import { Gapcursor, UndoRedo } from '@tiptap/extensions'
@@ -8472,6 +8473,7 @@ export const AutoLinkOnDelimiter = Extension.create({
 export const editorExtensions = [
   StreamingTailGuardExtension,
   PermRegionsExtension,
+  AiScopeGuardExtension,
   ScriptFonts,
   DocDocument,
   DocText,

@@ -33,6 +33,7 @@ import {
   AiTypingIndicator,
   AiUsageChip,
   addTokenUsage,
+  aiReplyStyleSuffix,
   createFileNav,
   copyMarkdownRich,
   Markdown,
@@ -918,7 +919,7 @@ export const AiPanel = memo(function AiPanel({
         ),
       ]),
       captureSnapshot: () => depsRef.current.getSnapshot(),
-      systemSuffix: () => aiLangDirective(langRef.current),
+      systemSuffix: () => aiReplyStyleSuffix(() => aiLangDirective(langRef.current)),
       events: {
         onText: (text) => {
           // showStreaming off: hold the message pending (typing indicator) and
@@ -1312,8 +1313,8 @@ export const AiPanel = memo(function AiPanel({
     },
   }
   // [name](filenav:///abs/path) citations open the cited file in its own app
-  const fileNav = createFileNav((path, text) => {
-    void window.htmlApi.openSourcePath(path, text)
+  const fileNav = createFileNav((path, text, page) => {
+    void window.htmlApi.openSourcePath(path, text, page)
   })
 
   const draftNonceRef = useRef(0)
@@ -1832,6 +1833,7 @@ export const AiPanel = memo(function AiPanel({
         {attachNotice && <div className="ai-attach-notice">{attachNotice}</div>}
         {slash.element}
         <AiComposer
+          replyStyleLang={lang}
           queueStrip={
             <AiQueueStrip
               items={msgQueue.queued}

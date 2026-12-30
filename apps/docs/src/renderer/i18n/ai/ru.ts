@@ -215,4 +215,11 @@ export const ru = {
   aiMindMapToggleLayout: 'Сменить макет',
   aiMindMapLayoutTopDown: 'Переключиться на макет сверху вниз',
   aiMindMapLayoutLeftRight: 'Переключиться на макет слева направо',
+  aiScopeOnly: 'Только выделение',
+  aiScopeOnlyOnTitle:
+    '«Только выделение» включено: отправляется только выделение, без остального документа и прежних сообщений, и изменить можно только его',
+  aiScopeOnlyOffTitle:
+    'Отправить только выделение: без остального документа и прежних сообщений; изменения остаются внутри выделения',
+  aiScopeOnlyQuote: 'Только выделение: {words} слов',
+  aiSumScopeBlocked: 'Не применено: за пределами выделения',
 } satisfies Record<keyof typeof zh, string>

@@ -215,4 +215,11 @@ export const cs = {
   aiMindMapToggleLayout: 'Přepnout rozvržení',
   aiMindMapLayoutTopDown: 'Přepnout na rozvržení shora dolů',
   aiMindMapLayoutLeftRight: 'Přepnout na rozvržení zleva doprava',
+  aiScopeOnly: 'Jen výběr',
+  aiScopeOnlyOnTitle:
+    'Jen výběr je zapnutý: odešle se pouze výběr, bez zbytku dokumentu a dřívějších zpráv, a změnit lze jen jej',
+  aiScopeOnlyOffTitle:
+    'Odeslat jen výběr: bez zbytku dokumentu a dřívějších zpráv, úpravy zůstanou uvnitř',
+  aiScopeOnlyQuote: 'Jen výběr: {words} slov',
+  aiSumScopeBlocked: 'Nepoužito: mimo výběr',
 } satisfies Record<keyof typeof zh, string>

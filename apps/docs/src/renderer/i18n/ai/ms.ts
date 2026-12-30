@@ -214,4 +214,11 @@ export const ms = {
   aiMindMapToggleLayout: 'Tukar susun atur',
   aiMindMapLayoutTopDown: 'Tukar kepada susun atur atas ke bawah',
   aiMindMapLayoutLeftRight: 'Tukar kepada susun atur kiri ke kanan',
+  aiScopeOnly: 'Pilihan sahaja',
+  aiScopeOnlyOnTitle:
+    'Pilihan sahaja dihidupkan: hanya pilihan dihantar, tanpa bahagian lain dokumen atau mesej terdahulu, dan hanya ia boleh diubah',
+  aiScopeOnlyOffTitle:
+    'Hantar pilihan sahaja: tanpa bahagian lain dokumen atau mesej terdahulu, dan suntingan kekal di dalamnya',
+  aiScopeOnlyQuote: 'Pilihan sahaja: {words} perkataan',
+  aiSumScopeBlocked: 'Tidak digunakan: di luar pilihan',
 } satisfies Record<keyof typeof zh, string>

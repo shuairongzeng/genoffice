@@ -388,7 +388,12 @@ const api: DesktopApi = {
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   openNewTab: (openPath?: string | null) => ipcRenderer.invoke('win:new', openPath ?? null),
   // text = the search deep link's target; the main side reveals the match after the open
-  openSourcePath: (path: string, text?: string) => ipcRenderer.invoke('home:open-path', path, text),
+  openSourcePath: (path: string, text?: string, page?: number) =>
+    ipcRenderer.invoke(
+      'home:open-path',
+      path,
+      page !== undefined ? { ...(text ? { text } : {}), page } : text,
+    ),
   listDocsTabs: () => ipcRenderer.invoke('win:list'),
   arrangeAllWindows: () => ipcRenderer.invoke('win:arrange-all'),
   gatherWindows: () => ipcRenderer.invoke('win:gather'),

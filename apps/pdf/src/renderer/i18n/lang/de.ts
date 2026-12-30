@@ -463,4 +463,16 @@ export const de = {
   drawCaret: 'Einfügemarke',
   exportImagesJpg: 'Als JPG exportieren',
   exportImagesAllJpg: 'Jede Seite als separate JPG-Datei exportieren',
+  aiScopeOnly: 'Nur Auswahl',
+  aiScopeOnlyOnTitle:
+    'Nur Auswahl ist an: Nur die Auswahl wird gesendet, ohne den Rest des Dokuments und frühere Nachrichten, und nur sie kann geändert werden',
+  aiScopeOnlyOffTitle:
+    'Nur die Auswahl senden: ohne den Rest des Dokuments und frühere Nachrichten; Änderungen bleiben in der Auswahl',
+  aiScopeOnlyQuote: 'Nur Auswahl: {words} Wörter',
+  aiSumScopeBlocked: 'Nicht angewendet: außerhalb der Auswahl',
+  aiRegionTool: 'Bereich für KI auswählen',
+  aiRegionToolTip:
+    'Ziehen Sie ein Rechteck auf der Seite, um seinen Inhalt der KI zu geben; eine gescannte Seite wird als Bild gesendet',
+  aiRegionChip: 'Bereich auf Seite {page}',
+  aiRegionPicture: ' (Bild)',
 }

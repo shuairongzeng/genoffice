@@ -459,4 +459,16 @@ export const vi = {
   drawCaret: 'Dấu chèn',
   exportImagesJpg: 'Xuất thành JPG',
   exportImagesAllJpg: 'Xuất mỗi trang thành một tệp JPG riêng biệt',
+  aiScopeOnly: 'Chỉ vùng chọn',
+  aiScopeOnlyOnTitle:
+    'Đang bật Chỉ vùng chọn: chỉ gửi vùng chọn, không gửi phần còn lại của tài liệu hay các tin nhắn trước, và chỉ vùng chọn được thay đổi',
+  aiScopeOnlyOffTitle:
+    'Chỉ gửi vùng chọn: không gửi phần còn lại của tài liệu hay các tin nhắn trước, và thay đổi nằm trong vùng chọn',
+  aiScopeOnlyQuote: 'Chỉ vùng chọn: {words} từ',
+  aiSumScopeBlocked: 'Không áp dụng: nằm ngoài vùng chọn',
+  aiRegionTool: 'Chọn vùng cho AI',
+  aiRegionToolTip:
+    'Kéo một hình chữ nhật trên trang để đưa nội dung bên trong cho AI; trang quét được gửi dưới dạng ảnh',
+  aiRegionChip: 'Vùng trên trang {page}',
+  aiRegionPicture: ' (ảnh)',
 }

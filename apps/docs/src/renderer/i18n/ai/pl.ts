@@ -216,4 +216,11 @@ export const pl = {
   aiMindMapToggleLayout: 'Zmień układ',
   aiMindMapLayoutTopDown: 'Przełącz na układ od góry do dołu',
   aiMindMapLayoutLeftRight: 'Przełącz na układ od lewej do prawej',
+  aiScopeOnly: 'Tylko zaznaczenie',
+  aiScopeOnlyOnTitle:
+    'Tylko zaznaczenie jest włączone: wysyłane jest tylko zaznaczenie, bez reszty dokumentu i wcześniejszych wiadomości, i tylko ono może zostać zmienione',
+  aiScopeOnlyOffTitle:
+    'Wyślij tylko zaznaczenie: bez reszty dokumentu i wcześniejszych wiadomości; zmiany pozostają w jego obrębie',
+  aiScopeOnlyQuote: 'Tylko zaznaczenie: {words} słów',
+  aiSumScopeBlocked: 'Nie zastosowano: poza zaznaczeniem',
 } satisfies Record<keyof typeof zh, string>

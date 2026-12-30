@@ -462,4 +462,16 @@ export const it = {
   drawCaret: 'Inserimento',
   exportImagesJpg: 'Esporta come JPG',
   exportImagesAllJpg: 'Esporta ogni pagina come JPG separato',
+  aiScopeOnly: 'Solo selezione',
+  aiScopeOnlyOnTitle:
+    'Solo selezione attivo: viene inviata solo la selezione, senza il resto del documento né i messaggi precedenti, e solo essa può essere modificata',
+  aiScopeOnlyOffTitle:
+    'Invia solo la selezione: senza il resto del documento né i messaggi precedenti; le modifiche restano al suo interno',
+  aiScopeOnlyQuote: 'Solo selezione: {words} parole',
+  aiSumScopeBlocked: 'Non applicato: fuori dalla selezione',
+  aiRegionTool: 'Seleziona area per l’IA',
+  aiRegionToolTip:
+    'Trascina un rettangolo sulla pagina per dare all’IA il suo contenuto; una pagina scansionata viene inviata come immagine',
+  aiRegionChip: 'Area a pagina {page}',
+  aiRegionPicture: ' (immagine)',
 }

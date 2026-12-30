@@ -211,4 +211,11 @@ export const th = {
   aiMindMapToggleLayout: 'สลับเลย์เอาต์',
   aiMindMapLayoutTopDown: 'สลับเป็นเลย์เอาต์แบบบนลงล่าง',
   aiMindMapLayoutLeftRight: 'สลับเป็นเลย์เอาต์แบบซ้ายไปขวา',
+  aiScopeOnly: 'เฉพาะส่วนที่เลือก',
+  aiScopeOnlyOnTitle:
+    'เปิดเฉพาะส่วนที่เลือกอยู่: ส่งเฉพาะส่วนที่เลือก โดยไม่มีส่วนอื่นของเอกสารหรือข้อความก่อนหน้า และแก้ไขได้เฉพาะส่วนนั้น',
+  aiScopeOnlyOffTitle:
+    'ส่งเฉพาะส่วนที่เลือก: ไม่มีส่วนอื่นของเอกสารหรือข้อความก่อนหน้า และการแก้ไขอยู่ภายในส่วนที่เลือก',
+  aiScopeOnlyQuote: 'เฉพาะส่วนที่เลือก: {words} คำ',
+  aiSumScopeBlocked: 'ไม่ได้ใช้: อยู่นอกส่วนที่เลือก',
 } satisfies Record<keyof typeof zh, string>

@@ -446,4 +446,14 @@ export const zhTW = {
   drawCaret: '插入符號',
   exportImagesJpg: '匯出為 JPG',
   exportImagesAllJpg: '將全部頁面分別匯出為 JPG',
+  aiScopeOnly: '僅選取內容',
+  aiScopeOnlyOnTitle:
+    '僅選取內容已開啟：只傳送選取的內容，不含文件其餘部分和先前的對話，AI 也只能修改選取部分',
+  aiScopeOnlyOffTitle: '只傳送選取的內容：不含文件其餘部分和先前的對話，修改限定在選取部分',
+  aiScopeOnlyQuote: '僅選取內容 · {words} 字',
+  aiSumScopeBlocked: '未套用：超出選取範圍',
+  aiRegionTool: '為 AI 框選區域',
+  aiRegionToolTip: '在頁面上拖出一個矩形，把其中的內容交給 AI；掃描頁會以圖片傳送',
+  aiRegionChip: '第 {page} 頁的框選區域',
+  aiRegionPicture: '（圖片）',
 }

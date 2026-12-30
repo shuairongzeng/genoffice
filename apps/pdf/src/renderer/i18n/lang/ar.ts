@@ -454,4 +454,16 @@ export const ar = {
   drawCaret: 'علامة الإدراج',
   exportImagesJpg: 'تصدير كـ JPG',
   exportImagesAllJpg: 'تصدير كل صفحة كصورة JPG منفصلة',
+  aiScopeOnly: 'التحديد فقط',
+  aiScopeOnlyOnTitle:
+    'التحديد فقط مُفعّل: يُرسل التحديد وحده دون بقية المستند أو الرسائل السابقة، ولا يمكن تغيير سواه',
+  aiScopeOnlyOffTitle:
+    'أرسل التحديد وحده: دون بقية المستند أو الرسائل السابقة، وتبقى التعديلات داخله',
+  aiScopeOnlyQuote: 'التحديد فقط: {words} كلمة',
+  aiSumScopeBlocked: 'لم يُطبّق: خارج التحديد',
+  aiRegionTool: 'تحديد منطقة للذكاء الاصطناعي',
+  aiRegionToolTip:
+    'اسحب مستطيلًا على الصفحة لتسليم ما بداخله إلى الذكاء الاصطناعي؛ تُرسل الصفحة الممسوحة ضوئيًا كصورة',
+  aiRegionChip: 'منطقة في الصفحة {page}',
+  aiRegionPicture: ' (صورة)',
 }

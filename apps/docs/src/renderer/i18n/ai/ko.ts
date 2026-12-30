@@ -211,4 +211,11 @@ export const ko = {
   aiMindMapToggleLayout: '레이아웃 전환',
   aiMindMapLayoutTopDown: '위에서 아래로 레이아웃으로 전환',
   aiMindMapLayoutLeftRight: '왼쪽에서 오른쪽 레이아웃으로 전환',
+  aiScopeOnly: '선택 영역만',
+  aiScopeOnlyOnTitle:
+    '선택 영역만 켜짐: 선택한 내용만 보내며 문서의 나머지 부분과 이전 메시지는 보내지 않고, 선택한 부분만 변경할 수 있습니다',
+  aiScopeOnlyOffTitle:
+    '선택한 내용만 보내기: 문서의 나머지 부분과 이전 메시지는 제외하고, 변경은 선택 영역 안에서만 합니다',
+  aiScopeOnlyQuote: '선택 영역만: {words}단어',
+  aiSumScopeBlocked: '적용 안 됨: 선택 영역 밖',
 } satisfies Record<keyof typeof zh, string>

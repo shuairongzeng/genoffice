@@ -675,3 +675,11 @@ export function IconLink({ size = 16 }: { size?: number }): ReactElement {
     </Icon>
   )
 }
+
+/** "Select region for AI" (#3164): a dashed region with a spark in its corner */
+export const IconAiRegion = () => (
+  <Icon>
+    <path d="M4.5 8 V5.5 a1 1 0 0 1 1-1 H8 M11 4.5 h2 M16 4.5 h2.5 a1 1 0 0 1 1 1 V8 M19.5 11 v2 M4.5 11 v2 M4.5 16 v2.5 a1 1 0 0 0 1 1 H8 M11 19.5 h2" />
+    <path d="M17.5 14.5 l0.8 1.7 l1.7 0.8 l-1.7 0.8 l-0.8 1.7 l-0.8-1.7 l-1.7-0.8 l1.7-0.8 Z" />
+  </Icon>
+)

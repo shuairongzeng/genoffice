@@ -73,11 +73,23 @@ export interface AgentRunHandle {
   ): () => void
 }
 
+/** per-run options for AgentLoop.run */
+export interface AgentRunOptions {
+  /**
+   * Send this run without the earlier conversation: each model request carries
+   * only this run's user message and its own tool turns. For scoped requests
+   * ("Selection only") whose context is complete on its own; the history is
+   * still kept, so later ordinary runs see the whole conversation.
+   */
+  isolated?: boolean
+}
+
 /** internal bookkeeping behind AgentRunHandle */
 interface RunRecord {
   readonly id: string
   readonly instruction: string
   readonly images?: AgentImage[] | undefined
+  readonly isolated?: boolean | undefined
   readonly done: Promise<AgentRunResult>
   listeners: { [K in keyof AgentHandleEvents]: Set<(payload: AgentHandleEvents[K]) => void> }
   resolveDone: (result: AgentRunResult) => void
@@ -628,6 +640,8 @@ export class AgentLoop<TSnapshot = unknown> {
   private verifyRetryUsed = false
   /** user message of the in-flight run; a failed run rolls it (and everything after) back out of history */
   private runUserMsg: AgentMessage | null = null
+  /** the in-flight run sends only its own messages (see AgentRunOptions.isolated) */
+  private isolatedRun = false
   /** earlier runs' user messages that still carry a skill-context snapshot, each with the bare instruction to rebuild it without */
   private staleContexts: Array<{ msg: AgentMessage; instruction: string }> = []
   /** when the last model request went out (0 = never): the prompt cache is warm for CACHE_WARM_MS after it */
@@ -750,8 +764,8 @@ export class AgentLoop<TSnapshot = unknown> {
    * nothing is dropped. An empty instruction never reaches the model: its
    * handle settles as cancelled straight away.
    */
-  run(instruction: string, images?: AgentImage[]): AgentRunHandle {
-    const record = this.createRunRecord(instruction, images)
+  run(instruction: string, images?: AgentImage[], options?: AgentRunOptions): AgentRunHandle {
+    const record = this.createRunRecord(instruction, images, options)
     if (!instruction) {
       this.settleRecordDone(record, { text: '', cancelled: true, turnLimit: false })
       return this.handleOf(record)
@@ -764,7 +778,11 @@ export class AgentLoop<TSnapshot = unknown> {
     return this.handleOf(record)
   }
 
-  private createRunRecord(instruction: string, images?: AgentImage[]): RunRecord {
+  private createRunRecord(
+    instruction: string,
+    images?: AgentImage[],
+    options?: AgentRunOptions,
+  ): RunRecord {
     let resolveDone!: (result: AgentRunResult) => void
     let rejectDone!: (error: Error) => void
     const done = new Promise<AgentRunResult>((resolve, reject) => {
@@ -777,6 +795,7 @@ export class AgentLoop<TSnapshot = unknown> {
       id: `run-${++this.runSeq}`,
       instruction,
       ...(images?.length ? { images } : {}),
+      ...(options?.isolated ? { isolated: true } : {}),
       done,
       listeners: {
         text: new Set(),
@@ -842,6 +861,7 @@ export class AgentLoop<TSnapshot = unknown> {
   private startRun(record: RunRecord): void {
     this.activeRun = record
     this.running = true
+    this.isolatedRun = record.isolated === true
     this.cancelled = false
     this.turns = 0
     this.finalizing = false
@@ -869,8 +889,11 @@ export class AgentLoop<TSnapshot = unknown> {
       // no fresh snapshot to supersede the old ones: they must not stay in view
       this.foldStaleContexts(!fresh)
       // an unfolded earlier snapshot is still in view: the model must not address the document by it
+      // (an isolated run sends none of them)
       const context =
-        fresh && this.staleContexts.length > 0 ? `${CONTEXT_SUPERSEDES_NOTE}\n${fresh}` : fresh
+        fresh && this.staleContexts.length > 0 && !this.isolatedRun
+          ? `${CONTEXT_SUPERSEDES_NOTE}\n${fresh}`
+          : fresh
       const userMsg: AgentMessage = {
         role: 'user',
         text: this.formatUser(record.instruction, context),
@@ -1268,6 +1291,7 @@ export class AgentLoop<TSnapshot = unknown> {
     this.pendingTurn = null
     this.history = []
     this.runUserMsg = null
+    this.isolatedRun = false
     this.staleContexts = []
     this.lastRequestAt = 0
     // the runs die with the conversation: the active one settles as cancelled
@@ -1372,6 +1396,20 @@ export class AgentLoop<TSnapshot = unknown> {
     this.history = next
   }
 
+  /**
+   * The messages a model request carries: the whole history, or for an
+   * isolated run only its own user message and the turns after it. The
+   * history itself keeps everything, so the next ordinary run sees the
+   * conversation, the isolated exchange included.
+   */
+  private requestMessages(): AgentMessage[] {
+    if (this.isolatedRun && this.runUserMsg) {
+      const start = this.history.lastIndexOf(this.runUserMsg)
+      if (start >= 0) return this.history.slice(start)
+    }
+    return [...this.history]
+  }
+
   private startTurn(retriesUsed = 0): void {
     // a paused run holds between turns: keep the retry budget, wait for resume
     if (this.holdTurns && this.running) {
@@ -1396,7 +1434,7 @@ export class AgentLoop<TSnapshot = unknown> {
             runtimePreamble() +
             this.options.skill.systemPrompt +
             (this.options.systemSuffix?.() ?? ''),
-          messages: [...this.history],
+          messages: this.requestMessages(),
           tools: this.finalizing ? [] : this.options.skill.tools,
         },
         {

@@ -47,6 +47,7 @@ import {
   AiTypingIndicator,
   AiUsageChip,
   addTokenUsage,
+  aiReplyStyleSuffix,
   createFileNav,
   copyMarkdownRich,
   Markdown,
@@ -588,7 +589,7 @@ export function AiPanel({
         createSearchSkill(),
       ]),
       captureSnapshot: () => depsRef.current.getSnapshot(),
-      systemSuffix: () => aiLangDirective(langRef.current),
+      systemSuffix: () => aiReplyStyleSuffix(() => aiLangDirective(langRef.current)),
       events: {
         onText: (text) => {
           // showStreaming off: hold the bubble pending (typing indicator) and
@@ -997,8 +998,8 @@ export function AiPanel({
     },
   }
   // [name](filenav:///abs/path) citations open the cited file in its own app
-  const fileNav = createFileNav((path, text) => {
-    void window.markdownApi.openSourcePath(path, text)
+  const fileNav = createFileNav((path, text, page) => {
+    void window.markdownApi.openSourcePath(path, text, page)
   })
 
   /** submit every still-anchored queued edit as one batch run */
@@ -1402,6 +1403,7 @@ export function AiPanel({
         )}
         {slash.element}
         <AiComposer
+          replyStyleLang={lang}
           queueStrip={
             <AiQueueStrip
               items={msgQueue.queued}

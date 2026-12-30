@@ -84,7 +84,12 @@ import { installDropOpenBridge } from '@genoffice/electron-utils/drop-open'
 
 const desktopApi: DesktopApi = {
   getLanguage: () => ipcRenderer.invoke('app:get-language'),
-  openSourcePath: (path: string, text?: string) => ipcRenderer.invoke('home:open-path', path, text),
+  openSourcePath: (path: string, text?: string, page?: number) =>
+    ipcRenderer.invoke(
+      'home:open-path',
+      path,
+      page !== undefined ? { ...(text ? { text } : {}), page } : text,
+    ),
   getAiDockState: () => ipcRenderer.invoke('home:ai-dock-get'),
   onAiDockChanged(handler) {
     const listener = (_event: Electron.IpcRendererEvent, state: {

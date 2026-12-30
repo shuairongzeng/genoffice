@@ -459,4 +459,16 @@ export const ms = {
   drawCaret: 'Tanda sisipan',
   exportImagesJpg: 'Eksport sebagai JPG',
   exportImagesAllJpg: 'Eksport setiap halaman sebagai fail JPG berasingan',
+  aiScopeOnly: 'Pilihan sahaja',
+  aiScopeOnlyOnTitle:
+    'Pilihan sahaja dihidupkan: hanya pilihan dihantar, tanpa bahagian lain dokumen atau mesej terdahulu, dan hanya ia boleh diubah',
+  aiScopeOnlyOffTitle:
+    'Hantar pilihan sahaja: tanpa bahagian lain dokumen atau mesej terdahulu, dan suntingan kekal di dalamnya',
+  aiScopeOnlyQuote: 'Pilihan sahaja: {words} perkataan',
+  aiSumScopeBlocked: 'Tidak digunakan: di luar pilihan',
+  aiRegionTool: 'Pilih kawasan untuk AI',
+  aiRegionToolTip:
+    'Seret segi empat tepat pada halaman untuk memberikan kandungannya kepada AI; halaman imbasan dihantar sebagai gambar',
+  aiRegionChip: 'Kawasan pada halaman {page}',
+  aiRegionPicture: ' (gambar)',
 }

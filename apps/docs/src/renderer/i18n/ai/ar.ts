@@ -211,4 +211,11 @@ export const ar = {
   aiMindMapToggleLayout: 'تبديل التخطيط',
   aiMindMapLayoutTopDown: 'التبديل إلى التخطيط من أعلى إلى أسفل',
   aiMindMapLayoutLeftRight: 'التبديل إلى التخطيط من اليسار إلى اليمين',
+  aiScopeOnly: 'التحديد فقط',
+  aiScopeOnlyOnTitle:
+    'التحديد فقط مُفعّل: يُرسل التحديد وحده دون بقية المستند أو الرسائل السابقة، ولا يمكن تغيير سواه',
+  aiScopeOnlyOffTitle:
+    'أرسل التحديد وحده: دون بقية المستند أو الرسائل السابقة، وتبقى التعديلات داخله',
+  aiScopeOnlyQuote: 'التحديد فقط: {words} كلمة',
+  aiSumScopeBlocked: 'لم يُطبّق: خارج التحديد',
 } satisfies Record<keyof typeof zh, string>

@@ -457,4 +457,16 @@ export const ja = {
   drawCaret: 'キャレット',
   exportImagesJpg: 'JPG を書き出す',
   exportImagesAllJpg: '各ページを個別の JPG として書き出す',
+  aiScopeOnly: '選択範囲のみ',
+  aiScopeOnlyOnTitle:
+    '選択範囲のみ: 選択範囲だけを送信し、文書の他の部分やこれまでのメッセージは含めません。変更できるのも選択範囲だけです',
+  aiScopeOnlyOffTitle:
+    '選択範囲だけを送信: 文書の他の部分やこれまでのメッセージは含めず、変更は選択範囲内に限られます',
+  aiScopeOnlyQuote: '選択範囲のみ: {words} 語',
+  aiSumScopeBlocked: '未適用: 選択範囲外',
+  aiRegionTool: 'AI 用に範囲を選択',
+  aiRegionToolTip:
+    'ページ上で四角形をドラッグして、その中身を AI に渡します。スキャンしたページは画像として送信されます',
+  aiRegionChip: '{page} ページの選択範囲',
+  aiRegionPicture: '（画像）',
 }
