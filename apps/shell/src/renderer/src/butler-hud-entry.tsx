@@ -597,6 +597,15 @@ export function ButlerHudEntry(): React.JSX.Element {
         silenceMs: voiceConfigRef.current.vadSilenceMs,
         maxDurationMs: COMMAND_LISTEN_MAX_MS,
         shouldSuppress: () => isButlerSpeakingOrEchoGuard() || arbitrationRef.current.ttsSpeaking,
+        bargeIn: {
+          enabled: true,
+          onBargeIn: () => {
+            arbitrationRef.current = { ...arbitrationRef.current, ttsSpeaking: false }
+            setArbitration((prev) => (prev.ttsSpeaking ? { ...prev, ttsSpeaking: false } : prev))
+            clearReplyFallbackTimer()
+            awaitingReplyRef.current = false
+          },
+        },
         onVoiceActivity: (speaking) => {
           if (!aliveRef.current || listenSessionRef.current !== session) return
           if (speaking) {

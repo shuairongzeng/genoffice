@@ -454,6 +454,10 @@ function positiveFinite(value: number | undefined, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback
 }
 
+function nonNegativeFinite(value: number | undefined, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback
+}
+
 function concatInt16Chunks(chunks: readonly Int16Array[], maxSamples?: number): Int16Array {
   let total = 0
   for (const chunk of chunks) {
@@ -731,6 +735,151 @@ export class AdaptiveVadDetector {
     this.preRollTotal = 0
     this.noiseFloor = 0
     this.hasNoiseSample = false
+  }
+}
+
+export interface BargeInDetectorOptions {
+  readonly echoCooldownMs?: number
+  readonly retriggerCooldownMs?: number
+  readonly minRmsThreshold?: number
+  readonly noiseMultiplier?: number
+  readonly consecutiveFrames?: number
+}
+
+export interface BargeInEvalResult {
+  readonly triggered: boolean
+  readonly suppressedByCooldown: boolean
+  readonly rms: number
+  readonly threshold: number
+  readonly consecutiveHits: number
+}
+
+/**
+ * Echo-safe speech barge-in detector used during active TTS playback.
+ * Applies an initial echo-suppression cooldown when playback starts, tracks an
+ * adaptive threshold above room noise floor, and requires consecutive voiced
+ * frames before firing so speaker transients and key clicks never false-trigger.
+ */
+export class BargeInDetector {
+  readonly echoCooldownMs: number
+  readonly retriggerCooldownMs: number
+  readonly minRmsThreshold: number
+  readonly noiseMultiplier: number
+  readonly consecutiveFrames: number
+
+  private noiseFloor = 0.004
+  private hasNoiseSample = false
+  private ttsStartedAtMs: number | null = null
+  private lastTriggerAtMs = -Infinity
+  private consecutiveHits = 0
+  private triggerCount = 0
+
+  constructor(options: BargeInDetectorOptions = {}) {
+    this.echoCooldownMs = nonNegativeFinite(options.echoCooldownMs, 350)
+    this.retriggerCooldownMs = nonNegativeFinite(options.retriggerCooldownMs, 600)
+    this.minRmsThreshold = positiveFinite(options.minRmsThreshold, 0.045)
+    this.noiseMultiplier = positiveFinite(options.noiseMultiplier, 4.2)
+    this.consecutiveFrames = Math.max(
+      1,
+      Math.round(positiveFinite(options.consecutiveFrames, 2)),
+    )
+  }
+
+  get currentThreshold(): number {
+    return Math.max(this.minRmsThreshold, this.noiseFloor * this.noiseMultiplier)
+  }
+
+  get totalTriggers(): number {
+    return this.triggerCount
+  }
+
+  notifyTtsStart(nowMs: number): void {
+    this.ttsStartedAtMs = Number.isFinite(nowMs) ? nowMs : 0
+    this.consecutiveHits = 0
+  }
+
+  notifyTtsStop(): void {
+    this.ttsStartedAtMs = null
+    this.consecutiveHits = 0
+  }
+
+  evaluate(pcm: Int16Array, nowMs: number): BargeInEvalResult {
+    const rms = computeRms(pcm)
+    return this.evaluateRms(rms, nowMs)
+  }
+
+  evaluateRms(rawRms: number, nowMs: number): BargeInEvalResult {
+    const rms = Number.isFinite(rawRms) && rawRms > 0 ? rawRms : 0
+    const ts = Number.isFinite(nowMs) ? nowMs : 0
+    const threshold = this.currentThreshold
+
+    const inEchoCooldown =
+      this.ttsStartedAtMs !== null && ts - this.ttsStartedAtMs < this.echoCooldownMs
+    const inRetriggerCooldown = ts - this.lastTriggerAtMs < this.retriggerCooldownMs
+
+    if (inEchoCooldown || inRetriggerCooldown) {
+      this.consecutiveHits = 0
+      return {
+        triggered: false,
+        suppressedByCooldown: true,
+        rms,
+        threshold,
+        consecutiveHits: 0,
+      }
+    }
+
+    if (rms >= threshold) {
+      this.consecutiveHits += 1
+      if (this.consecutiveHits >= this.consecutiveFrames) {
+        this.consecutiveHits = 0
+        this.lastTriggerAtMs = ts
+        this.triggerCount += 1
+        return {
+          triggered: true,
+          suppressedByCooldown: false,
+          rms,
+          threshold,
+          consecutiveHits: this.consecutiveFrames,
+        }
+      }
+      return {
+        triggered: false,
+        suppressedByCooldown: false,
+        rms,
+        threshold,
+        consecutiveHits: this.consecutiveHits,
+      }
+    }
+
+    // Update ambient noise floor slowly using only sub-threshold frames.
+    this.consecutiveHits = 0
+    if (!this.hasNoiseSample) {
+      this.noiseFloor = Math.min(MAX_ADAPTIVE_NOISE_FLOOR, rms)
+      this.hasNoiseSample = true
+    } else {
+      const alpha = rms < this.noiseFloor ? 0.14 : 0.02
+      this.noiseFloor = Math.min(
+        MAX_ADAPTIVE_NOISE_FLOOR,
+        this.noiseFloor * (1 - alpha) + rms * alpha,
+      )
+    }
+
+    return {
+      triggered: false,
+      suppressedByCooldown: false,
+      rms,
+      threshold,
+      consecutiveHits: 0,
+    }
+  }
+
+  reset(): void {
+    this.noiseFloor = 0.004
+    this.hasNoiseSample = false
+    this.ttsStartedAtMs = null
+    this.lastTriggerAtMs = -Infinity
+    this.consecutiveHits = 0
+    this.triggerCount = 0
   }
 }
 

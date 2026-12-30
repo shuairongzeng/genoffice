@@ -237,6 +237,8 @@ export interface ButlerVoiceProbeRequest {
 export interface ButlerVoiceProbeResult {
   readonly ok: boolean
   readonly latencyMs: number
+  readonly httpStatus?: number
+  readonly contentType?: string
   readonly sttModels: readonly string[]
   readonly ttsModels: readonly string[]
   readonly voices: readonly string[]
@@ -272,6 +274,7 @@ export interface ButlerTtsStartRequest {
   readonly voice?: string
   readonly speed?: number
   readonly instructions?: string
+  readonly allowConcurrent?: boolean
   readonly configOverride?: Partial<ButlerVoiceConfig>
 }
 

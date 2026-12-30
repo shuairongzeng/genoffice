@@ -1801,6 +1801,18 @@ export function ButlerDeskView({
         continuous: false,
         silenceMs: voiceConfigRef.current.vadSilenceMs,
         shouldSuppress: () => isButlerSpeakingOrEchoGuard() || arbitrationRef.current.ttsSpeaking,
+        bargeIn: {
+          enabled: true,
+          onBargeIn: () => {
+            // Optimistically clear stale arbitration state so the very next audio
+            // frame after barge-in is never re-suppressed before IPC echo arrives.
+            arbitrationRef.current = { ...arbitrationRef.current, ttsSpeaking: false }
+            setArbitration((prev) => (prev.ttsSpeaking ? { ...prev, ttsSpeaking: false } : prev))
+            manualEntrySpeakRef.current = false
+            deskAwaitingReplyRef.current = false
+            clearDeskSpeechStartTimer()
+          },
+        },
         onVoiceActivity: (speaking) => {
           if (!aliveRef.current || !micListeningRef.current) return
           if (speaking) {
@@ -2010,6 +2022,8 @@ export function ButlerDeskView({
     setMicLevel(0)
     handle?.stop(false)
     stopButlerSpeech()
+    arbitrationRef.current = { ...arbitrationRef.current, ttsSpeaking: false }
+    setArbitration((prev) => (prev.ttsSpeaking ? { ...prev, ttsSpeaking: false } : prev))
     deskMicReportedRef.current = false
     if (!micTranscribingRef.current) {
       getAiOfficeApi()?.reportButlerVoiceArbitration?.({
@@ -2234,6 +2248,29 @@ export function ButlerDeskView({
     },
     [steerDrafts, steeringTaskIds],
   )
+
+  useEffect(() => {
+    const onWindowKeyDown = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
+      if (deskConvoActiveRef.current || micListeningRef.current) {
+        e.preventDefault()
+        handleHangupDeskLive()
+        return
+      }
+      if (getButlerSpeechState().speaking || arbitrationRef.current.ttsSpeaking) {
+        e.preventDefault()
+        manualEntrySpeakRef.current = false
+        deskAwaitingReplyRef.current = false
+        arbitrationRef.current = { ...arbitrationRef.current, ttsSpeaking: false }
+        setArbitration((prev) => (prev.ttsSpeaking ? { ...prev, ttsSpeaking: false } : prev))
+        stopButlerSpeech()
+      }
+    }
+    window.addEventListener('keydown', onWindowKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onWindowKeyDown)
+    }
+  }, [handleHangupDeskLive])
 
   return (
     <div className="butler-desk" ref={rootRef} data-testid="butler-desk-view">
