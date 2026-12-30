@@ -11,7 +11,13 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import type { ButlerBriefing } from '../../shared/butler-api'
+import type {
+  ButlerBriefing,
+  ButlerBriefingItem,
+  ButlerBriefingKind,
+  ButlerBriefingRef,
+  ButlerPartOfDay,
+} from '../../shared/butler-api'
 import {
   DEFAULT_BUTLER_AUTOPILOT_CONFIG,
   normalizeButlerAutopilotConfig,
@@ -31,9 +37,19 @@ const BUTLER_AUTOPILOT_FILENAME = 'butler-autopilot.json'
 const MAX_HISTORY_RECORDS = 10
 const MAX_SUMMARY_LEN = 420
 const DEFAULT_TICK_INTERVAL_MS = 30_000
+const MAX_MORNING_RETRIES_PER_DAY = 3
+const MORNING_RETRY_BACKOFF_MS = 15 * 60_000
 const SIR_LEFTOVER_RE = /(?:^|[\s,，。！？!?])[，,]?\s*\bsir\b[，,]?/gi
 const VALID_TRIGGERS = new Set<ButlerAutopilotTrigger>(['manual', 'morning', 'periodic'])
 const VALID_STATUSES = new Set<ButlerAutopilotRunStatus>(['running', 'done', 'cancelled', 'error'])
+const VALID_PARTS_OF_DAY = new Set<ButlerPartOfDay>(['morning', 'afternoon', 'evening', 'night'])
+const VALID_BRIEFING_KINDS = new Set<ButlerBriefingKind>([
+  'tasks-waiting',
+  'tasks-failed',
+  'tasks-done',
+  'todos-open',
+  'recent-docs',
+])
 
 interface PersistedAutopilotFile {
   readonly version: 1
@@ -146,6 +162,71 @@ function computeNextPeriodicAt(config: ButlerAutopilotConfig, nowMs: number): nu
   return Math.max(nowMs, config.lastPeriodicAt + intervalMs)
 }
 
+function normalizeBriefingRef(raw: unknown): ButlerBriefingRef | null {
+  if (!isPlainRecord(raw)) return null
+  if (typeof raw.label !== 'string') return null
+  const label = clipSummary(raw.label)
+  if (!label) return null
+  if (raw.type === 'file' && typeof raw.path === 'string' && raw.path.trim().length > 0) {
+    return { type: 'file', path: raw.path.trim(), label }
+  }
+  if (raw.type === 'todo' && typeof raw.id === 'string' && raw.id.trim().length > 0) {
+    return { type: 'todo', id: raw.id.trim(), label }
+  }
+  if (
+    raw.type === 'session' &&
+    typeof raw.sessionKey === 'string' &&
+    raw.sessionKey.trim().length > 0
+  ) {
+    return { type: 'session', sessionKey: raw.sessionKey.trim(), label }
+  }
+  return null
+}
+
+function normalizeBriefing(raw: unknown): ButlerBriefing | null {
+  if (!isPlainRecord(raw) || !Array.isArray(raw.items)) return null
+  if (typeof raw.dayKey !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw.dayKey)) return null
+  if (
+    typeof raw.partOfDay !== 'string' ||
+    !VALID_PARTS_OF_DAY.has(raw.partOfDay as ButlerPartOfDay)
+  ) {
+    return null
+  }
+  const items: ButlerBriefingItem[] = []
+  for (const rawItem of raw.items) {
+    if (!isPlainRecord(rawItem)) continue
+    if (
+      typeof rawItem.kind !== 'string' ||
+      !VALID_BRIEFING_KINDS.has(rawItem.kind as ButlerBriefingKind)
+    ) {
+      continue
+    }
+    if (
+      typeof rawItem.count !== 'number' ||
+      !Number.isFinite(rawItem.count) ||
+      rawItem.count < 0
+    ) {
+      continue
+    }
+    if (!Array.isArray(rawItem.refs)) continue
+    const refs: ButlerBriefingRef[] = []
+    for (const rawRef of rawItem.refs) {
+      const normalizedRef = normalizeBriefingRef(rawRef)
+      if (normalizedRef) refs.push(normalizedRef)
+    }
+    items.push({
+      kind: rawItem.kind as ButlerBriefingKind,
+      count: Math.floor(rawItem.count),
+      refs,
+    })
+  }
+  return {
+    dayKey: raw.dayKey,
+    partOfDay: raw.partOfDay as ButlerPartOfDay,
+    items,
+  }
+}
+
 function normalizeHistoryRecord(raw: unknown): ButlerAutopilotRunRecord | null {
   if (!isPlainRecord(raw)) return null
   const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 80) : ''
@@ -168,10 +249,7 @@ function normalizeHistoryRecord(raw: unknown): ButlerAutopilotRunRecord | null {
       : settledStatus === 'cancelled'
         ? startedAt
         : null
-  const briefing =
-    raw.briefing && isPlainRecord(raw.briefing) && Array.isArray(raw.briefing.items)
-      ? (raw.briefing as unknown as ButlerBriefing)
-      : null
+  const briefing = normalizeBriefing(raw.briefing)
   const summaryText = typeof raw.summaryText === 'string' ? clipSummary(raw.summaryText) : ''
   const toCount = (v: unknown): number =>
     typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0
@@ -306,6 +384,9 @@ export function createButlerAutopilotService(deps: ButlerAutopilotDeps): ButlerA
   let timer: ReturnType<typeof setInterval> | null = null
   let disposed = false
   let persistChain: Promise<void> = Promise.resolve()
+  let morningFailureDayKey: string | null = null
+  let morningFailureCount = 0
+  let lastMorningFailureAt = 0
 
   let inFlight: {
     readonly id: string
@@ -524,6 +605,9 @@ export function createButlerAutopilotService(deps: ButlerAutopilotDeps): ButlerA
       const finishedAt = nowFn()
       if (trigger === 'morning') {
         config = { ...config, lastMorningDayKey: formatLocalDayKey(startedAt) }
+        morningFailureDayKey = null
+        morningFailureCount = 0
+        lastMorningFailureAt = 0
       } else if (trigger === 'periodic') {
         config = { ...config, lastPeriodicAt: startedAt }
       }
@@ -575,6 +659,16 @@ export function createButlerAutopilotService(deps: ButlerAutopilotDeps): ButlerA
       }
 
       const errorMsg = clipSummary(err instanceof Error ? err.message : String(err ?? 'Autopilot error'))
+      if (trigger === 'morning') {
+        const failDayKey = formatLocalDayKey(startedAt)
+        if (morningFailureDayKey === failDayKey) {
+          morningFailureCount += 1
+        } else {
+          morningFailureDayKey = failDayKey
+          morningFailureCount = 1
+        }
+        lastMorningFailureAt = nowFn()
+      }
       const errorRecord: ButlerAutopilotRunRecord = {
         id: runId,
         trigger,
@@ -617,7 +711,13 @@ export function createButlerAutopilotService(deps: ButlerAutopilotDeps): ButlerA
     const morningSlot = new Date(nowMs)
     morningSlot.setHours(hour, minute, 0, 0)
     if (config.lastMorningDayKey !== todayKey && nowMs >= morningSlot.getTime()) {
-      return runNow({ trigger: 'morning' })
+      const retryBlocked =
+        morningFailureDayKey === todayKey &&
+        (morningFailureCount >= MAX_MORNING_RETRIES_PER_DAY ||
+          nowMs - lastMorningFailureAt < MORNING_RETRY_BACKOFF_MS)
+      if (!retryBlocked) {
+        return runNow({ trigger: 'morning' })
+      }
     }
 
     if (config.periodicIntervalMinutes > 0) {

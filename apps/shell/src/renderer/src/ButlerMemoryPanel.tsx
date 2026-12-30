@@ -10,11 +10,13 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import type { ButlerBriefingItem, ButlerBriefingRef } from '../../shared/butler-api'
 import type { ButlerMemoryEntry, ButlerMemoryKind } from '../../shared/butler-orchestrator-api'
 import {
   BUTLER_ACTIVE_CONTEXT_MAX_EXCERPT_CHARS,
   BUTLER_ACTIVE_CONTEXT_MIN_EXCERPT_CHARS,
   BUTLER_AUTOPILOT_ALLOWED_INTERVALS,
+  BUTLER_MEMORY_MAX_IMPORT_BYTES,
   BUTLER_MEMORY_MAX_QUERY_LEN,
   DEFAULT_BUTLER_ACTIVE_CONTEXT_CONFIG,
   DEFAULT_BUTLER_AUTOPILOT_CONFIG,
@@ -26,6 +28,8 @@ import {
   type ButlerMemoryStats,
 } from '../../shared/butler-v2-api'
 import type { HomeApi } from '../../shared/home-api'
+import { getButlerV2Strings } from './butler-v2-strings'
+import { useI18n } from './locale'
 import './butler-v2-panel.css'
 
 export type ButlerV2Tab = 'memory' | 'autopilot' | 'context'
@@ -35,12 +39,19 @@ export interface ButlerV2DrawerProps {
   readonly initialTab?: ButlerV2Tab
   readonly onClose: () => void
   readonly onMemoryCountChanged?: (count: number) => void
+  readonly onContextEnabledChanged?: (enabled: boolean) => void
   readonly onOpenFile?: (filePath: string) => void
 }
 
 function getApi(): Partial<HomeApi> | undefined {
   if (typeof window === 'undefined') return undefined
   return window.aiOffice as Partial<HomeApi> | undefined
+}
+
+function formatError(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message.trim().length > 0) return err.message
+  if (typeof err === 'string' && err.trim().length > 0) return err
+  return fallback
 }
 
 function formatTime(ts: number | null): string {
@@ -62,6 +73,9 @@ export function ButlerMemoryPanel({
 }: {
   readonly onMemoryCountChanged?: (count: number) => void
 }): React.JSX.Element {
+  const { lang } = useI18n()
+  const s = getButlerV2Strings(lang)
+
   const [memories, setMemories] = useState<readonly ButlerMemoryEntry[]>([])
   const [stats, setStats] = useState<ButlerMemoryStats>(EMPTY_BUTLER_MEMORY_STATS)
   const [query, setQuery] = useState('')
@@ -83,14 +97,16 @@ export function ButlerMemoryPanel({
   const [importOverwrite, setImportOverwrite] = useState(false)
   const [importing, setImporting] = useState(false)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const listRequestSeqRef = useRef(0)
 
   const loadList = useCallback(
     async (opts?: { readonly q?: string; readonly filter?: ButlerMemoryKind | 'all' | 'pinned' }) => {
       const api = getApi()
       if (typeof api?.butlerMemoryList !== 'function') {
-        setNotice({ kind: 'warn', text: 'Memory manager API is unavailable.' })
+        setNotice({ kind: 'warn', text: s.memoryApiUnavailable })
         return
       }
+      const seq = (listRequestSeqRef.current += 1)
       const activeQuery = (opts?.q ?? query).slice(0, BUTLER_MEMORY_MAX_QUERY_LEN + 20)
       const activeFilter = opts?.filter ?? kindFilter
       setLoading(true)
@@ -103,6 +119,8 @@ export function ButlerMemoryPanel({
               ? { kind: activeFilter }
               : {}),
         })
+        // Ignore stale out-of-order responses from earlier search queries.
+        if (seq !== listRequestSeqRef.current) return
         if (!res.ok) {
           setNotice({ kind: 'error', text: res.error || 'Failed to load memories.' })
           return
@@ -112,15 +130,15 @@ export function ButlerMemoryPanel({
         setQueryTruncated(res.queryTruncated === true)
         onMemoryCountChanged?.(res.stats.total)
       } catch (err) {
-        setNotice({
-          kind: 'error',
-          text: err instanceof Error ? err.message : 'Failed to load memories.',
-        })
+        if (seq !== listRequestSeqRef.current) return
+        setNotice({ kind: 'error', text: formatError(err, 'Failed to load memories.') })
       } finally {
-        setLoading(false)
+        if (seq === listRequestSeqRef.current) {
+          setLoading(false)
+        }
       }
     },
-    [kindFilter, onMemoryCountChanged, query],
+    [kindFilter, onMemoryCountChanged, query, s.memoryApiUnavailable],
   )
 
   useEffect(() => {
@@ -151,6 +169,8 @@ export function ButlerMemoryPanel({
         return
       }
       await loadList()
+    } catch (err) {
+      setNotice({ kind: 'error', text: formatError(err, 'Failed to toggle pin.') })
     } finally {
       setSavingId(null)
     }
@@ -161,7 +181,7 @@ export function ButlerMemoryPanel({
     const api = getApi()
     if (typeof api?.butlerMemoryUpdate !== 'function') return
     if (!editTitle.trim() || !editSummary.trim()) {
-      setNotice({ kind: 'error', text: 'Title and summary cannot be empty.' })
+      setNotice({ kind: 'error', text: s.memoryEmptyError })
       return
     }
     setSavingId(editingId)
@@ -182,8 +202,10 @@ export function ButlerMemoryPanel({
         return
       }
       setEditingId(null)
-      setNotice({ kind: 'ok', text: 'Memory saved.' })
+      setNotice({ kind: 'ok', text: s.memorySaved })
       await loadList()
+    } catch (err) {
+      setNotice({ kind: 'error', text: formatError(err, 'Failed to update memory.') })
     } finally {
       setSavingId(null)
     }
@@ -201,8 +223,10 @@ export function ButlerMemoryPanel({
       }
       setConfirmDeleteId(null)
       if (editingId === id) setEditingId(null)
-      setNotice({ kind: 'ok', text: 'Memory deleted.' })
+      setNotice({ kind: 'ok', text: s.memoryDeleted })
       await loadList()
+    } catch (err) {
+      setNotice({ kind: 'error', text: formatError(err, 'Failed to delete memory.') })
     } finally {
       setSavingId(null)
     }
@@ -211,21 +235,25 @@ export function ButlerMemoryPanel({
   const handleExport = async (): Promise<void> => {
     const api = getApi()
     if (typeof api?.butlerMemoryExport !== 'function') return
-    const res = await api.butlerMemoryExport()
-    if (!res.ok || !res.json) {
-      setNotice({ kind: 'error', text: res.error || 'Export failed.' })
-      return
+    try {
+      const res = await api.butlerMemoryExport()
+      if (!res.ok || !res.json) {
+        setNotice({ kind: 'error', text: res.error || 'Export failed.' })
+        return
+      }
+      const blob = new Blob([res.json], { type: 'application/json;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `butler-memories-${new Date().toISOString().slice(0, 10)}.json`
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(url)
+      setNotice({ kind: 'ok', text: `Exported ${res.count} (${res.byteLength} B).` })
+    } catch (err) {
+      setNotice({ kind: 'error', text: formatError(err, 'Export failed.') })
     }
-    const blob = new Blob([res.json], { type: 'application/json;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `butler-memories-${new Date().toISOString().slice(0, 10)}.json`
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    URL.revokeObjectURL(url)
-    setNotice({ kind: 'ok', text: `Exported ${res.count} memories (${res.byteLength} B).` })
   }
 
   const handleImportSubmit = async (): Promise<void> => {
@@ -249,6 +277,8 @@ export function ButlerMemoryPanel({
         text: `Imported ${res.imported}, updated ${res.updated}, skipped ${res.skipped}, rejected ${res.rejected}. Total: ${res.total}.`,
       })
       await loadList()
+    } catch (err) {
+      setNotice({ kind: 'error', text: formatError(err, 'Import failed.') })
     } finally {
       setImporting(false)
     }
@@ -256,9 +286,17 @@ export function ButlerMemoryPanel({
 
   const handleImportFile = async (file: File | undefined): Promise<void> => {
     if (!file) return
-    const text = await file.text()
-    setImportJson(text)
-    setImportOpen(true)
+    if (file.size > BUTLER_MEMORY_MAX_IMPORT_BYTES) {
+      setNotice({ kind: 'error', text: s.memoryFileTooLarge })
+      return
+    }
+    try {
+      const text = await file.text()
+      setImportJson(text)
+      setImportOpen(true)
+    } catch (err) {
+      setNotice({ kind: 'error', text: formatError(err, 'Failed to read backup file.') })
+    }
   }
 
   return (
@@ -269,7 +307,7 @@ export function ButlerMemoryPanel({
           className="bv2-search"
           data-testid="bv2-memory-search"
           value={query}
-          placeholder="Search memories (title, summary, keyword)..."
+          placeholder={s.searchPlaceholder}
           onChange={(e) => setQuery(e.target.value)}
         />
         <button
@@ -278,7 +316,7 @@ export function ButlerMemoryPanel({
           data-testid="bv2-memory-export-btn"
           onClick={() => void handleExport()}
         >
-          Export JSON
+          {s.exportJson}
         </button>
         <button
           type="button"
@@ -286,7 +324,7 @@ export function ButlerMemoryPanel({
           data-testid="bv2-memory-import-toggle"
           onClick={() => setImportOpen((prev) => !prev)}
         >
-          Import JSON
+          {s.importJson}
         </button>
         <input
           ref={fileInputRef}
@@ -303,11 +341,11 @@ export function ButlerMemoryPanel({
       <div className="bv2-pills" role="tablist" aria-label="Memory filters">
         {(
           [
-            ['all', `All (${stats.total})`],
-            ['pinned', `Pinned (${stats.pinned})`],
-            ['mission', `Mission (${stats.mission})`],
-            ['conversation', `Chat (${stats.conversation})`],
-            ['fact', `Fact (${stats.fact})`],
+            ['all', `${s.filterAll} (${stats.total})`],
+            ['pinned', `${s.filterPinned} (${stats.pinned})`],
+            ['mission', `${s.filterMission} (${stats.mission})`],
+            ['conversation', `${s.filterChat} (${stats.conversation})`],
+            ['fact', `${s.filterFact} (${stats.fact})`],
           ] as const
         ).map(([key, label]) => (
           <button
@@ -323,9 +361,7 @@ export function ButlerMemoryPanel({
       </div>
 
       {queryTruncated && (
-        <div className="bv2-notice is-warn">
-          Search query truncated to {BUTLER_MEMORY_MAX_QUERY_LEN} characters.
-        </div>
+        <div className="bv2-notice is-warn">{s.queryTruncated}</div>
       )}
 
       {notice && (
@@ -341,13 +377,13 @@ export function ButlerMemoryPanel({
       {importOpen && (
         <div className="bv2-card" data-testid="bv2-memory-import-box">
           <div className="bv2-row">
-            <strong>Import Memory Backup (JSON)</strong>
+            <strong>{s.importTitle}</strong>
             <button
               type="button"
               className="bv2-btn is-compact"
               onClick={() => fileInputRef.current?.click()}
             >
-              Choose file…
+              {s.chooseFile}
             </button>
           </div>
           <textarea
@@ -359,7 +395,7 @@ export function ButlerMemoryPanel({
             onChange={(e) => setImportJson(e.target.value)}
           />
           <label className="bv2-row" style={{ fontSize: 12 }}>
-            <span>Overwrite existing entries with same sourceKey</span>
+            <span>{s.importOverwrite}</span>
             <input
               type="checkbox"
               checked={importOverwrite}
@@ -374,24 +410,24 @@ export function ButlerMemoryPanel({
               disabled={importing || importJson.trim().length === 0}
               onClick={() => void handleImportSubmit()}
             >
-              {importing ? 'Importing…' : 'Validate & Import'}
+              {importing ? s.importing : s.validateAndImport}
             </button>
             <button
               type="button"
               className="bv2-btn"
               onClick={() => setImportOpen(false)}
             >
-              Cancel
+              {s.cancel}
             </button>
           </div>
         </div>
       )}
 
       {loading && memories.length === 0 ? (
-        <p className="bv2-empty">Loading memories…</p>
+        <p className="bv2-empty">{s.loadingMemories}</p>
       ) : memories.length === 0 ? (
         <p className="bv2-empty" data-testid="bv2-memory-empty">
-          No matching memories yet.
+          {s.noMemories}
         </p>
       ) : (
         memories.map((entry) => {
@@ -406,7 +442,7 @@ export function ButlerMemoryPanel({
               {isEditing ? (
                 <>
                   <label className="bv2-field">
-                    <span>Title</span>
+                    <span>{s.labelTitle}</span>
                     <input
                       className="bv2-input"
                       data-testid="bv2-memory-edit-title"
@@ -415,7 +451,7 @@ export function ButlerMemoryPanel({
                     />
                   </label>
                   <label className="bv2-field">
-                    <span>Summary</span>
+                    <span>{s.labelSummary}</span>
                     <textarea
                       className="bv2-textarea"
                       data-testid="bv2-memory-edit-summary"
@@ -437,7 +473,7 @@ export function ButlerMemoryPanel({
                     <input
                       className="bv2-input"
                       style={{ flex: 1 }}
-                      placeholder="Keywords (comma separated)"
+                      placeholder={s.keywordsPlaceholder}
                       value={editKeywords}
                       onChange={(e) => setEditKeywords(e.target.value)}
                     />
@@ -450,14 +486,14 @@ export function ButlerMemoryPanel({
                       disabled={isBusy}
                       onClick={() => void handleSaveEdit()}
                     >
-                      Save
+                      {s.save}
                     </button>
                     <button
                       type="button"
                       className="bv2-btn is-compact"
                       onClick={() => setEditingId(null)}
                     >
-                      Cancel
+                      {s.cancel}
                     </button>
                   </div>
                 </>
@@ -469,7 +505,7 @@ export function ButlerMemoryPanel({
                   </div>
                   <p className="bv2-card-summary">{entry.summary}</p>
                   <div className="bv2-card-meta">
-                    {entry.pinned && <span className="bv2-badge is-accent">Pinned</span>}
+                    {entry.pinned && <span className="bv2-badge is-accent">{s.pinnedBadge}</span>}
                     <span>{formatTime(entry.updatedAt)}</span>
                     {entry.keywords.slice(0, 4).map((kw) => (
                       <span key={kw} className="bv2-badge">
@@ -485,7 +521,7 @@ export function ButlerMemoryPanel({
                       disabled={isBusy}
                       onClick={() => void handleTogglePin(entry)}
                     >
-                      {entry.pinned ? 'Unpin' : 'Pin'}
+                      {entry.pinned ? s.unpin : s.pin}
                     </button>
                     <button
                       type="button"
@@ -494,7 +530,7 @@ export function ButlerMemoryPanel({
                       disabled={isBusy}
                       onClick={() => startEdit(entry)}
                     >
-                      Edit
+                      {s.edit}
                     </button>
                     {confirmDeleteId === entry.id ? (
                       <>
@@ -505,14 +541,14 @@ export function ButlerMemoryPanel({
                           disabled={isBusy}
                           onClick={() => void handleDelete(entry.id)}
                         >
-                          Confirm Delete
+                          {s.confirmDelete}
                         </button>
                         <button
                           type="button"
                           className="bv2-btn is-compact"
                           onClick={() => setConfirmDeleteId(null)}
                         >
-                          Cancel
+                          {s.cancel}
                         </button>
                       </>
                     ) : (
@@ -523,7 +559,7 @@ export function ButlerMemoryPanel({
                         disabled={isBusy}
                         onClick={() => setConfirmDeleteId(entry.id)}
                       >
-                        Delete
+                        {s.del}
                       </button>
                     )}
                   </div>
@@ -542,6 +578,9 @@ export function ButlerAutopilotPanel({
 }: {
   readonly onOpenFile?: (filePath: string) => void
 }): React.JSX.Element {
+  const { lang } = useI18n()
+  const s = getButlerV2Strings(lang)
+
   const [state, setState] = useState<ButlerAutopilotState>({
     config: DEFAULT_BUTLER_AUTOPILOT_CONFIG,
     running: false,
@@ -559,11 +598,16 @@ export function ButlerAutopilotPanel({
     const api = getApi()
     let active = true
     if (typeof api?.butlerAutopilotState === 'function') {
-      void api.butlerAutopilotState().then((loaded) => {
-        if (!active) return
-        setState(loaded)
-        setMorningDraft(loaded.config.morningTime)
-      })
+      void api
+        .butlerAutopilotState()
+        .then((loaded) => {
+          if (!active) return
+          setState(loaded)
+          setMorningDraft(loaded.config.morningTime)
+        })
+        .catch((err: unknown) => {
+          if (active) setNotice({ kind: 'error', text: formatError(err, s.runFailed) })
+        })
     }
     const off =
       typeof api?.onButlerAutopilotUpdated === 'function'
@@ -576,7 +620,7 @@ export function ButlerAutopilotPanel({
       active = false
       off?.()
     }
-  }, [])
+  }, [s.runFailed])
 
   const savePatch = async (patch: Record<string, unknown>): Promise<void> => {
     const api = getApi()
@@ -585,12 +629,9 @@ export function ButlerAutopilotPanel({
       const next = await api.butlerAutopilotSave(patch)
       setState(next)
       setMorningDraft(next.config.morningTime)
-      setNotice({ kind: 'ok', text: 'Schedule saved.' })
+      setNotice({ kind: 'ok', text: s.scheduleSaved })
     } catch (err) {
-      setNotice({
-        kind: 'error',
-        text: err instanceof Error ? err.message : 'Failed to save schedule.',
-      })
+      setNotice({ kind: 'error', text: formatError(err, 'Failed to save schedule.') })
     }
   }
 
@@ -604,14 +645,16 @@ export function ButlerAutopilotPanel({
       const res = await api.butlerAutopilotRunNow()
       setState(res.state)
       if (res.deduped) {
-        setNotice({ kind: 'warn', text: 'A briefing run is already in progress.' })
+        setNotice({ kind: 'warn', text: s.runAlreadyInProgress })
       } else if (res.cancelled) {
-        setNotice({ kind: 'warn', text: 'Briefing run cancelled.' })
+        setNotice({ kind: 'warn', text: s.runCancelled })
       } else if (res.ok) {
-        setNotice({ kind: 'ok', text: res.record?.summaryText || 'Briefing generated.' })
+        setNotice({ kind: 'ok', text: res.record?.summaryText || s.runCompleted })
       } else {
-        setNotice({ kind: 'error', text: res.error || 'Briefing run failed.' })
+        setNotice({ kind: 'error', text: res.error || s.runFailed })
       }
+    } catch (err) {
+      setNotice({ kind: 'error', text: formatError(err, s.runFailed) })
     } finally {
       submittingRef.current = false
       setSubmitting(false)
@@ -621,15 +664,19 @@ export function ButlerAutopilotPanel({
   const handleCancel = useCallback(async (): Promise<void> => {
     const api = getApi()
     if (typeof api?.butlerAutopilotCancel !== 'function') return
-    const res = await api.butlerAutopilotCancel()
-    setState(res.state)
-    if (res.cancelled) {
-      setNotice({ kind: 'warn', text: 'Cancelling active briefing run…' })
+    try {
+      const res = await api.butlerAutopilotCancel()
+      setState(res.state)
+      if (res.cancelled) {
+        setNotice({ kind: 'warn', text: s.runCancelling })
+      }
+    } catch (err) {
+      setNotice({ kind: 'error', text: formatError(err, s.runFailed) })
     }
-  }, [])
+  }, [s.runCancelling, s.runFailed])
 
   useEffect(() => {
-    if (!state.running) return
+    if (!state.running && !submitting) return
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') {
         e.preventDefault()
@@ -639,16 +686,20 @@ export function ButlerAutopilotPanel({
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [handleCancel, state.running])
+  }, [handleCancel, state.running, submitting])
 
   const renderRecordRefs = (record: ButlerAutopilotRunRecord): React.JSX.Element | null => {
-    const items = record.briefing?.items ?? []
+    const items: readonly ButlerBriefingItem[] = Array.isArray(record.briefing?.items)
+      ? record.briefing.items
+      : []
     if (items.length === 0) return null
     return (
       <div className="bv2-card-meta">
-        {items.map((item) =>
-          item.refs.map((ref) =>
-            ref.type === 'file' && onOpenFile ? (
+        {items.map((item) => {
+          if (!item || !Array.isArray(item.refs)) return null
+          return item.refs.map((ref: ButlerBriefingRef) => {
+            if (!ref || typeof ref.label !== 'string') return null
+            return ref.type === 'file' && typeof ref.path === 'string' && onOpenFile ? (
               <button
                 key={`${item.kind}-${ref.path}`}
                 type="button"
@@ -661,9 +712,9 @@ export function ButlerAutopilotPanel({
               <span key={`${item.kind}-${ref.label}`} className="bv2-badge">
                 {ref.label}
               </span>
-            ),
-          ),
-        )}
+            )
+          })
+        })}
       </div>
     )
   }
@@ -672,7 +723,7 @@ export function ButlerAutopilotPanel({
     <div data-testid="butler-autopilot-panel" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div className="bv2-card">
         <div className="bv2-row">
-          <strong>Enable Autopilot Scheduler</strong>
+          <strong>{s.autopilotEnable}</strong>
           <input
             type="checkbox"
             data-testid="bv2-autopilot-enabled"
@@ -682,7 +733,7 @@ export function ButlerAutopilotPanel({
         </div>
         <div className="bv2-toolbar">
           <label className="bv2-field" style={{ width: 130 }}>
-            <span>Morning briefing</span>
+            <span>{s.morningBriefing}</span>
             <input
               type="time"
               className="bv2-input"
@@ -698,7 +749,7 @@ export function ButlerAutopilotPanel({
             />
           </label>
           <label className="bv2-field" style={{ flex: 1 }}>
-            <span>Periodic summary</span>
+            <span>{s.periodicSummary}</span>
             <select
               className="bv2-select"
               data-testid="bv2-autopilot-interval"
@@ -709,7 +760,7 @@ export function ButlerAutopilotPanel({
             >
               {BUTLER_AUTOPILOT_ALLOWED_INTERVALS.map((min) => (
                 <option key={min} value={min}>
-                  {min === 0 ? 'Disabled' : `Every ${min} min`}
+                  {min === 0 ? s.disabled : s.everyMin(min)}
                 </option>
               ))}
             </select>
@@ -717,7 +768,7 @@ export function ButlerAutopilotPanel({
         </div>
 
         <label className="bv2-row">
-          <span>Include Desktop Todos</span>
+          <span>{s.includeTodos}</span>
           <input
             type="checkbox"
             checked={state.config.includeTodos}
@@ -725,7 +776,7 @@ export function ButlerAutopilotPanel({
           />
         </label>
         <label className="bv2-row">
-          <span>Include Recent Documents</span>
+          <span>{s.includeRecentDocs}</span>
           <input
             type="checkbox"
             checked={state.config.includeRecentDocs}
@@ -733,7 +784,7 @@ export function ButlerAutopilotPanel({
           />
         </label>
         <label className="bv2-row">
-          <span>Include Memory Highlights</span>
+          <span>{s.includeMemoryStats}</span>
           <input
             type="checkbox"
             checked={state.config.includeMemoryStats}
@@ -742,8 +793,12 @@ export function ButlerAutopilotPanel({
         </label>
 
         <div className="bv2-card-meta">
-          <span>Next morning: {formatTime(state.nextMorningAt)}</span>
-          <span>Next periodic: {formatTime(state.nextPeriodicAt)}</span>
+          <span>
+            {s.nextMorning}: {formatTime(state.nextMorningAt)}
+          </span>
+          <span>
+            {s.nextPeriodic}: {formatTime(state.nextPeriodicAt)}
+          </span>
         </div>
 
         <div className="bv2-actions">
@@ -754,16 +809,16 @@ export function ButlerAutopilotPanel({
             disabled={state.running || submitting}
             onClick={() => void handleRunNow()}
           >
-            {state.running || submitting ? 'Running…' : 'Run Now'}
+            {state.running || submitting ? s.running : s.runNow}
           </button>
-          {state.running && (
+          {(state.running || submitting) && (
             <button
               type="button"
               className="bv2-btn is-danger"
               data-testid="bv2-autopilot-cancel"
               onClick={() => void handleCancel()}
             >
-              Cancel (Esc)
+              {s.cancelEsc}
             </button>
           )}
         </div>
@@ -780,10 +835,10 @@ export function ButlerAutopilotPanel({
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <strong style={{ fontSize: 12.5 }}>Recent Briefing Runs</strong>
+        <strong style={{ fontSize: 12.5 }}>{s.recentRuns}</strong>
         {state.history.length === 0 ? (
           <p className="bv2-empty" data-testid="bv2-autopilot-empty">
-            No briefing runs recorded yet.
+            {s.noRunsYet}
           </p>
         ) : (
           state.history.map((record) => (
@@ -805,9 +860,15 @@ export function ButlerAutopilotPanel({
               <div className="bv2-card-meta">
                 <span>{record.trigger}</span>
                 <span>{formatTime(record.startedAt)}</span>
-                <span>Todos: {record.openTodoCount}/{record.todoCount}</span>
-                <span>Docs: {record.recentDocCount}</span>
-                <span>Memories: {record.memoryCount}</span>
+                <span>
+                  {s.todosLabel}: {record.openTodoCount}/{record.todoCount}
+                </span>
+                <span>
+                  {s.docsLabel}: {record.recentDocCount}
+                </span>
+                <span>
+                  {s.memoriesLabel}: {record.memoryCount}
+                </span>
               </div>
               {record.error && <div className="bv2-notice is-error">{record.error}</div>}
               {renderRecordRefs(record)}
@@ -819,12 +880,19 @@ export function ButlerAutopilotPanel({
   )
 }
 
-export function ButlerActiveContextPanel(): React.JSX.Element {
+export function ButlerActiveContextPanel({
+  onContextEnabledChanged,
+}: {
+  readonly onContextEnabledChanged?: (enabled: boolean) => void
+}): React.JSX.Element {
+  const { lang } = useI18n()
+  const s = getButlerV2Strings(lang)
+
   const [state, setState] = useState<ButlerActiveContextState>({
     config: DEFAULT_BUTLER_ACTIVE_CONTEXT_CONFIG,
     preview: null,
   })
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState<{ readonly kind: 'ok' | 'error'; readonly text: string } | null>(null)
   const [refreshing, setRefreshing] = useState(false)
 
   const refresh = useCallback(async () => {
@@ -834,10 +902,13 @@ export function ButlerActiveContextPanel(): React.JSX.Element {
     try {
       const next = await api.butlerActiveContextGet()
       setState(next)
+      onContextEnabledChanged?.(next.config.enabled)
+    } catch (err) {
+      setNotice({ kind: 'error', text: formatError(err, 'Failed to read context settings.') })
     } finally {
       setRefreshing(false)
     }
-  }, [])
+  }, [onContextEnabledChanged])
 
   useEffect(() => {
     void refresh()
@@ -846,16 +917,21 @@ export function ButlerActiveContextPanel(): React.JSX.Element {
   const savePatch = async (patch: Record<string, unknown>): Promise<void> => {
     const api = getApi()
     if (typeof api?.butlerActiveContextSet !== 'function') return
-    const next = await api.butlerActiveContextSet(patch)
-    setState(next)
-    setNotice('Context bridge setting updated.')
+    try {
+      const next = await api.butlerActiveContextSet(patch)
+      setState(next)
+      onContextEnabledChanged?.(next.config.enabled)
+      setNotice({ kind: 'ok', text: s.contextUpdated })
+    } catch (err) {
+      setNotice({ kind: 'error', text: formatError(err, 'Failed to save context setting.') })
+    }
   }
 
   return (
     <div data-testid="butler-active-context-panel" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div className="bv2-card">
         <div className="bv2-row">
-          <strong>Share Active Tab Context (Opt-in)</strong>
+          <strong>{s.contextEnable}</strong>
           <input
             type="checkbox"
             data-testid="bv2-context-enabled"
@@ -863,12 +939,9 @@ export function ButlerActiveContextPanel(): React.JSX.Element {
             onChange={(e) => void savePatch({ enabled: e.target.checked })}
           />
         </div>
-        <p className="bv2-card-summary">
-          When enabled, Chief Butler receives a size-capped, secret-redacted snapshot of your active
-          editor tab. Ungranted file paths are never leaked or read from disk.
-        </p>
+        <p className="bv2-card-summary">{s.contextDesc}</p>
         <label className="bv2-row">
-          <span>Include bounded text excerpt</span>
+          <span>{s.contextIncludeExcerpt}</span>
           <input
             type="checkbox"
             data-testid="bv2-context-excerpt-toggle"
@@ -877,7 +950,7 @@ export function ButlerActiveContextPanel(): React.JSX.Element {
           />
         </label>
         <label className="bv2-field">
-          <span>Excerpt cap ({state.config.maxExcerptChars} chars)</span>
+          <span>{s.contextExcerptCap(state.config.maxExcerptChars)}</span>
           <input
             type="range"
             min={BUTLER_ACTIVE_CONTEXT_MIN_EXCERPT_CHARS}
@@ -894,38 +967,42 @@ export function ButlerActiveContextPanel(): React.JSX.Element {
             disabled={refreshing}
             onClick={() => void refresh()}
           >
-            {refreshing ? 'Refreshing…' : 'Refresh Preview'}
+            {refreshing ? s.refreshing : s.refreshPreview}
           </button>
         </div>
       </div>
 
-      {notice && <div className="bv2-notice is-ok">{notice}</div>}
+      {notice && (
+        <div className={`bv2-notice is-${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
+          {notice.text}
+        </div>
+      )}
 
       <div className="bv2-card" data-testid="bv2-context-preview">
         <div className="bv2-card-head">
-          <strong className="bv2-card-title">Live Redacted Preview</strong>
+          <strong className="bv2-card-title">{s.livePreview}</strong>
           <span className={`bv2-badge ${state.config.enabled ? 'is-ok' : ''}`}>
-            {state.config.enabled ? 'Enabled' : 'Off'}
+            {state.config.enabled ? s.statusOn : s.statusOff}
           </span>
         </div>
         {!state.config.enabled ? (
-          <p className="bv2-card-summary">Active document context sharing is currently disabled.</p>
+          <p className="bv2-card-summary">{s.contextDisabledHint}</p>
         ) : !state.preview ? (
-          <p className="bv2-card-summary">No eligible editor tab is active right now.</p>
+          <p className="bv2-card-summary">{s.contextNoTabHint}</p>
         ) : (
           <>
             <div className="bv2-card-meta">
               <span className="bv2-badge">{state.preview.kind}</span>
               <span className={`bv2-badge ${state.preview.pathGranted ? 'is-ok' : 'is-warn'}`}>
-                {state.preview.pathGranted ? 'Path granted' : 'Path redacted'}
+                {state.preview.pathGranted ? s.pathGranted : s.pathRedacted}
               </span>
               {state.preview.redactedCount > 0 && (
                 <span className="bv2-badge is-warn">
-                  {state.preview.redactedCount} secret(s) redacted
+                  {s.secretsRedacted(state.preview.redactedCount)}
                 </span>
               )}
               {state.preview.stale && (
-                <span className="bv2-badge is-danger">Stale tab switch detected</span>
+                <span className="bv2-badge is-danger">{s.staleSwitchBadge}</span>
               )}
             </div>
             <div className="bv2-card-summary">
@@ -947,8 +1024,11 @@ export function ButlerV2Drawer({
   initialTab = 'memory',
   onClose,
   onMemoryCountChanged,
+  onContextEnabledChanged,
   onOpenFile,
 }: ButlerV2DrawerProps): React.JSX.Element | null {
+  const { lang } = useI18n()
+  const s = getButlerV2Strings(lang)
   const [tab, setTab] = useState<ButlerV2Tab>(initialTab)
 
   useEffect(() => {
@@ -982,18 +1062,18 @@ export function ButlerV2Drawer({
         className="bv2-drawer"
         role="dialog"
         aria-modal="true"
-        aria-label="Butler 2.0 Console"
+        aria-label={s.drawerTitle}
         data-testid="butler-v2-drawer"
       >
         <div className="bv2-header">
-          <h2 className="bv2-title">Butler 2.0 · Memory, Autopilot & Context</h2>
+          <h2 className="bv2-title">{s.drawerTitle}</h2>
           <button
             type="button"
             className="bv2-btn is-compact"
             data-testid="bv2-drawer-close"
             onClick={onClose}
           >
-            Close
+            {s.close}
           </button>
         </div>
         <div className="bv2-tabs" role="tablist">
@@ -1005,7 +1085,7 @@ export function ButlerV2Drawer({
             data-testid="bv2-tab-memory"
             onClick={() => setTab('memory')}
           >
-            Memory
+            {s.tabMemory}
           </button>
           <button
             type="button"
@@ -1015,7 +1095,7 @@ export function ButlerV2Drawer({
             data-testid="bv2-tab-autopilot"
             onClick={() => setTab('autopilot')}
           >
-            Autopilot
+            {s.tabAutopilot}
           </button>
           <button
             type="button"
@@ -1025,7 +1105,7 @@ export function ButlerV2Drawer({
             data-testid="bv2-tab-context"
             onClick={() => setTab('context')}
           >
-            Context
+            {s.tabContext}
           </button>
         </div>
         <div className="bv2-body">
@@ -1033,7 +1113,9 @@ export function ButlerV2Drawer({
             <ButlerMemoryPanel onMemoryCountChanged={onMemoryCountChanged} />
           )}
           {tab === 'autopilot' && <ButlerAutopilotPanel onOpenFile={onOpenFile} />}
-          {tab === 'context' && <ButlerActiveContextPanel />}
+          {tab === 'context' && (
+            <ButlerActiveContextPanel onContextEnabledChanged={onContextEnabledChanged} />
+          )}
         </div>
       </div>
     </div>

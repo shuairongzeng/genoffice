@@ -221,11 +221,8 @@ function normalizeMemoryEntry(
     return null
   }
 
-  const sanitizedTitle = clipText(stripLegacyAddress(title) || title, MAX_MEMORY_TITLE_LEN)
-  const sanitizedSummary = clipText(
-    stripLegacyAddress(summary) || summary,
-    MAX_MEMORY_SUMMARY_LEN,
-  )
+  const sanitizedTitle = clipText(stripLegacyAddress(title), MAX_MEMORY_TITLE_LEN)
+  const sanitizedSummary = clipText(stripLegacyAddress(summary), MAX_MEMORY_SUMMARY_LEN)
   if (!sanitizedTitle || !sanitizedSummary) return null
 
   const artifacts = normalizeArtifacts(raw.artifacts)
@@ -367,11 +364,8 @@ export async function upsertButlerMemories(
 
     for (const candidate of incoming) {
       const cleanSourceKey = stripControlChars(candidate.sourceKey).trim().slice(0, MAX_SOURCE_KEY_LEN)
-      const cleanTitle = clipText(stripLegacyAddress(candidate.title) || candidate.title, MAX_MEMORY_TITLE_LEN)
-      const cleanSummary = clipText(
-        stripLegacyAddress(candidate.summary) || candidate.summary,
-        MAX_MEMORY_SUMMARY_LEN,
-      )
+      const cleanTitle = clipText(stripLegacyAddress(candidate.title), MAX_MEMORY_TITLE_LEN)
+      const cleanSummary = clipText(stripLegacyAddress(candidate.summary), MAX_MEMORY_SUMMARY_LEN)
       if (!cleanSourceKey || !cleanTitle || !cleanSummary) continue
 
       const prev = bySource.get(cleanSourceKey)
@@ -519,11 +513,11 @@ export async function updateButlerMemory(
     const current = existing[idx]!
     const nextTitle =
       req.title !== undefined
-        ? clipText(stripLegacyAddress(req.title) || req.title, MAX_MEMORY_TITLE_LEN)
+        ? clipText(stripLegacyAddress(req.title), MAX_MEMORY_TITLE_LEN)
         : current.title
     const nextSummary =
       req.summary !== undefined
-        ? clipText(stripLegacyAddress(req.summary) || req.summary, MAX_MEMORY_SUMMARY_LEN)
+        ? clipText(stripLegacyAddress(req.summary), MAX_MEMORY_SUMMARY_LEN)
         : current.summary
     if (!nextTitle || !nextSummary) {
       return {
@@ -771,9 +765,11 @@ export async function importButlerMemoriesJson(
     let updated = 0
     let skipped = 0
     let rejected = 0
-    const seenIncomingSources = new Set<string>()
+    const incomingBySource = new Map<string, ButlerMemoryEntry>()
     const overwrite = opts?.overwrite === true
 
+    // First pass: validate entries and deduplicate within the incoming batch
+    // so every rejected/skipped/imported/updated counter is exact.
     for (const rawItem of candidateList) {
       const normalized = normalizeMemoryEntry(rawItem, {
         allowGeneratedId: true,
@@ -784,23 +780,31 @@ export async function importButlerMemoriesJson(
         continue
       }
 
-      if (seenIncomingSources.has(normalized.sourceKey)) {
-        const currentIncoming = bySource.get(normalized.sourceKey)
-        if (currentIncoming && normalized.updatedAt > currentIncoming.updatedAt) {
-          const keepPinned = normalized.pinned === true || currentIncoming.pinned === true
-          bySource.set(normalized.sourceKey, {
-            ...normalized,
-            id: currentIncoming.id,
-            ...(keepPinned ? { pinned: true } : {}),
-          })
-          skipped += 1
-          continue
-        }
-        skipped += 1
+      const priorIncoming = incomingBySource.get(normalized.sourceKey)
+      if (!priorIncoming) {
+        incomingBySource.set(normalized.sourceKey, normalized)
         continue
       }
-      seenIncomingSources.add(normalized.sourceKey)
 
+      skipped += 1
+      const keepPinned = priorIncoming.pinned === true || normalized.pinned === true
+      if (normalized.updatedAt > priorIncoming.updatedAt) {
+        incomingBySource.set(normalized.sourceKey, {
+          ...normalized,
+          id: priorIncoming.id,
+          createdAt: Math.min(priorIncoming.createdAt, normalized.createdAt),
+          ...(keepPinned ? { pinned: true } : {}),
+        })
+      } else if (keepPinned && !priorIncoming.pinned) {
+        incomingBySource.set(normalized.sourceKey, {
+          ...priorIncoming,
+          pinned: true,
+        })
+      }
+    }
+
+    // Second pass: merge deduplicated incoming records against persisted store.
+    for (const normalized of incomingBySource.values()) {
       const prev = bySource.get(normalized.sourceKey)
       if (!prev) {
         const safeId = usedIds.has(normalized.id) ? `mem-${randomBytes(4).toString('hex')}` : normalized.id
@@ -838,7 +842,7 @@ export function summarizeMissionForMemory(
   mission: ButlerMission,
   missionTasks: readonly ButlerSubTask[] = [],
 ): Omit<ButlerMemoryEntry, 'id'> {
-  const cleanGoal = stripLegacyAddress(mission.goal) || mission.goal
+  const cleanGoal = stripLegacyAddress(mission.goal) || 'Untitled goal'
   const cleanTitle = clipText(stripLegacyAddress(mission.title) || cleanGoal, MAX_MEMORY_TITLE_LEN)
   const outcomePart = stripLegacyAddress(
     mission.report?.summary ||

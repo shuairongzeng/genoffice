@@ -383,4 +383,87 @@ describe('butler-memory-store', () => {
     expect(parsedExport.version).toBe(1)
     expect(parsedExport.exportedAt).toBe(9999)
   })
+
+  it('rejects pure-sir text without fallback leaks and counts incoming duplicate imports accurately', async () => {
+    const dir = makeTempDir()
+    const filePath = butlerMemoriesPath(dir)
+
+    await upsertButlerMemories(filePath, [
+      {
+        kind: 'fact',
+        sourceKey: 'fact:pure-sir',
+        title: 'sir',
+        summary: 'Sir,',
+        keywords: [],
+        createdAt: 1000,
+        updatedAt: 1000,
+      },
+      {
+        kind: 'fact',
+        sourceKey: 'fact:keep',
+        title: 'Valid entry',
+        summary: 'Valid summary',
+        keywords: ['valid'],
+        createdAt: 1000,
+        updatedAt: 2000,
+      },
+    ])
+    const afterUpsert = await readButlerMemories(filePath)
+    expect(afterUpsert).toHaveLength(1)
+    expect(afterUpsert[0]!.sourceKey).toBe('fact:keep')
+
+    // Reject pure-sir edit.
+    const badEdit = await updateButlerMemory(filePath, {
+      id: afterUpsert[0]!.id,
+      title: 'sir',
+    })
+    expect(badEdit.ok).toBe(false)
+
+    // Exact incoming duplicate accounting: newer duplicate replaces older within batch.
+    const batch = JSON.stringify({
+      version: 1,
+      memories: [
+        {
+          kind: 'fact',
+          sourceKey: 'fact:dup',
+          title: 'Old Duplicate',
+          summary: 'Older text',
+          keywords: [],
+          createdAt: 1000,
+          updatedAt: 2000,
+          pinned: true,
+        },
+        {
+          kind: 'fact',
+          sourceKey: 'fact:dup',
+          title: 'New Duplicate',
+          summary: 'Newer text',
+          keywords: [],
+          createdAt: 1000,
+          updatedAt: 4000,
+        },
+        {
+          kind: 'fact',
+          sourceKey: 'fact:only-sir',
+          title: 'Sir',
+          summary: 'Valid body',
+          keywords: [],
+          createdAt: 1000,
+          updatedAt: 2000,
+        },
+      ],
+    })
+    const res = await importButlerMemoriesJson(filePath, batch)
+    expect(res.ok).toBe(true)
+    expect(res.imported).toBe(1)
+    expect(res.updated).toBe(0)
+    expect(res.skipped).toBe(1)
+    expect(res.rejected).toBe(1)
+    expect(res.imported + res.updated + res.skipped + res.rejected).toBe(3)
+
+    const loaded = await readButlerMemories(filePath)
+    const dup = loaded.find((m) => m.sourceKey === 'fact:dup')!
+    expect(dup.title).toBe('New Duplicate')
+    expect(dup.pinned).toBe(true)
+  })
 })

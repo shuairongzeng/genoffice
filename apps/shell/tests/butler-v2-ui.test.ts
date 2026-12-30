@@ -14,7 +14,13 @@ import {
   ButlerMemoryPanel,
   ButlerV2Drawer,
 } from '../src/renderer/src/ButlerMemoryPanel'
-import { DEFAULT_BUTLER_AUTOPILOT_CONFIG, type ButlerAutopilotState } from '../src/shared/butler-v2-api'
+import { LocaleProvider } from '../src/renderer/src/locale'
+import {
+  BUTLER_MEMORY_MAX_IMPORT_BYTES,
+  DEFAULT_BUTLER_AUTOPILOT_CONFIG,
+  type ButlerAutopilotState,
+  type ButlerMemoryListResult,
+} from '../src/shared/butler-v2-api'
 import type { HomeApi } from '../src/shared/home-api'
 
 const actEnv = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -43,6 +49,10 @@ async function flushTimers(ms = 200): Promise<void> {
   })
 }
 
+function wrapEn(node: React.ReactElement): React.ReactElement {
+  return createElement(LocaleProvider, { initial: 'en', children: node })
+}
+
 describe('Butler 2.0 UI components', () => {
   it('renders XSS payloads in memory text strictly as literal escaped text nodes', async () => {
     const api: Partial<HomeApi> = {
@@ -66,7 +76,7 @@ describe('Butler 2.0 UI components', () => {
     ;(window as { aiOffice?: Partial<HomeApi> }).aiOffice = api
 
     await act(async () => {
-      root.render(createElement(ButlerMemoryPanel, {}))
+      root.render(wrapEn(createElement(ButlerMemoryPanel, {})))
     })
     await flushTimers()
 
@@ -77,7 +87,86 @@ describe('Butler 2.0 UI components', () => {
     expect((window as { __xss?: unknown }).__xss).toBeUndefined()
   })
 
-  it('prevents double-click Run Now duplicates and lets Escape cancel autopilot before closing drawer', async () => {
+  it('guards against oversized import file.text() and stale search responses', async () => {
+    const resolvers: Array<(res: ButlerMemoryListResult) => void> = []
+    const listMock = vi.fn(
+      () =>
+        new Promise<ButlerMemoryListResult>((resolve) => {
+          resolvers.push(resolve)
+        }),
+    )
+    ;(window as { aiOffice?: Partial<HomeApi> }).aiOffice = {
+      butlerMemoryList: listMock,
+    }
+
+    await act(async () => {
+      root.render(wrapEn(createElement(ButlerMemoryPanel, {})))
+    })
+    await flushTimers(160)
+
+    // Trigger second query before first resolves.
+    const search = host.querySelector('[data-testid="bv2-memory-search"]') as HTMLInputElement
+    const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    await act(async () => {
+      valueSetter.call(search, 'fresh')
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await flushTimers(160)
+    expect(resolvers.length).toBeGreaterThanOrEqual(2)
+
+    // Resolve newer query first, then stale query second.
+    await act(async () => {
+      resolvers[1]!({
+        ok: true,
+        memories: [
+          {
+            id: 'fresh-1',
+            kind: 'fact',
+            sourceKey: 'fact:fresh',
+            title: 'Fresh Result',
+            summary: 'Must remain visible',
+            keywords: [],
+            createdAt: 1,
+            updatedAt: 2,
+          },
+        ],
+        stats: { total: 1, pinned: 0, mission: 0, conversation: 0, fact: 1 },
+      })
+    })
+    await act(async () => {
+      resolvers[0]!({
+        ok: true,
+        memories: [
+          {
+            id: 'stale-1',
+            kind: 'fact',
+            sourceKey: 'fact:stale',
+            title: 'Stale Result',
+            summary: 'Must be ignored',
+            keywords: [],
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+        stats: { total: 1, pinned: 0, mission: 0, conversation: 0, fact: 1 },
+      })
+    })
+    expect(host.textContent).toContain('Fresh Result')
+    expect(host.textContent).not.toContain('Stale Result')
+
+    // Reject oversized file before reading file.text() into RAM.
+    const textSpy = vi.fn(async () => '{}')
+    const fileInput = host.querySelector('input[type="file"]') as HTMLInputElement
+    const hugeFile = { size: BUTLER_MEMORY_MAX_IMPORT_BYTES + 10, text: textSpy }
+    Object.defineProperty(fileInput, 'files', { value: [hugeFile], configurable: true })
+    await act(async () => {
+      fileInput.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(textSpy).not.toHaveBeenCalled()
+    expect(host.textContent).toContain('2 MiB')
+  })
+
+  it('prevents double-click Run Now duplicates, lets Escape cancel before running push, and guards corrupt refs', async () => {
     let listener: ((next: ButlerAutopilotState) => void) | undefined
     const cancelSpy = vi.fn(async () => ({
       ok: true,
@@ -91,42 +180,47 @@ describe('Butler 2.0 UI components', () => {
         history: [],
       },
     }))
+    let resolveRun!: (v: { ok: boolean; state: ButlerAutopilotState }) => void
     const runNowSpy = vi.fn(
       () =>
-        new Promise<{
-          ok: boolean
-          state: ButlerAutopilotState
-        }>((resolve) => {
-          setTimeout(
-            () =>
-              resolve({
-                ok: true,
-                state: {
-                  config: DEFAULT_BUTLER_AUTOPILOT_CONFIG,
-                  running: false,
-                  activeRunId: null,
-                  nextMorningAt: null,
-                  nextPeriodicAt: null,
-                  history: [],
-                },
-              }),
-            50,
-          )
+        new Promise<{ ok: boolean; state: ButlerAutopilotState }>((resolve) => {
+          resolveRun = resolve
         }),
     )
 
-    const runningState: ButlerAutopilotState = {
+    const initialState: ButlerAutopilotState = {
       config: DEFAULT_BUTLER_AUTOPILOT_CONFIG,
-      running: true,
-      activeRunId: 'ap-1',
+      running: false,
+      activeRunId: null,
       nextMorningAt: null,
       nextPeriodicAt: null,
-      history: [],
+      history: [
+        {
+          id: 'h-bad-ref',
+          trigger: 'manual',
+          status: 'done',
+          startedAt: 1000,
+          finishedAt: 2000,
+          summaryText: 'Corrupt ref survived',
+          todoCount: 0,
+          openTodoCount: 0,
+          recentDocCount: 0,
+          memoryCount: 0,
+          briefing: {
+            dayKey: '2026-12-30',
+            partOfDay: 'morning',
+            items: [
+              // Deliberately malformed item without refs array to verify defensive rendering.
+              { kind: 'todos-open', count: 1 } as never,
+            ],
+          },
+        },
+      ],
     }
     const onClose = vi.fn()
 
     ;(window as { aiOffice?: Partial<HomeApi> }).aiOffice = {
-      butlerAutopilotState: vi.fn(async () => runningState),
+      butlerAutopilotState: vi.fn(async () => initialState),
       onButlerAutopilotUpdated: vi.fn((cb) => {
         listener = cb
         return () => {
@@ -139,26 +233,11 @@ describe('Butler 2.0 UI components', () => {
 
     await act(async () => {
       root.render(
-        createElement(ButlerV2Drawer, { open: true, initialTab: 'autopilot', onClose }),
+        wrapEn(createElement(ButlerV2Drawer, { open: true, initialTab: 'autopilot', onClose })),
       )
     })
     await flushTimers(50)
-
-    // First Escape cancels active autopilot run and does NOT close the drawer.
-    await act(async () => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
-    })
-    expect(cancelSpy).toHaveBeenCalledTimes(1)
-    expect(onClose).not.toHaveBeenCalled()
-
-    // Once autopilot transitions to idle, Escape closes the drawer.
-    await act(async () => {
-      listener?.({ ...runningState, running: false, activeRunId: null })
-    })
-    await act(async () => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
-    })
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(host.textContent).toContain('Corrupt ref survived')
 
     // Double-click Run Now triggers at most one IPC invocation while submitting.
     const runBtn = host.querySelector('[data-testid="bv2-autopilot-run-now"]') as HTMLButtonElement
@@ -167,9 +246,29 @@ describe('Butler 2.0 UI components', () => {
       runBtn.click()
     })
     expect(runNowSpy).toHaveBeenCalledTimes(1)
+
+    // Escape during submittingRef window (even before state.running push) cancels run without closing drawer.
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+    })
+    expect(cancelSpy).toHaveBeenCalledTimes(1)
+    expect(onClose).not.toHaveBeenCalled()
+
+    await act(async () => {
+      resolveRun({ ok: true, state: { ...initialState, running: false } })
+      listener?.({ ...initialState, running: false, activeRunId: null })
+    })
+    await flushTimers(20)
+
+    // Once idle, Escape closes the drawer.
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+    })
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('toggles active context sharing and displays redacted preview badges', async () => {
+  it('toggles active context sharing, notifies header dot callback, and shows localized zh labels', async () => {
+    const onCtxChanged = vi.fn()
     const setSpy = vi.fn(async () => ({
       config: { enabled: true, includeExcerpt: true, maxExcerptChars: 1200 },
       preview: {
@@ -194,7 +293,9 @@ describe('Butler 2.0 UI components', () => {
     }
 
     await act(async () => {
-      root.render(createElement(ButlerActiveContextPanel, {}))
+      root.render(
+        wrapEn(createElement(ButlerActiveContextPanel, { onContextEnabledChanged: onCtxChanged })),
+      )
     })
     await flushTimers(50)
 
@@ -205,8 +306,16 @@ describe('Butler 2.0 UI components', () => {
     await flushTimers(50)
 
     expect(setSpy).toHaveBeenCalledWith({ enabled: true })
+    expect(onCtxChanged).toHaveBeenLastCalledWith(true)
     expect(host.textContent).toContain('Path redacted')
     expect(host.textContent).toContain('2 secret(s) redacted')
+
+    // Default zh locale renders localized Chinese labels.
+    await act(async () => {
+      root.render(createElement(ButlerAutopilotPanel, {}))
+    })
+    await flushTimers(20)
+    expect(host.textContent).toContain('立即执行')
   })
 
   it('contains zero HTML injection sinks and zero Han comments in ButlerMemoryPanel.tsx', () => {

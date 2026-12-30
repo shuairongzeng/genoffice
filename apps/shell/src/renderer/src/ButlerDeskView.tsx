@@ -56,6 +56,7 @@ import {
 } from './butler-voice'
 import { FileBadge } from './file-badge'
 import { ButlerV2Drawer, type ButlerV2Tab } from './ButlerMemoryPanel'
+import { getButlerV2Strings } from './butler-v2-strings'
 import { useI18n, type StringKey } from './locale'
 import './butler-desk.css'
 
@@ -2321,7 +2322,7 @@ export function ButlerDeskView({
               data-testid="bv2-open-memory-btn"
               onClick={() => openV2Drawer('memory')}
             >
-              Memory{typeof (v2MemoryCount ?? snapshot.memoryCount) === 'number' ? ` (${v2MemoryCount ?? snapshot.memoryCount})` : ''}
+              {getButlerV2Strings(lang).btnMemory}{typeof (v2MemoryCount ?? snapshot.memoryCount) === 'number' ? ` (${v2MemoryCount ?? snapshot.memoryCount})` : ''}
             </button>
             <button
               type="button"
@@ -2329,7 +2330,7 @@ export function ButlerDeskView({
               data-testid="bv2-open-autopilot-btn"
               onClick={() => openV2Drawer('autopilot')}
             >
-              Autopilot
+              {getButlerV2Strings(lang).btnAutopilot}
             </button>
             <button
               type="button"
@@ -2338,7 +2339,7 @@ export function ButlerDeskView({
               onClick={() => openV2Drawer('context')}
             >
               {v2ContextActive && <span className="bv2-context-dot" aria-hidden="true" />}
-              Context
+              {getButlerV2Strings(lang).btnContext}
             </button>
           </span>
           {(snapshot.feed.length > 0 || snapshot.missions.some((m) => !isMissionActive(m.status))) && (
@@ -2581,6 +2582,7 @@ export function ButlerDeskView({
         initialTab={v2DrawerTab}
         onClose={() => setV2DrawerOpen(false)}
         onMemoryCountChanged={(count) => setV2MemoryCount(count)}
+        onContextEnabledChanged={(enabled) => setV2ContextActive(enabled)}
         onOpenFile={onOpenFile}
       />
     </div>

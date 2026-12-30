@@ -226,4 +226,84 @@ describe('butler-autopilot', () => {
 
     service.dispose()
   })
+
+  it('drops corrupt briefing items/refs without crashing and backs off failed morning retries', async () => {
+    const dir = makeTempDir()
+    const filePath = butlerAutopilotPath(dir)
+    writeFileSync(
+      filePath,
+      JSON.stringify({
+        version: 1,
+        config: { enabled: true, morningTime: '08:00', periodicIntervalMinutes: 0 },
+        history: [
+          {
+            id: 'h-corrupt',
+            trigger: 'morning',
+            status: 'done',
+            startedAt: 1000,
+            finishedAt: 2000,
+            briefing: {
+              dayKey: '2026-12-29',
+              partOfDay: 'morning',
+              items: [null, { kind: 'todos-open', count: 2 }, { kind: 'recent-docs', count: 1, refs: [null, { type: 'file', path: '', label: 'bad' }] }],
+            },
+            summaryText: 'Recovered briefing',
+            todoCount: 2,
+            openTodoCount: 2,
+            recentDocCount: 1,
+            memoryCount: 0,
+          },
+        ],
+      }),
+      'utf8',
+    )
+
+    let currentMs = new Date(2026, 11, 30, 8, 5, 0).getTime()
+    let failCount = 0
+    const service = createButlerAutopilotService({
+      statePath: filePath,
+      now: () => currentMs,
+      readTodos: () => [],
+      readRecents: () => [],
+      readTasks: () => [],
+      generateSummaryNote: () => {
+        failCount += 1
+        throw new Error('morning failure')
+      },
+    })
+
+    const hist = service.getState().history[0]!
+    expect(hist.briefing?.items).toHaveLength(1)
+    expect(hist.briefing?.items[0]!.refs).toEqual([])
+
+    // Attempt 1 fails -> backoff blocks immediate tick retry.
+    const r1 = await service.tick()
+    expect(r1?.ok).toBe(false)
+    expect(failCount).toBe(1)
+    currentMs += 60_000
+    expect(await service.tick()).toBeNull()
+    expect(failCount).toBe(1)
+
+    // After 15 min backoff: attempt 2 fails.
+    currentMs += 16 * 60_000
+    await service.tick()
+    expect(failCount).toBe(2)
+
+    // After another 15 min backoff: attempt 3 fails, hits daily cap.
+    currentMs += 16 * 60_000
+    await service.tick()
+    expect(failCount).toBe(3)
+
+    // Even 2 hours later same day: capped at 3 retries.
+    currentMs += 120 * 60_000
+    expect(await service.tick()).toBeNull()
+    expect(failCount).toBe(3)
+
+    // Next day resets retry cap.
+    currentMs = new Date(2026, 11, 31, 8, 5, 0).getTime()
+    await service.tick()
+    expect(failCount).toBe(4)
+
+    service.dispose()
+  })
 })
