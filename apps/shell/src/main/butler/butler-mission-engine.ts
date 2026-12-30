@@ -60,6 +60,8 @@ import {
   summarizeMissionForMemory,
   upsertButlerMemories,
 } from './butler-memory-store'
+import type { ButlerActiveContextBridge } from './butler-active-context'
+import type { ButlerActiveContextSnapshot } from '../../shared/butler-v2-api'
 
 const DEFAULT_MAX_CONCURRENT = 3
 const MAX_TITLE_LEN = 60
@@ -95,6 +97,7 @@ const FAILURE_TASK_STATUSES = new Set<ButlerSubTaskStatus>(['failed', 'cancelled
 export interface ButlerMissionEngineDeps {
   readonly statePath: string
   readonly memoryPath?: string
+  readonly activeContextBridge?: ButlerActiveContextBridge
   readonly autoArchiveOnInit?: boolean
   readonly resetChiefSession?: () => Promise<void> | void
   readonly onEndVoiceSession?: (reason?: string) => Promise<ButlerActionResult> | ButlerActionResult
@@ -238,6 +241,7 @@ export interface ButlerMissionEngine {
     readonly kind?: ButlerMemoryKind
     readonly limit?: number
   }): Promise<readonly ButlerMemoryEntry[]>
+  refreshMemories(): Promise<number>
   archiveAndStartFresh(): Promise<ButlerArchiveResult>
   interceptWorkerConfirm(req: PiAgentConfirmRequest): Promise<PiAgentConfirmReply | null>
   requestWorkerChoice(
@@ -781,8 +785,15 @@ export function createButlerMissionEngine(deps: ButlerMissionEngineDeps): Butler
     return `<butler_live_state>\n${body}\n</butler_live_state>`
   }
 
-  const buildConversationalPrompt = (userText: string, workdir: string | undefined): string => {
+  const buildConversationalPrompt = (
+    userText: string,
+    workdir: string | undefined,
+    activeContextBlock?: string,
+  ): string => {
     const parts = [buildButlerLiveStateBlock()]
+    if (activeContextBlock && activeContextBlock.trim().length > 0) {
+      parts.push(activeContextBlock.trim())
+    }
     if (workdir) parts.push(`Working Directory: ${workdir}`)
     parts.push(`User: ${userText}`)
     return parts.join('\n')
@@ -2044,6 +2055,7 @@ export function createButlerMissionEngine(deps: ButlerMissionEngineDeps): Butler
     userText: string,
     resolvedWorkdir: string | undefined,
     generation: number,
+    activeContextSnapshot?: ButlerActiveContextSnapshot | null,
   ): void => {
     enqueueChiefOp('__conversational__', async () => {
       if (disposed || generation !== chiefGeneration) return
@@ -2064,7 +2076,12 @@ export function createButlerMissionEngine(deps: ButlerMissionEngineDeps): Butler
         readonly aborted?: boolean
       }
       try {
-        const prompt = buildConversationalPrompt(userText, resolvedWorkdir)
+        const activeContextBlock = deps.activeContextBridge
+          ? await deps.activeContextBridge.buildPromptBlock({
+              snapshot: activeContextSnapshot ?? undefined,
+            })
+          : ''
+        const prompt = buildConversationalPrompt(userText, resolvedWorkdir, activeContextBlock)
         res = await deps
           .runPrompt(BUTLER_CHIEF_SESSION_KEY, prompt, {
             workdir: resolvedWorkdir,
@@ -2328,7 +2345,10 @@ export function createButlerMissionEngine(deps: ButlerMissionEngineDeps): Butler
           createdAt: ts,
         })
         commitState()
-        enqueueConversationalTurn(trimmedGoal, resolvedWorkdir, generation)
+        const capturedContext = deps.activeContextBridge
+          ? await deps.activeContextBridge.captureSnapshot().catch(() => null)
+          : null
+        enqueueConversationalTurn(trimmedGoal, resolvedWorkdir, generation, capturedContext)
         return { ok: true }
       }
 
@@ -3166,6 +3186,13 @@ export function createButlerMissionEngine(deps: ButlerMissionEngineDeps): Butler
       await memoryChain
       cachedMemories = await readButlerMemories(memoryFilePath)
       return searchButlerMemories(cachedMemories, opts)
+    },
+
+    async refreshMemories(): Promise<number> {
+      await memoryChain
+      cachedMemories = await readButlerMemories(memoryFilePath)
+      notifySnapshot()
+      return cachedMemories.length
     },
 
     async archiveAndStartFresh(): Promise<ButlerArchiveResult> {

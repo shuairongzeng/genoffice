@@ -38,7 +38,35 @@ import type {
   ButlerWakeSummonRequest,
   ButlerWakeSummonResult,
 } from '../../shared/butler-voice-api'
+import {
+  DEFAULT_BUTLER_ACTIVE_CONTEXT_CONFIG,
+  DEFAULT_BUTLER_AUTOPILOT_CONFIG,
+  EMPTY_BUTLER_MEMORY_STATS,
+  isButlerActiveContextConfigPatch,
+  isButlerAutopilotConfigPatch,
+  isButlerMemoryImportRequest,
+  isButlerMemoryListQuery,
+  isButlerMemoryUpdateRequest,
+  type ButlerActiveContextState,
+  type ButlerAutopilotRunResult,
+  type ButlerAutopilotState,
+  type ButlerMemoryExportResult,
+  type ButlerMemoryImportResult,
+  type ButlerMemoryListResult,
+  type ButlerMemoryMutationResult,
+} from '../../shared/butler-v2-api'
 import { HOME_CHANNELS } from '../../shared/home-api'
+import type { ButlerActiveContextBridge } from './butler-active-context'
+import type { ButlerAutopilotService } from './butler-autopilot'
+import {
+  deleteButlerMemory,
+  exportButlerMemoriesJson,
+  importButlerMemoriesJson,
+  listButlerMemories,
+  computeButlerMemoryStats,
+  readButlerMemories,
+  updateButlerMemory,
+} from './butler-memory-store'
 import type { ButlerMissionEngine } from './butler-mission-engine'
 import { readButlerPrefs, writeButlerPrefs } from './butler-prefs-store'
 import {
@@ -228,6 +256,9 @@ export interface ButlerIpcDeps {
     hudState(opts?: { forceBriefing?: boolean; peek?: boolean }): ButlerHudState
   }
   missionEngine?: ButlerMissionEngine
+  memoryPath?: () => string
+  autopilot?: ButlerAutopilotService
+  activeContextBridge?: ButlerActiveContextBridge
   openDesk?: (payload?: ButlerOpenDeskPayload) => void
   voiceService?: ButlerVoiceService
   showHud?: () => void
@@ -737,4 +768,263 @@ export function registerButlerIpc(deps: ButlerIpcDeps): void {
     deps.broadcastShell?.(HOME_CHANNELS.butlerVoiceArbitration, arbitrationState)
     deps.broadcastHud?.(HOME_CHANNELS.butlerVoiceArbitration, arbitrationState)
   })
+
+  // Butler 2.0: Visual Long-Term Memory Manager IPC
+  const resolveMemoryPath = (): string | null => (deps.memoryPath ? deps.memoryPath() : null)
+  const syncEngineMemories = async (): Promise<void> => {
+    try {
+      await deps.missionEngine?.refreshMemories()
+    } catch {
+      // Non-fatal: disk state is already committed.
+    }
+  }
+
+  ipcMain.handle(
+    HOME_CHANNELS.butlerMemoryList,
+    async (event, rawQuery?: unknown): Promise<ButlerMemoryListResult> => {
+      if (!isAuthorizedSender(event.sender)) {
+        throw new Error('Unauthorized butler memory list request')
+      }
+      if (!isButlerMemoryListQuery(rawQuery)) {
+        return {
+          ok: false,
+          memories: [],
+          stats: EMPTY_BUTLER_MEMORY_STATS,
+          error: 'Invalid memory query payload',
+        }
+      }
+      const memPath = resolveMemoryPath()
+      if (!memPath) {
+        return {
+          ok: false,
+          memories: [],
+          stats: EMPTY_BUTLER_MEMORY_STATS,
+          error: 'Butler memory store is unavailable',
+        }
+      }
+      const all = await readButlerMemories(memPath)
+      const { items, queryTruncated } = listButlerMemories(all, rawQuery ?? undefined)
+      return {
+        ok: true,
+        memories: items,
+        stats: computeButlerMemoryStats(all),
+        ...(queryTruncated ? { queryTruncated: true } : {}),
+      }
+    },
+  )
+
+  ipcMain.handle(
+    HOME_CHANNELS.butlerMemoryUpdate,
+    async (event, rawReq: unknown): Promise<ButlerMemoryMutationResult> => {
+      if (!isAuthorizedSender(event.sender)) {
+        throw new Error('Unauthorized butler memory update request')
+      }
+      if (!isButlerMemoryUpdateRequest(rawReq)) {
+        return {
+          ok: false,
+          stats: EMPTY_BUTLER_MEMORY_STATS,
+          error: 'Invalid memory update payload',
+        }
+      }
+      const memPath = resolveMemoryPath()
+      if (!memPath) {
+        return {
+          ok: false,
+          stats: EMPTY_BUTLER_MEMORY_STATS,
+          error: 'Butler memory store is unavailable',
+        }
+      }
+      const result = await updateButlerMemory(memPath, rawReq)
+      if (result.ok) await syncEngineMemories()
+      return result
+    },
+  )
+
+  ipcMain.handle(
+    HOME_CHANNELS.butlerMemoryDelete,
+    async (event, rawId: unknown): Promise<ButlerMemoryMutationResult> => {
+      if (!isAuthorizedSender(event.sender)) {
+        throw new Error('Unauthorized butler memory delete request')
+      }
+      if (typeof rawId !== 'string' || rawId.trim().length === 0 || rawId.length > 128) {
+        return {
+          ok: false,
+          deleted: false,
+          stats: EMPTY_BUTLER_MEMORY_STATS,
+          error: 'Invalid memory id',
+        }
+      }
+      const memPath = resolveMemoryPath()
+      if (!memPath) {
+        return {
+          ok: false,
+          deleted: false,
+          stats: EMPTY_BUTLER_MEMORY_STATS,
+          error: 'Butler memory store is unavailable',
+        }
+      }
+      const result = await deleteButlerMemory(memPath, rawId.trim())
+      if (result.ok) await syncEngineMemories()
+      return result
+    },
+  )
+
+  ipcMain.handle(
+    HOME_CHANNELS.butlerMemoryExport,
+    async (event): Promise<ButlerMemoryExportResult> => {
+      if (!isAuthorizedSender(event.sender)) {
+        throw new Error('Unauthorized butler memory export request')
+      }
+      const memPath = resolveMemoryPath()
+      if (!memPath) {
+        return {
+          ok: false,
+          count: 0,
+          byteLength: 0,
+          error: 'Butler memory store is unavailable',
+        }
+      }
+      const all = await readButlerMemories(memPath)
+      return exportButlerMemoriesJson(all)
+    },
+  )
+
+  ipcMain.handle(
+    HOME_CHANNELS.butlerMemoryImport,
+    async (event, rawReq: unknown): Promise<ButlerMemoryImportResult> => {
+      if (!isAuthorizedSender(event.sender)) {
+        throw new Error('Unauthorized butler memory import request')
+      }
+      if (!isButlerMemoryImportRequest(rawReq)) {
+        return {
+          ok: false,
+          imported: 0,
+          updated: 0,
+          skipped: 0,
+          rejected: 0,
+          total: 0,
+          stats: EMPTY_BUTLER_MEMORY_STATS,
+          error: 'Invalid memory import payload',
+        }
+      }
+      const memPath = resolveMemoryPath()
+      if (!memPath) {
+        return {
+          ok: false,
+          imported: 0,
+          updated: 0,
+          skipped: 0,
+          rejected: 0,
+          total: 0,
+          stats: EMPTY_BUTLER_MEMORY_STATS,
+          error: 'Butler memory store is unavailable',
+        }
+      }
+      const result = await importButlerMemoriesJson(memPath, rawReq.json, {
+        overwrite: rawReq.overwrite,
+      })
+      if (result.ok) await syncEngineMemories()
+      return result
+    },
+  )
+
+  // Butler 2.0: Autopilot / Daily Briefing Scheduler IPC
+  const emptyAutopilotState = (): ButlerAutopilotState => ({
+    config: { ...DEFAULT_BUTLER_AUTOPILOT_CONFIG },
+    running: false,
+    activeRunId: null,
+    nextMorningAt: null,
+    nextPeriodicAt: null,
+    history: [],
+  })
+
+  ipcMain.handle(
+    HOME_CHANNELS.butlerAutopilotState,
+    async (event): Promise<ButlerAutopilotState> => {
+      if (!isAuthorizedSender(event.sender)) {
+        throw new Error('Unauthorized butler autopilot state request')
+      }
+      return deps.autopilot ? deps.autopilot.getState() : emptyAutopilotState()
+    },
+  )
+
+  ipcMain.handle(
+    HOME_CHANNELS.butlerAutopilotSave,
+    async (event, rawPatch: unknown): Promise<ButlerAutopilotState> => {
+      if (!isAuthorizedSender(event.sender)) {
+        throw new Error('Unauthorized butler autopilot save request')
+      }
+      if (!isButlerAutopilotConfigPatch(rawPatch)) {
+        throw new Error('Invalid butler autopilot config patch')
+      }
+      return deps.autopilot ? deps.autopilot.updateConfig(rawPatch) : emptyAutopilotState()
+    },
+  )
+
+  ipcMain.handle(
+    HOME_CHANNELS.butlerAutopilotRunNow,
+    async (event): Promise<ButlerAutopilotRunResult> => {
+      if (!isAuthorizedSender(event.sender)) {
+        throw new Error('Unauthorized butler autopilot run request')
+      }
+      if (!deps.autopilot) {
+        return {
+          ok: false,
+          state: emptyAutopilotState(),
+          error: 'Butler autopilot scheduler is unavailable',
+        }
+      }
+      return deps.autopilot.runNow({ trigger: 'manual' })
+    },
+  )
+
+  ipcMain.handle(
+    HOME_CHANNELS.butlerAutopilotCancel,
+    async (
+      event,
+    ): Promise<{ ok: boolean; cancelled: boolean; state: ButlerAutopilotState }> => {
+      if (!isAuthorizedSender(event.sender)) {
+        throw new Error('Unauthorized butler autopilot cancel request')
+      }
+      if (!deps.autopilot) {
+        return { ok: true, cancelled: false, state: emptyAutopilotState() }
+      }
+      return deps.autopilot.cancel('Cancelled by user')
+    },
+  )
+
+  // Butler 2.0: Active Document Context Bridge IPC
+  const emptyActiveContextState = (): ButlerActiveContextState => ({
+    config: { ...DEFAULT_BUTLER_ACTIVE_CONTEXT_CONFIG },
+    preview: null,
+  })
+
+  ipcMain.handle(
+    HOME_CHANNELS.butlerActiveContextGet,
+    async (event): Promise<ButlerActiveContextState> => {
+      if (!isAuthorizedSender(event.sender)) {
+        throw new Error('Unauthorized butler active context request')
+      }
+      return deps.activeContextBridge
+        ? deps.activeContextBridge.getState()
+        : emptyActiveContextState()
+    },
+  )
+
+  ipcMain.handle(
+    HOME_CHANNELS.butlerActiveContextSet,
+    async (event, rawPatch: unknown): Promise<ButlerActiveContextState> => {
+      if (!isAuthorizedSender(event.sender)) {
+        throw new Error('Unauthorized butler active context update')
+      }
+      if (!isButlerActiveContextConfigPatch(rawPatch)) {
+        throw new Error('Invalid butler active context config patch')
+      }
+      if (!deps.activeContextBridge) {
+        return emptyActiveContextState()
+      }
+      await deps.activeContextBridge.setConfig(rawPatch)
+      return deps.activeContextBridge.getState()
+    },
+  )
 }

@@ -69,11 +69,23 @@ import type {
   FileSearchRerank,
   FileSearchSettings,
   ButlerActionResult,
+  ButlerActiveContextConfigPatch,
+  ButlerActiveContextState,
   ButlerApproveMissionPlanRequest,
   ButlerArchiveResult,
+  ButlerAutopilotConfigPatch,
+  ButlerAutopilotRunResult,
+  ButlerAutopilotState,
   ButlerDelegateResult,
   ButlerDeskSnapshot,
   ButlerHudState,
+  ButlerMemoryExportResult,
+  ButlerMemoryImportRequest,
+  ButlerMemoryImportResult,
+  ButlerMemoryListQuery,
+  ButlerMemoryListResult,
+  ButlerMemoryMutationResult,
+  ButlerMemoryUpdateRequest,
   ButlerMicArbitrationPatch,
   ButlerMicArbitrationState,
   ButlerOpenDeskPayload,
@@ -1167,6 +1179,50 @@ const homeApi: HomeApi = {
     const listener = (_event: IpcRendererEvent, payload: ButlerOpenDeskPayload) => handler(payload)
     ipcRenderer.on(HOME_CHANNELS.butlerOpenDesk, listener)
     return () => ipcRenderer.removeListener(HOME_CHANNELS.butlerOpenDesk, listener)
+  },
+  async butlerMemoryList(query?: ButlerMemoryListQuery): Promise<ButlerMemoryListResult> {
+    return ipcRenderer.invoke(HOME_CHANNELS.butlerMemoryList, query)
+  },
+  async butlerMemoryUpdate(req: ButlerMemoryUpdateRequest): Promise<ButlerMemoryMutationResult> {
+    return ipcRenderer.invoke(HOME_CHANNELS.butlerMemoryUpdate, req)
+  },
+  async butlerMemoryDelete(id: string): Promise<ButlerMemoryMutationResult> {
+    return ipcRenderer.invoke(HOME_CHANNELS.butlerMemoryDelete, id)
+  },
+  async butlerMemoryExport(): Promise<ButlerMemoryExportResult> {
+    return ipcRenderer.invoke(HOME_CHANNELS.butlerMemoryExport)
+  },
+  async butlerMemoryImport(req: ButlerMemoryImportRequest): Promise<ButlerMemoryImportResult> {
+    return ipcRenderer.invoke(HOME_CHANNELS.butlerMemoryImport, req)
+  },
+  async butlerAutopilotState(): Promise<ButlerAutopilotState> {
+    return ipcRenderer.invoke(HOME_CHANNELS.butlerAutopilotState)
+  },
+  async butlerAutopilotSave(patch: ButlerAutopilotConfigPatch): Promise<ButlerAutopilotState> {
+    return ipcRenderer.invoke(HOME_CHANNELS.butlerAutopilotSave, patch)
+  },
+  async butlerAutopilotRunNow(): Promise<ButlerAutopilotRunResult> {
+    return ipcRenderer.invoke(HOME_CHANNELS.butlerAutopilotRunNow)
+  },
+  async butlerAutopilotCancel(): Promise<{
+    ok: boolean
+    cancelled: boolean
+    state: ButlerAutopilotState
+  }> {
+    return ipcRenderer.invoke(HOME_CHANNELS.butlerAutopilotCancel)
+  },
+  onButlerAutopilotUpdated(handler) {
+    const listener = (_event: IpcRendererEvent, state: ButlerAutopilotState) => handler(state)
+    ipcRenderer.on(HOME_CHANNELS.butlerAutopilotUpdated, listener)
+    return () => ipcRenderer.removeListener(HOME_CHANNELS.butlerAutopilotUpdated, listener)
+  },
+  async butlerActiveContextGet(): Promise<ButlerActiveContextState> {
+    return ipcRenderer.invoke(HOME_CHANNELS.butlerActiveContextGet)
+  },
+  async butlerActiveContextSet(
+    patch: ButlerActiveContextConfigPatch,
+  ): Promise<ButlerActiveContextState> {
+    return ipcRenderer.invoke(HOME_CHANNELS.butlerActiveContextSet, patch)
   },
   async getButlerVoiceConfig(): Promise<ButlerVoiceConfig> {
     return normalizeButlerVoiceConfig(await ipcRenderer.invoke(HOME_CHANNELS.butlerVoiceGet))

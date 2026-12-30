@@ -193,6 +193,7 @@ export interface ButlerMemoryEntry {
   readonly summary: string
   readonly keywords: readonly string[]
   readonly artifacts?: readonly string[]
+  readonly pinned?: boolean
   readonly createdAt: number
   readonly updatedAt: number
 }

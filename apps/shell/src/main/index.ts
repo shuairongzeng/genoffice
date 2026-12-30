@@ -380,6 +380,15 @@ import {
 } from './home-tabs-ipc'
 import { addAskRunObserver } from './ask-run-observer'
 import { buildButlerPersonaSection } from './butler/butler-persona'
+import {
+  butlerActiveContextPath,
+  createButlerActiveContextBridge,
+} from './butler/butler-active-context'
+import {
+  butlerAutopilotPath,
+  createButlerAutopilotService,
+  type ButlerAutopilotService,
+} from './butler/butler-autopilot'
 import { butlerMemoriesPath } from './butler/butler-memory-store'
 import { butlerMissionsPath } from './butler/butler-mission-store'
 import { createButlerMissionEngine, type ButlerMissionEngine } from './butler/butler-mission-engine'
@@ -4236,6 +4245,7 @@ async function confirmBrowserPageAction(request: BrowserPageActionConfirm): Prom
 let systemPresence: SystemPresence | null = null
 let butlerHud: ButlerHudWindow | null = null
 let activeButlerMissionEngine: ButlerMissionEngine | null = null
+let activeButlerAutopilot: ButlerAutopilotService | null = null
 let activeButlerVoiceService: ButlerVoiceService | null = null
 let stopButlerVoiceWatch: (() => void) | null = null
 
@@ -8550,9 +8560,60 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
     }
   }
 
+  const butlerMemoryFile = butlerMemoriesPath(app.getPath('userData'))
+  const butlerActiveContextBridge = createButlerActiveContextBridge({
+    statePath: butlerActiveContextPath(app.getPath('userData')),
+    getActiveTab: () => {
+      if (!tabManager) return null
+      const activeId = tabManager.activeTabId()
+      const tab = tabManager.list().find((item) => item.id === activeId)
+      if (!tab) return null
+      return {
+        id: tab.id,
+        kind: tab.kind,
+        title: tab.title,
+        ...(tab.filePath ? { filePath: tab.filePath } : {}),
+      }
+    },
+    isPathGranted: (filePath) => {
+      if (!shellWindow || shellWindow.isDestroyed()) return false
+      return sharedPathGrants().has(shellWindow.webContents.id, filePath)
+    },
+  })
+  const butlerAutopilotService = createButlerAutopilotService({
+    statePath: butlerAutopilotPath(app.getPath('userData')),
+    readTodos: () => readTodos(app.getPath('userData')),
+    readRecents: () =>
+      statPathEntries(readRecentFiles().slice(0, 20), new Set()).map((entry) => ({
+        path: entry.path,
+        name: entry.name,
+        mtimeMs: entry.mtimeMs,
+        ...(entry.missing ? { missing: true } : {}),
+      })),
+    readTasks: () => readButlerState(app.getPath('userData')).tasks,
+    readMemoryCount: () => butlerMissionEngine?.getSnapshot().memoryCount ?? 0,
+    onBriefingGenerated: (record) => {
+      const prefs = readButlerPrefs(APP_SETTINGS_PATH())
+      if (prefs.enabled && prefs.voice && !prefs.dnd) {
+        sendHudSpeechIfEnabled({
+          text: record.summaryText.slice(0, 260),
+          enqueue: true,
+          phase: 'briefing',
+          openFollowUp: false,
+        })
+      }
+    },
+    onStateChanged: (state) => {
+      sendToShellRenderer(HOME_CHANNELS.butlerAutopilotUpdated, state)
+    },
+  })
+  activeButlerAutopilot = butlerAutopilotService
+  butlerAutopilotService.start()
+
   butlerMissionEngine = createButlerMissionEngine({
     statePath: butlerMissionsPath(app.getPath('userData')),
-    memoryPath: butlerMemoriesPath(app.getPath('userData')),
+    memoryPath: butlerMemoryFile,
+    activeContextBridge: butlerActiveContextBridge,
     resetChiefSession: () => {
       piRuntimeInstance.deleteSession(BUTLER_CHIEF_SESSION_KEY)
     },
@@ -8908,6 +8969,9 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
     settingsPath: APP_SETTINGS_PATH,
     service: butlerService,
     missionEngine: butlerMissionEngine,
+    memoryPath: () => butlerMemoryFile,
+    autopilot: butlerAutopilotService,
+    activeContextBridge: butlerActiveContextBridge,
     openDesk: openButlerDesk,
     voiceService: butlerVoiceService,
     showHud: () => {
@@ -9261,6 +9325,8 @@ app.on('window-all-closed', () => {
 })
 
 app.on('before-quit', () => {
+  activeButlerAutopilot?.dispose()
+  activeButlerAutopilot = null
   void activeButlerMissionEngine?.dispose()
   activeButlerMissionEngine = null
   piRuntime?.disposeAll()

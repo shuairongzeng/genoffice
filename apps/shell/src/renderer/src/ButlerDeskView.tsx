@@ -55,6 +55,7 @@ import {
   type ButlerSpeechState,
 } from './butler-voice'
 import { FileBadge } from './file-badge'
+import { ButlerV2Drawer, type ButlerV2Tab } from './ButlerMemoryPanel'
 import { useI18n, type StringKey } from './locale'
 import './butler-desk.css'
 
@@ -1216,6 +1217,10 @@ export function ButlerDeskView({
   const [cancellingTaskIds, setCancellingTaskIds] = useState<Set<string>>(() => new Set())
   const [retryingTaskIds, setRetryingTaskIds] = useState<Set<string>>(() => new Set())
   const [openSteerTaskIds, setOpenSteerTaskIds] = useState<Set<string>>(() => new Set())
+  const [v2DrawerOpen, setV2DrawerOpen] = useState(false)
+  const [v2DrawerTab, setV2DrawerTab] = useState<ButlerV2Tab>('memory')
+  const [v2ContextActive, setV2ContextActive] = useState(false)
+  const [v2MemoryCount, setV2MemoryCount] = useState<number | null>(null)
   const [steeringTaskIds, setSteeringTaskIds] = useState<Set<string>>(() => new Set())
   const [steerDrafts, setSteerDrafts] = useState<Record<string, string>>({})
   const [steerErrors, setSteerErrors] = useState<Record<string, string>>({})
@@ -2235,8 +2240,28 @@ export function ButlerDeskView({
     [steerDrafts, steeringTaskIds],
   )
 
+  const openV2Drawer = useCallback((tab: ButlerV2Tab) => {
+    setV2DrawerTab(tab)
+    setV2DrawerOpen(true)
+  }, [])
+
+  useEffect(() => {
+    const api = getAiOfficeApi()
+    if (typeof api?.butlerActiveContextGet !== 'function') return
+    let active = true
+    void api
+      .butlerActiveContextGet()
+      .then((res) => {
+        if (active) setV2ContextActive(res.config.enabled)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [v2DrawerOpen])
+
   return (
-    <div className="butler-desk" ref={rootRef} data-testid="butler-desk-view">
+    <div className="butler-desk" ref={rootRef} data-testid="butler-desk-view" style={{ position: 'relative' }}>
       <header className="butler-desk-header">
         <div className="butler-desk-header-brand">
           <ReactorGlyph busy={snapshot.chiefBusy} />
@@ -2288,6 +2313,33 @@ export function ButlerDeskView({
               max: snapshot.concurrency.maxConcurrent,
               queued: snapshot.concurrency.queued,
             })}
+          </span>
+          <span className="bv2-header-trigger-group">
+            <button
+              type="button"
+              className="butler-btn is-compact"
+              data-testid="bv2-open-memory-btn"
+              onClick={() => openV2Drawer('memory')}
+            >
+              Memory{typeof (v2MemoryCount ?? snapshot.memoryCount) === 'number' ? ` (${v2MemoryCount ?? snapshot.memoryCount})` : ''}
+            </button>
+            <button
+              type="button"
+              className="butler-btn is-compact"
+              data-testid="bv2-open-autopilot-btn"
+              onClick={() => openV2Drawer('autopilot')}
+            >
+              Autopilot
+            </button>
+            <button
+              type="button"
+              className="butler-btn is-compact"
+              data-testid="bv2-open-context-btn"
+              onClick={() => openV2Drawer('context')}
+            >
+              {v2ContextActive && <span className="bv2-context-dot" aria-hidden="true" />}
+              Context
+            </button>
           </span>
           {(snapshot.feed.length > 0 || snapshot.missions.some((m) => !isMissionActive(m.status))) && (
             <button
@@ -2523,6 +2575,14 @@ export function ButlerDeskView({
           </section>
         </aside>
       </div>
+
+      <ButlerV2Drawer
+        open={v2DrawerOpen}
+        initialTab={v2DrawerTab}
+        onClose={() => setV2DrawerOpen(false)}
+        onMemoryCountChanged={(count) => setV2MemoryCount(count)}
+        onOpenFile={onOpenFile}
+      />
     </div>
   )
 }
