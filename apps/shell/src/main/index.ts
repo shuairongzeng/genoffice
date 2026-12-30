@@ -37,12 +37,15 @@ import { createI18n, isLang, normalizeLang, setUiLang, type Lang } from '@genoff
 import { parseFileToText } from '@genoffice/file-parse'
 import {
   DROP_OPEN_CHANNEL,
+  USER_FILE_PATHS_SEEN_CHANNEL,
   appMenuLabels,
   appMenuTemplate,
   contextMenuLabels,
   editMenuTemplate,
   installContextMenu,
   installNavigationGuard,
+  seenFilePaths,
+  sharedPathGrants,
   HEADLESS_EXIT,
   formatHeadlessEnvelope,
   headlessExitCode,
@@ -351,6 +354,8 @@ import type { TabKind } from '../shared/tabs-api'
 import { TABS_CHANNELS } from '../shared/tabs-api'
 import { showErrorDialog } from './error-dialog'
 import { startRendererWatchdog } from './renderer-watchdog'
+import { handleRendererGone } from './renderer-gone'
+import { tabKeyAction } from './tab-keys'
 import { watchAiDock, readAiDock, AI_DOCK_KEY } from './ai-dock'
 import { watchAiPetPrefs } from './ai-pet-prefs'
 import { readDockPrefs, watchDockPrefs } from './dock-prefs'
@@ -456,6 +461,7 @@ import {
   endTornDrag,
   findDetachedTabByPath,
   focusDetachedByPath,
+  isDetachedEditorWindow,
   isDetachedTabId,
   registerDetachedPinsIpc,
   requestDetachedClose,
@@ -899,6 +905,14 @@ const tMain = createI18n({
     watchdogWait: '继续等待',
     watchdogClose: '关闭文档',
     watchdogIgnore: '本次不再提醒',
+    watchdogSharedTitle: '多个文档占用了过多资源',
+    watchdogSharedBody:
+      '共有 {count} 个文档共享同一个进程，当前总计占用 {memory} MB 内存、{cpu}% CPU。可以继续等待，或选择关闭其中一个文档。诊断信息已记录。',
+    watchdogCloseNamed: '关闭“{title}”',
+    rendererGoneTitle: '文档意外关闭',
+    rendererGoneBody:
+      '“{title}”所在的渲染进程已退出（{reason}）。可以重新打开该文件，或直接关闭标签页。诊断信息已记录。',
+    rendererGoneReopen: '重新打开',
     errFolderRootUnusable: '无法读取所选文件夹',
     menuFile: '文件',
     menuSectionNew: '新建',
@@ -1038,6 +1052,14 @@ const tMain = createI18n({
     watchdogWait: 'Keep Waiting',
     watchdogClose: 'Close Document',
     watchdogIgnore: "Don't Remind Again",
+    watchdogSharedTitle: 'Shared document process is using too many resources',
+    watchdogSharedBody:
+      '{count} documents share this renderer process ({memory} MB, {cpu}% CPU total). You can keep waiting or close one of the documents. Diagnostics have been recorded.',
+    watchdogCloseNamed: 'Close "{title}"',
+    rendererGoneTitle: 'Document closed unexpectedly',
+    rendererGoneBody:
+      'The renderer for "{title}" exited ({reason}). You can reopen the file or close the tab. Diagnostics have been recorded.',
+    rendererGoneReopen: 'Reopen',
     errFolderRootUnusable: 'The selected folder cannot be read',
     menuFile: 'File',
     menuSectionNew: 'New',
@@ -1187,6 +1209,14 @@ const tMain = createI18n({
     watchdogWait: 'Tiếp tục chờ',
     watchdogClose: 'Đóng tài liệu',
     watchdogIgnore: 'Không nhắc lại nữa',
+    watchdogSharedTitle: 'Tiến trình tài liệu dùng chung đang chiếm quá nhiều tài nguyên',
+    watchdogSharedBody:
+      '{count} tài liệu dùng chung tiến trình này ({memory} MB, {cpu}% CPU). Bạn có thể tiếp tục chờ hoặc đóng một tài liệu. Thông tin chẩn đoán đã được ghi lại.',
+    watchdogCloseNamed: 'Đóng "{title}"',
+    rendererGoneTitle: 'Tài liệu đã đóng đột ngột',
+    rendererGoneBody:
+      'Tiến trình kết xuất của "{title}" đã thoát ({reason}). Bạn có thể mở lại tệp hoặc đóng thẻ. Thông tin chẩn đoán đã được ghi lại.',
+    rendererGoneReopen: 'Mở lại',
     errFolderRootUnusable: 'Không thể đọc thư mục đã chọn',
     menuFile: 'Tệp',
     menuSectionNew: 'Mới',
@@ -1336,6 +1366,14 @@ const tMain = createI18n({
     watchdogWait: '待つ',
     watchdogClose: 'ドキュメントを閉じる',
     watchdogIgnore: '今回は再通知しない',
+    watchdogSharedTitle: '共有プロセスがリソースを過大に使用しています',
+    watchdogSharedBody:
+      '{count} 件のドキュメントがこのプロセスを共有しています（合計 {memory} MB、CPU {cpu}%）。待つか、いずれかのドキュメントを閉じることができます。診断情報を記録しました。',
+    watchdogCloseNamed: '「{title}」を閉じる',
+    rendererGoneTitle: 'ドキュメントが予期せず閉じられました',
+    rendererGoneBody:
+      '「{title}」のレンダラーが終了しました（{reason}）。再度開くか、タブを閉じることができます。診断情報を記録しました。',
+    rendererGoneReopen: '再度開く',
     errFolderRootUnusable: '選択したフォルダーを読み取れません',
     menuFile: 'ファイル',
     menuSectionNew: '新規作成',
@@ -1485,6 +1523,14 @@ const tMain = createI18n({
     watchdogWait: '계속 기다리기',
     watchdogClose: '문서 닫기',
     watchdogIgnore: '다시 알리지 않음',
+    watchdogSharedTitle: '공유 문서 프로세스가 리소스를 과도하게 사용 중입니다',
+    watchdogSharedBody:
+      '{count}개 문서가 이 프로세스를 공유하고 있습니다(총 {memory} MB, CPU {cpu}%). 계속 기다리거나 문서 하나를 닫을 수 있습니다. 진단 정보가 기록되었습니다.',
+    watchdogCloseNamed: '"{title}" 닫기',
+    rendererGoneTitle: '문서가 예기치 않게 닫혔습니다',
+    rendererGoneBody:
+      '"{title}" 렌더러가 종료되었습니다({reason}). 파일을 다시 열거나 탭을 닫을 수 있습니다. 진단 정보가 기록되었습니다.',
+    rendererGoneReopen: '다시 열기',
     errFolderRootUnusable: '선택한 폴더를 읽을 수 없습니다',
     menuFile: '파일',
     menuSectionNew: '새로 만들기',
@@ -1633,6 +1679,14 @@ const tMain = createI18n({
     watchdogWait: 'Continuer d’attendre',
     watchdogClose: 'Fermer le document',
     watchdogIgnore: 'Ne plus rappeler',
+    watchdogSharedTitle: 'Le processus partagé consomme trop de ressources',
+    watchdogSharedBody:
+      '{count} documents partagent ce processus ({memory} Mo, {cpu}% CPU au total). Vous pouvez patienter ou fermer l’un des documents. Les diagnostics ont été enregistrés.',
+    watchdogCloseNamed: 'Fermer « {title} »',
+    rendererGoneTitle: 'Le document s’est fermé de manière inattendue',
+    rendererGoneBody:
+      'Le moteur de rendu de « {title} » s’est arrêté ({reason}). Vous pouvez rouvrir le fichier ou fermer l’onglet. Les diagnostics ont été enregistrés.',
+    rendererGoneReopen: 'Rouvrir',
     errFolderRootUnusable: 'Le dossier sélectionné ne peut pas être lu',
     menuFile: 'Fichier',
     menuSectionNew: 'Nouveau',
@@ -1783,6 +1837,14 @@ const tMain = createI18n({
     watchdogWait: 'Weiter warten',
     watchdogClose: 'Dokument schließen',
     watchdogIgnore: 'Nicht mehr erinnern',
+    watchdogSharedTitle: 'Gemeinsamer Dokumentprozess beansprucht zu viele Ressourcen',
+    watchdogSharedBody:
+      '{count} Dokumente teilen sich diesen Prozess (insgesamt {memory} MB, {cpu}% CPU). Sie können warten oder eines der Dokumente schließen. Diagnosedaten wurden gespeichert.',
+    watchdogCloseNamed: '„{title}“ schließen',
+    rendererGoneTitle: 'Dokument unerwartet geschlossen',
+    rendererGoneBody:
+      'Der Renderer für „{title}“ wurde beendet ({reason}). Sie können die Datei erneut öffnen oder den Tab schließen. Diagnosedaten wurden gespeichert.',
+    rendererGoneReopen: 'Erneut öffnen',
     errFolderRootUnusable: 'Der ausgewählte Ordner kann nicht gelesen werden',
     menuFile: 'Datei',
     menuSectionNew: 'Neu',
@@ -1934,6 +1996,14 @@ const tMain = createI18n({
     watchdogWait: 'Seguir esperando',
     watchdogClose: 'Cerrar documento',
     watchdogIgnore: 'No recordar de nuevo',
+    watchdogSharedTitle: 'El proceso compartido consume demasiados recursos',
+    watchdogSharedBody:
+      '{count} documentos comparten este proceso ({memory} MB, {cpu}% CPU en total). Puede seguir esperando o cerrar uno de los documentos. Se han registrado los diagnósticos.',
+    watchdogCloseNamed: 'Cerrar "{title}"',
+    rendererGoneTitle: 'El documento se cerró inesperadamente',
+    rendererGoneBody:
+      'El renderizador de "{title}" se cerró ({reason}). Puede volver a abrir el archivo o cerrar la pestaña. Se han registrado los diagnósticos.',
+    rendererGoneReopen: 'Volver a abrir',
     errFolderRootUnusable: 'No se puede leer la carpeta seleccionada',
     menuFile: 'Archivo',
     menuSectionNew: 'Nuevo',
@@ -2085,6 +2155,14 @@ const tMain = createI18n({
     watchdogWait: 'รอต่อไป',
     watchdogClose: 'ปิดเอกสาร',
     watchdogIgnore: 'ไม่ต้องเตือนอีก',
+    watchdogSharedTitle: 'โปรเซสที่ใช้ร่วมกันใช้ทรัพยากรมากเกินไป',
+    watchdogSharedBody:
+      'เอกสาร {count} ไฟล์ใช้โปรเซสนี้ร่วมกัน (รวม {memory} MB, CPU {cpu}%) คุณสามารถรอต่อไปหรือปิดเอกสารใดเอกสารหนึ่งได้ บันทึกข้อมูลวินิจฉัยแล้ว',
+    watchdogCloseNamed: 'ปิด "{title}"',
+    rendererGoneTitle: 'เอกสารปิดลงโดยไม่คาดคิด',
+    rendererGoneBody:
+      'ตัวเรนเดอร์ของ "{title}" หยุดทำงาน ({reason}) คุณสามารถเปิดไฟล์อีกครั้งหรือปิดแท็บได้ บันทึกข้อมูลวินิจฉัยแล้ว',
+    rendererGoneReopen: 'เปิดอีกครั้ง',
     errFolderRootUnusable: 'ไม่สามารถอ่านโฟลเดอร์ที่เลือกได้',
     menuFile: 'ไฟล์',
     menuSectionNew: 'สร้างใหม่',
@@ -2231,6 +2309,14 @@ const tMain = createI18n({
     watchdogWait: 'Terus Menunggu',
     watchdogClose: 'Tutup Dokumen',
     watchdogIgnore: 'Jangan ingatkan lagi',
+    watchdogSharedTitle: 'Proses dokumen bersama menggunakan terlalu banyak sumber daya',
+    watchdogSharedBody:
+      '{count} dokumen berbagi proses ini (total {memory} MB, CPU {cpu}%). Anda dapat terus menunggu atau menutup salah satu dokumen. Diagnostik telah dicatat.',
+    watchdogCloseNamed: 'Tutup "{title}"',
+    rendererGoneTitle: 'Dokumen tertutup secara tidak terduga',
+    rendererGoneBody:
+      'Renderer untuk "{title}" berhenti ({reason}). Anda dapat membuka kembali berkas atau menutup tab. Diagnostik telah dicatat.',
+    rendererGoneReopen: 'Buka lagi',
     errFolderRootUnusable: 'Folder yang dipilih tidak dapat dibaca',
     menuFile: 'File',
     menuSectionNew: 'Baru',
@@ -2381,6 +2467,14 @@ const tMain = createI18n({
     watchdogWait: 'Подождать',
     watchdogClose: 'Закрыть документ',
     watchdogIgnore: 'Больше не напоминать',
+    watchdogSharedTitle: 'Общий процесс документов потребляет слишком много ресурсов',
+    watchdogSharedBody:
+      'Этот процесс используют {count} документа(ов) (всего {memory} МБ, CPU {cpu}%). Можно подождать или закрыть один из документов. Диагностика сохранена.',
+    watchdogCloseNamed: 'Закрыть «{title}»',
+    rendererGoneTitle: 'Документ неожиданно закрылся',
+    rendererGoneBody:
+      'Процесс отрисовки «{title}» завершился ({reason}). Можно открыть файл снова или закрыть вкладку. Диагностика сохранена.',
+    rendererGoneReopen: 'Открыть снова',
     errFolderRootUnusable: 'Не удалось прочитать выбранную папку',
     menuFile: 'Файл',
     menuSectionNew: 'Создать',
@@ -2531,6 +2625,14 @@ const tMain = createI18n({
     watchdogWait: 'مواصلة الانتظار',
     watchdogClose: 'إغلاق المستند',
     watchdogIgnore: 'عدم التذكير مجددًا',
+    watchdogSharedTitle: 'العملية المشتركة تستهلك موارد كثيرة جدًا',
+    watchdogSharedBody:
+      'تتشارك {count} مستندات هذه العملية (الإجمالي {memory} ميجابايت، {cpu}% وحدة معالجة). يمكنك الانتظار أو إغلاق أحد المستندات. تم تسجيل التشخيصات.',
+    watchdogCloseNamed: 'إغلاق "{title}"',
+    rendererGoneTitle: 'أُغلق المستند بشكل غير متوقع',
+    rendererGoneBody:
+      'توقف عارض "{title}" ({reason}). يمكنك إعادة فتح الملف أو إغلاق التبويب. تم تسجيل التشخيصات.',
+    rendererGoneReopen: 'إعادة الفتح',
     errFolderRootUnusable: 'لا يمكن قراءة المجلد المحدد',
     menuFile: 'ملف',
     menuSectionNew: 'جديد',
@@ -2677,6 +2779,14 @@ const tMain = createI18n({
     watchdogWait: 'Continuar a aguardar',
     watchdogClose: 'Fechar documento',
     watchdogIgnore: 'Não lembrar novamente',
+    watchdogSharedTitle: 'O processo partilhado está a consumir demasiados recursos',
+    watchdogSharedBody:
+      '{count} documentos partilham este processo ({memory} MB, {cpu}% CPU no total). Pode continuar a aguardar ou fechar um dos documentos. Os diagnósticos foram registados.',
+    watchdogCloseNamed: 'Fechar "{title}"',
+    rendererGoneTitle: 'O documento foi fechado inesperadamente',
+    rendererGoneBody:
+      'O renderizador de "{title}" terminou ({reason}). Pode reabrir o ficheiro ou fechar o separador. Os diagnósticos foram registados.',
+    rendererGoneReopen: 'Reabrir',
     errFolderRootUnusable: 'Não é possível ler a pasta selecionada',
     menuFile: 'Arquivo',
     menuSectionNew: 'Novo',
@@ -2827,6 +2937,14 @@ const tMain = createI18n({
     watchdogWait: 'Continua ad attendere',
     watchdogClose: 'Chiudi documento',
     watchdogIgnore: 'Non ricordare più',
+    watchdogSharedTitle: 'Il processo condiviso sta usando troppe risorse',
+    watchdogSharedBody:
+      '{count} documenti condividono questo processo ({memory} MB, {cpu}% CPU totali). Puoi attendere o chiudere uno dei documenti. La diagnostica è stata registrata.',
+    watchdogCloseNamed: 'Chiudi "{title}"',
+    rendererGoneTitle: 'Documento chiuso in modo imprevisto',
+    rendererGoneBody:
+      'Il renderer per "{title}" si è chiuso ({reason}). Puoi riaprire il file o chiudere la scheda. La diagnostica è stata registrata.',
+    rendererGoneReopen: 'Riapri',
     errFolderRootUnusable: 'Impossibile leggere la cartella selezionata',
     menuFile: 'File',
     menuSectionNew: 'Nuovo',
@@ -2977,6 +3095,14 @@ const tMain = createI18n({
     watchdogWait: 'Czekaj dalej',
     watchdogClose: 'Zamknij dokument',
     watchdogIgnore: 'Nie przypominaj ponownie',
+    watchdogSharedTitle: 'Wspólny proces dokumentów zużywa zbyt dużo zasobów',
+    watchdogSharedBody:
+      '{count} dokumenty współdzielą ten proces (łącznie {memory} MB, CPU {cpu}%). Możesz poczekać lub zamknąć jeden z dokumentów. Zapisano diagnostykę.',
+    watchdogCloseNamed: 'Zamknij „{title}”',
+    rendererGoneTitle: 'Dokument został nieoczekiwanie zamknięty',
+    rendererGoneBody:
+      'Renderer dla „{title}” został zakończony ({reason}). Możesz ponownie otworzyć plik lub zamknąć kartę. Zapisano diagnostykę.',
+    rendererGoneReopen: 'Otwórz ponownie',
     errFolderRootUnusable: 'Nie można odczytać wybranego folderu',
     menuFile: 'Plik',
     menuSectionNew: 'Nowy',
@@ -3127,6 +3253,14 @@ const tMain = createI18n({
     watchdogWait: 'Dál čekat',
     watchdogClose: 'Zavřít dokument',
     watchdogIgnore: 'Znovu nepřipomínat',
+    watchdogSharedTitle: 'Sdílený proces dokumentů spotřebovává příliš mnoho prostředků',
+    watchdogSharedBody:
+      'Tento proces sdílí {count} dokumentů (celkem {memory} MB, CPU {cpu}%). Můžete počkat nebo jeden z dokumentů zavřít. Diagnostika byla zaznamenána.',
+    watchdogCloseNamed: 'Zavřít „{title}“',
+    rendererGoneTitle: 'Dokument se neočekávaně zavřel',
+    rendererGoneBody:
+      'Renderer pro „{title}“ skončil ({reason}). Soubor můžete znovu otevřít nebo zavřít kartu. Diagnostika byla zaznamenána.',
+    rendererGoneReopen: 'Znovu otevřít',
     errFolderRootUnusable: 'Vybranou složku nelze načíst',
     menuFile: 'Soubor',
     menuSectionNew: 'Nový',
@@ -3275,6 +3409,14 @@ const tMain = createI18n({
     watchdogWait: 'Blijven wachten',
     watchdogClose: 'Document sluiten',
     watchdogIgnore: 'Niet opnieuw herinneren',
+    watchdogSharedTitle: 'Gedeeld documentproces gebruikt te veel systeembronnen',
+    watchdogSharedBody:
+      '{count} documenten delen dit proces (totaal {memory} MB, {cpu}% CPU). U kunt wachten of een van de documenten sluiten. Diagnostische gegevens zijn vastgelegd.',
+    watchdogCloseNamed: '"{title}" sluiten',
+    rendererGoneTitle: 'Document onverwacht gesloten',
+    rendererGoneBody:
+      'De renderer voor "{title}" is gestopt ({reason}). U kunt het bestand opnieuw openen of het tabblad sluiten. Diagnostische gegevens zijn vastgelegd.',
+    rendererGoneReopen: 'Opnieuw openen',
     errFolderRootUnusable: 'De geselecteerde map kan niet worden gelezen',
     menuFile: 'Bestand',
     menuSectionNew: 'Nieuw',
@@ -3425,6 +3567,14 @@ const tMain = createI18n({
     watchdogWait: 'Terus Menunggu',
     watchdogClose: 'Tutup Dokumen',
     watchdogIgnore: 'Jangan ingatkan lagi',
+    watchdogSharedTitle: 'Proses dokumen kongsi menggunakan terlalu banyak sumber',
+    watchdogSharedBody:
+      '{count} dokumen berkongsi proses ini (jumlah {memory} MB, CPU {cpu}%). Anda boleh tunggu atau tutup salah satu dokumen. Diagnostik telah direkodkan.',
+    watchdogCloseNamed: 'Tutup "{title}"',
+    rendererGoneTitle: 'Dokumen ditutup secara tidak terduga',
+    rendererGoneBody:
+      'Renderer untuk "{title}" telah berhenti ({reason}). Anda boleh buka semula fail atau tutup tab. Diagnostik telah direkodkan.',
+    rendererGoneReopen: 'Buka semula',
     errFolderRootUnusable: 'Folder yang dipilih tidak dapat dibaca',
     menuFile: 'Fail',
     menuSectionNew: 'Baharu',
@@ -3574,6 +3724,14 @@ const tMain = createI18n({
     watchdogWait: 'להמשיך לחכות',
     watchdogClose: 'סגירת המסמך',
     watchdogIgnore: 'לא להזכיר שוב',
+    watchdogSharedTitle: 'התהליך המשותף צורך יותר מדי משאבים',
+    watchdogSharedBody:
+      '{count} מסמכים חולקים תהליך זה (סה״כ {memory} MB, ‏{cpu}% CPU). אפשר להמשיך להמתין או לסגור אחד מהמסמכים. האבחון נרשם.',
+    watchdogCloseNamed: 'סגירת "{title}"',
+    rendererGoneTitle: 'המסמך נסגר באופן בלתי צפוי',
+    rendererGoneBody:
+      'המנוע של "{title}" נסגר ({reason}). אפשר לפתוח את הקובץ מחדש או לסגור את הלשונית. האבחון נרשם.',
+    rendererGoneReopen: 'פתיחה מחדש',
     errFolderRootUnusable: 'לא ניתן לקרוא את התיקייה שנבחרה',
     menuFile: 'קובץ',
     menuSectionNew: 'חדש',
@@ -3720,6 +3878,14 @@ const tMain = createI18n({
     watchdogWait: 'इंतज़ार जारी रखें',
     watchdogClose: 'दस्तावेज़ बंद करें',
     watchdogIgnore: 'दोबारा याद न दिलाएँ',
+    watchdogSharedTitle: 'साझा दस्तावेज़ प्रक्रिया बहुत अधिक संसाधन ले रही है',
+    watchdogSharedBody:
+      '{count} दस्तावेज़ इस प्रक्रिया को साझा करते हैं (कुल {memory} MB, {cpu}% CPU)। आप प्रतीक्षा जारी रख सकते हैं या किसी एक दस्तावेज़ को बंद कर सकते हैं। निदान दर्ज हो गया है।',
+    watchdogCloseNamed: '"{title}" बंद करें',
+    rendererGoneTitle: 'दस्तावेज़ अप्रत्याशित रूप से बंद हो गया',
+    rendererGoneBody:
+      '"{title}" का रेंडरर बंद हो गया ({reason})। आप फ़ाइल दोबारा खोल सकते हैं या टैब बंद कर सकते हैं। निदान दर्ज हो गया है।',
+    rendererGoneReopen: 'दोबारा खोलें',
     errFolderRootUnusable: 'चयनित फ़ोल्डर पढ़ा नहीं जा सका',
     menuFile: 'फ़ाइल',
     menuSectionNew: 'नया',
@@ -3870,6 +4036,14 @@ const tMain = createI18n({
     watchdogWait: '繼續等待',
     watchdogClose: '關閉文件',
     watchdogIgnore: '本次不再提醒',
+    watchdogSharedTitle: '多個文件佔用了過多資源',
+    watchdogSharedBody:
+      '共有 {count} 個文件共享同一個處理程序，目前總計佔用 {memory} MB 記憶體、{cpu}% CPU。可以繼續等待，或選擇關閉其中一個文件。診斷資訊已記錄。',
+    watchdogCloseNamed: '關閉「{title}」',
+    rendererGoneTitle: '文件意外關閉',
+    rendererGoneBody:
+      '「{title}」所在的轉譯程序已結束（{reason}）。可以重新開啟該檔案，或直接關閉分頁。診斷資訊已記錄。',
+    rendererGoneReopen: '重新開啟',
     errFolderRootUnusable: '無法讀取所選資料夾',
     menuFile: '檔案',
     menuSectionNew: '新增',
@@ -4447,6 +4621,87 @@ function installUiScale(): void {
   })
 }
 
+/** Shared per-view path grant ledger: capture preload drop/paste observations and clean up on destroy. */
+function installGrantBridgeAndRelease(): void {
+  const grants = sharedPathGrants()
+  ipcMain.on(USER_FILE_PATHS_SEEN_CHANNEL, (event, raw: unknown) => {
+    const wcId = event.sender?.id
+    if (typeof wcId !== 'number') return
+    const paths = seenFilePaths(raw)
+    if (paths.length > 0) grants.grant(wcId, paths)
+  })
+  app.on('web-contents-created', (_event, contents) => {
+    const wcId = contents.id
+    contents.once('destroyed', () => grants.release(wcId))
+  })
+}
+
+/** Platform tab switching and Ctrl+F4 closing keys (tab-keys.ts). */
+function installTabKeys(): void {
+  const isMac = process.platform === 'darwin'
+  app.on('web-contents-created', (_event, contents) => {
+    contents.on('before-input-event', (event, input) => {
+      const action = tabKeyAction(input, isMac)
+      if (!action) return
+      const inShell =
+        contents === shellWindow?.webContents ||
+        tabManager?.tabIdForWebContents(contents.id) !== undefined
+      if (action === 'close') {
+        const owner = BrowserWindow.fromWebContents(contents)
+        if (!inShell && !(owner && isDetachedEditorWindow(owner))) return
+        event.preventDefault()
+        closeFocusedEditor()
+        return
+      }
+      if (!inShell) return
+      event.preventDefault()
+      tabManager?.activateAdjacentTab(action === 'next' ? 1 : -1)
+    })
+  })
+}
+
+/** Observe document-tab renderer crashes, dump diagnostics, and offer Reopen/Close. */
+function installRendererGoneGuard(): void {
+  const goneInFlight = new Set<number>()
+  app.on('web-contents-created', (_event, contents) => {
+    const wcId = contents.id
+    contents.on('render-process-gone', (_ev, details) => {
+      if (goneInFlight.has(wcId)) return
+      goneInFlight.add(wcId)
+      void handleRendererGone(wcId, details, {
+        describe: (id) => tabManager?.describeWebContents(id) ?? null,
+        record: async (name, data) => {
+          const { writeFile } = await import('node:fs/promises')
+          await writeFile(join(app.getPath('userData'), name), JSON.stringify(data, null, 2))
+        },
+        ask: async (options) => {
+          const parent =
+            shellWindow && !shellWindow.isDestroyed() ? shellWindow : BrowserWindow.getFocusedWindow()
+          const result =
+            parent && !parent.isDestroyed()
+              ? await dialog.showMessageBox(parent, { type: 'error', ...options })
+              : await dialog.showMessageBox({ type: 'error', ...options })
+          return result.response
+        },
+        closeTab: (id) => {
+          const tabId = tabManager?.tabIdForWebContents(id)
+          if (tabId) tabManager?.closeTabWithoutPrompt(tabId)
+        },
+        reopen: (filePath) => {
+          openDocumentPath(filePath)
+        },
+        t: (key, params) => tm(key, params),
+        metrics: () => ({
+          appMetrics: app.getAppMetrics(),
+          systemMemory: process.getSystemMemoryInfo(),
+        }),
+      }).finally(() => {
+        goneInFlight.delete(wcId)
+      })
+    })
+  })
+}
+
 let desktopTitleBarDark = false
 
 function refreshTitleBarOverlay(): void {
@@ -4646,7 +4901,8 @@ function showAppWarning(message: string): void {
  * can host the drop target, so the shell must reveal itself after opening.
  */
 const droppedFilesDeps = () => ({
-  openDocumentPath,
+  openDocumentPath: (path: string) =>
+    openDocumentPath(path, { deferReveal: /\.docx$/i.test(path) }),
   revealShellWindow,
   showWarning: showAppWarning,
   unsupportedMessage: (exts: string[]) => tm('errUnsupportedExt', { ext: exts.join(', ') }),
@@ -4659,8 +4915,8 @@ function registerDroppedFilesIpc(): void {
 }
 
 /** the single router: the extension decides which registered app owns the file; false = nothing opened */
-function openDocumentPath(filePath: string): boolean {
-  const opened = routeDocumentPath(filePath)
+function openDocumentPath(filePath: string, options?: { deferReveal?: boolean }): boolean {
+  const opened = routeDocumentPath(filePath, options)
   if (opened) {
     recordStarPromptDocOpen()
     // extension only — never the file name or path
@@ -4702,7 +4958,7 @@ function openGeneratedDocument(filePath: string): boolean {
   return openDocumentPath(filePath)
 }
 
-function routeDocumentPath(filePath: string): boolean {
+function routeDocumentPath(filePath: string, options?: { deferReveal?: boolean }): boolean {
   if (!existsSync(filePath)) return false
   // a detached editor window already shows this file — focus it, never a second copy
   if (focusDetachedByPath(filePath)) return true
@@ -4721,7 +4977,7 @@ function routeDocumentPath(filePath: string): boolean {
   if (existing) {
     tabManager.activateTab(existing)
   } else {
-    tabManager.openDocumentTab(kind, filePath)
+    tabManager.openDocumentTab(kind, filePath, options)
     // the sheets renderer subscribes to menu actions only after Univer mounts,
     // so a fresh workbook tab needs the queued-path nudge (its handshake with
     // the renderer is the one app-specific step of an otherwise table-driven route)
@@ -5162,6 +5418,7 @@ function registerHomeIpc(): void {
     // the kb read gate's round-scope whitelist reads the same store the
     // desktop's alias channels own (desktop-ipc's layout file), fresh per call
     desktopAliases: () => readDesktopLayout(app.getPath('userData')).aliases,
+    getProjectStore: () => getSharedProjectStoreFromMain(),
     runEditorCommand: (kind, command, tabId) => {
       // the home:run-command rail: home-ipc already validated the pair's shape;
       // the dispatch table owns pair validity (listed ⇒ runnable) and resolves
@@ -8757,6 +9014,9 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
     logFilePath: join(app.getPath('userData'), 'mcp-log.txt'),
   })
   installUiScale()
+  installGrantBridgeAndRelease()
+  installTabKeys()
+  installRendererGoneGuard()
   // The desktop's AI drawer rides app-settings.json (`aiDock`, renderer-owned
   // writes): a change must re-fit the embedded document views even when no
   // resize or activation happens to trigger a layout pass. That pass is also

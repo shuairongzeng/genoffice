@@ -1,3 +1,5 @@
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 import { collectLaunchPaths } from '../src/main/launch-paths'
@@ -84,6 +86,48 @@ describe('collectLaunchPaths', () => {
     expect(collectLaunchPaths(['GenOffice.app', '/query.sql'], undefined, () => true)).toEqual([
       '/query.sql',
     ])
+  })
+
+  it('reads the file:// URLs a Linux desktop entry passes for %U', () => {
+    const report = resolve('/tmp/my report #1.docx')
+    const legacy = resolve('/tmp/old.rtf')
+    const exists = (path: string) => path === report || path === legacy
+    expect(
+      collectLaunchPaths(['genoffice', pathToFileURL(report).href], undefined, exists),
+    ).toEqual([report])
+    expect(
+      collectLaunchPaths(['genoffice', pathToFileURL(legacy).href], undefined, exists),
+    ).toEqual([legacy])
+  })
+
+  it('skips a malformed or NUL-bearing file:// URL without losing the other files', () => {
+    const probed: string[] = []
+    expect(
+      collectLaunchPaths(
+        [
+          'genoffice',
+          'file:///tmp/%zz.docx',
+          'file:///tmp/a%2Fb.docx',
+          'file:///tmp/evil%00.docx',
+          'file://remote-host/share/doc.docx',
+          String.raw`\\offline-share.invalid\docs\secret.docx`,
+          'first.docx',
+        ],
+        {
+          launchPaths: [
+            'file:///tmp/%zz.docx',
+            'file://evil.example/share/doc.docx',
+            String.raw`\\offline-share.invalid\docs\payload.docx`,
+            'second.docx',
+          ],
+        },
+        (path) => {
+          probed.push(path)
+          return path === 'first.docx' || path === 'second.docx'
+        },
+      ),
+    ).toEqual(['first.docx', 'second.docx'])
+    expect(probed.some((p) => p.includes('remote-host') || p.includes('offline-share'))).toBe(false)
   })
 
   it('still drops a path nothing opens', () => {

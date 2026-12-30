@@ -110,6 +110,43 @@ describe('renderer watchdog re-prompt policy', () => {
     stop()
   })
 
+  it('reports shared renderer totals and offers to close each hosted document', async () => {
+    allWebContents = [fakeWc(1, 10), fakeWc(2, 10)]
+    const titles: Record<number, string> = { 1: 'idle.xlsx', 2: 'hot.xlsx' }
+    const closeDocument = vi.fn()
+    showMessageBox.mockResolvedValue({ response: 2 })
+    const stop = startRendererWatchdog({
+      describe: (wc) => ({ kind: 'sheets', title: titles[wc.id] ?? 'unknown' }),
+      parentWindow: () => null,
+      closeDocument,
+      t: (key, params) => (params ? `${key}:${JSON.stringify(params)}` : key),
+      sampleMs: 1_000,
+      memoryLimitMB: 1_000,
+      cpuLimitPercent: 90,
+      hotSamplesBeforeReport: 2,
+      reportCooldownMs: 5_000,
+      profileMs: 0,
+    })
+    await vi.advanceTimersByTimeAsync(2_100)
+    expect(showMessageBox).toHaveBeenCalledTimes(1)
+    const options = showMessageBox.mock.calls[0]![0] as {
+      message: string
+      detail: string
+      buttons: string[]
+    }
+    expect(options.message).toBe('watchdogSharedTitle')
+    expect(options.detail).toContain('"count":2')
+    expect(options.buttons).toEqual([
+      'watchdogWait',
+      'watchdogCloseNamed:{"title":"idle.xlsx"}',
+      'watchdogCloseNamed:{"title":"hot.xlsx"}',
+      'watchdogIgnore',
+    ])
+    expect(closeDocument).toHaveBeenCalledTimes(1)
+    expect((closeDocument.mock.calls[0]![0] as { id: number }).id).toBe(2)
+    stop()
+  })
+
   it('does not re-prompt on flat memory, re-prompts after ~25% growth', async () => {
     const stop = startWatchdog()
     await vi.advanceTimersByTimeAsync(20_000)

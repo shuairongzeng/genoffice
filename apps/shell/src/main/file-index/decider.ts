@@ -281,6 +281,13 @@ export const fetchTransport: JevTransport = async (url, body, key, signal) => {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   // local and unauthenticated servers reject or ignore the header; empty key = none
   if (key.trim()) headers.Authorization = `Bearer ${key.trim()}`
+  try {
+    if (new URL(url).hostname.toLowerCase() === 'api.perplexity.ai') {
+      headers['X-Pplx-Integration'] = 'genoffice'
+    }
+  } catch {
+    // Ignore malformed URLs and let fetch report the error.
+  }
   const res = await fetch(url, {
     method: 'POST',
     headers,

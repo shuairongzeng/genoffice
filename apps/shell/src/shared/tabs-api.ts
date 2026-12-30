@@ -26,6 +26,8 @@ export interface TabSummary {
   filePath?: string
   /** renderer released to free memory; reopens its file when shown */
   dormant?: boolean
+  /** true while a newly dropped Docs tab loads before taking over the stage */
+  loading?: boolean
   /** excluded from sleeping (tab context menu) */
   pinned?: boolean
   /** the tab's page favicon (browser tabs); absent when the page has none */

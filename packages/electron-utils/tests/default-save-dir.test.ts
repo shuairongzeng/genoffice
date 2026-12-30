@@ -1,14 +1,19 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import fs, { accessSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   configuredDefaultSaveDir,
   readDefaultSaveDirSetting,
   resolveDefaultSaveDir,
 } from '../src/index'
+
+vi.mock(import('node:fs'), async (importOriginal) => {
+  const real = await importOriginal()
+  return { ...real, accessSync: vi.fn(real.accessSync) }
+})
 
 let root: string
 
@@ -17,6 +22,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.mocked(accessSync).mockReset()
   rmSync(root, { recursive: true, force: true })
 })
 
@@ -58,21 +64,19 @@ describe('resolveDefaultSaveDir', () => {
     expect(existsSync(fallback)).toBe(true)
   })
 
-  // Windows ignores directory chmod bits, so the read-only setup only bites on POSIX
-  it.skipIf(process.platform === 'win32')(
-    'degrades to the fallback when the configured folder is not writable',
-    () => {
-      const readOnly = join(root, 'read-only')
-      mkdirSync(readOnly)
-      chmodSync(readOnly, 0o500)
-      const fallback = join(root, 'fallback')
-      try {
-        expect(resolveDefaultSaveDir(readOnly, fallback)).toBe(fallback)
-      } finally {
-        chmodSync(readOnly, 0o700)
-      }
-    },
-  )
+  it('degrades to the fallback when the configured folder is not writable', () => {
+    const readOnly = join(root, 'read-only')
+    mkdirSync(readOnly)
+    // chmod cannot reliably deny a directory write on Windows or when running as root.
+    vi.mocked(accessSync).mockImplementationOnce(() => {
+      throw new Error('EACCES')
+    })
+    const fallback = join(root, 'fallback')
+    expect(resolveDefaultSaveDir(readOnly, fallback)).toBe(fallback)
+    expect(accessSync).toHaveBeenCalledWith(readOnly, fs.constants.W_OK)
+    expect(accessSync).toHaveBeenCalledWith(fallback, fs.constants.W_OK)
+    expect(existsSync(fallback)).toBe(true)
+  })
 
   it('throws a descriptive error when the fallback itself is unusable', () => {
     const blocker = join(root, 'blocker')
@@ -89,9 +93,38 @@ describe('configuredDefaultSaveDir', () => {
     const custom = join(root, 'my-files')
     writeFileSync(join(userData, 'app-settings.json'), JSON.stringify({ defaultSaveDir: custom }))
     const app = {
-      getPath: (name: 'userData' | 'documents') => (name === 'userData' ? userData : documents),
+      getPath: (name: 'userData' | 'documents' | 'home') =>
+        name === 'userData' ? userData : documents,
     }
     expect(configuredDefaultSaveDir(app)).toBe(custom)
+  })
+
+  it('uses the configured folder without looking up Documents', () => {
+    const custom = join(root, 'my-files')
+    writeFileSync(join(root, 'app-settings.json'), JSON.stringify({ defaultSaveDir: custom }))
+    const app = {
+      getPath(name: string) {
+        if (name === 'userData') return root
+        throw new Error('Unexpected path lookup: ' + name)
+      },
+    }
+
+    expect(configuredDefaultSaveDir(app)).toBe(custom)
+    expect(existsSync(custom)).toBe(true)
+  })
+
+  it('uses <home>/GenOffice when Electron cannot resolve Documents', () => {
+    const home = join(root, 'home')
+    const app = {
+      getPath(name: string) {
+        if (name === 'documents') throw new Error("Failed to get 'documents' path")
+        return name === 'home' ? home : root
+      },
+    }
+
+    const fallback = join(home, 'GenOffice')
+    expect(configuredDefaultSaveDir(app)).toBe(fallback)
+    expect(existsSync(fallback)).toBe(true)
   })
 
   it('falls back to <Documents>/GenOffice without a setting', () => {
@@ -99,7 +132,8 @@ describe('configuredDefaultSaveDir', () => {
     const documents = join(root, 'Documents')
     mkdirSync(userData, { recursive: true })
     const app = {
-      getPath: (name: 'userData' | 'documents') => (name === 'userData' ? userData : documents),
+      getPath: (name: 'userData' | 'documents' | 'home') =>
+        name === 'userData' ? userData : documents,
     }
     expect(configuredDefaultSaveDir(app)).toBe(join(documents, 'GenOffice'))
     expect(existsSync(join(documents, 'GenOffice'))).toBe(true)

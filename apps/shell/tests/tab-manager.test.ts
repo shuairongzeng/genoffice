@@ -29,10 +29,12 @@ interface FakeWebContents {
   id: number
   on: ReturnType<typeof vi.fn>
   once: ReturnType<typeof vi.fn>
+  removeListener: ReturnType<typeof vi.fn>
   close: ReturnType<typeof vi.fn>
   reload: ReturnType<typeof vi.fn>
   focus: ReturnType<typeof vi.fn>
   isDestroyed: ReturnType<typeof vi.fn>
+  isCrashed: ReturnType<typeof vi.fn>
   listeners: Map<string, () => void>
 }
 
@@ -56,10 +58,12 @@ function makeFakeView(): FakeView {
         listeners.set(event, handler)
       }),
       once: vi.fn(),
+      removeListener: vi.fn(),
       close: vi.fn(),
       reload: vi.fn(),
       focus: vi.fn(),
       isDestroyed: vi.fn(() => false),
+      isCrashed: vi.fn(() => false),
       send: vi.fn(),
     },
     setVisible: vi.fn(),
@@ -641,6 +645,12 @@ describe('spare sheets view', () => {
       vi.advanceTimersByTime(3000)
       expect(createSheetsView).toHaveBeenCalledTimes(2)
       const spare = lastCreatedView(createSheetsView)
+      // #3109: the spare stays detached until did-finish-load so it cannot steal focus
+      expect(shellWindow.contentView.addChildView).not.toHaveBeenCalledWith(spare)
+      const loaded = spare.webContents.once.mock.calls.find(
+        ([event]) => event === 'did-finish-load',
+      )
+      ;(loaded![1] as () => void)()
       expect(shellWindow.contentView.addChildView).toHaveBeenCalledWith(spare)
       expect(spare.setVisible).toHaveBeenLastCalledWith(false)
       expect(manager.list()).toHaveLength(2)
@@ -713,9 +723,35 @@ describe('spare sheets view', () => {
       vi.advanceTimersByTime(3000)
       expect(createSheetsView).toHaveBeenCalledTimes(2)
       const spare = lastCreatedView(createSheetsView)
+      const loaded = spare.webContents.once.mock.calls.find(
+        ([event]) => event === 'did-finish-load',
+      )
+      ;(loaded![1] as () => void)()
       manager.activateTab('home')
       expect(shellWindow.contentView.removeChildView).toHaveBeenCalledWith(spare)
       expect(spare.webContents.close).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('attaches an unloaded spare when handed out, and skips removeChildView when discarding before load', () => {
+    vi.useFakeTimers()
+    try {
+      manager.openSheetsTab('/tmp/first.xlsx')
+      vi.advanceTimersByTime(3000)
+      const earlySpare = lastCreatedView(createSheetsView)
+      expect(shellWindow.contentView.addChildView).not.toHaveBeenCalledWith(earlySpare)
+      manager.activateTab('home')
+      expect(shellWindow.contentView.removeChildView).not.toHaveBeenCalledWith(earlySpare)
+      expect(earlySpare.webContents.close).toHaveBeenCalledTimes(1)
+
+      manager.openSheetsTab('/tmp/second.xlsx')
+      vi.advanceTimersByTime(3000)
+      const adoptedSpare = lastCreatedView(createSheetsView)
+      expect(shellWindow.contentView.addChildView).not.toHaveBeenCalledWith(adoptedSpare)
+      manager.openSheetsTab('/tmp/third.xlsx')
+      expect(shellWindow.contentView.addChildView).toHaveBeenCalledWith(adoptedSpare)
     } finally {
       vi.useRealTimers()
     }
@@ -2545,5 +2581,108 @@ describe('the AI drawer overlay (W2: the drawer, or the pet, over an active docu
       m.layout()
       expect(m.browserDrawerInset()).toBe(0)
     })
+  })
+})
+
+describe('round 1 shell stability regressions', () => {
+  it('closes active, background, and spare renderers when the shell window closes (#3126)', () => {
+    vi.useFakeTimers()
+    try {
+      manager.openDocsTab('/tmp/report.docx')
+      const docsView = lastCreatedView(createDocsView)
+      manager.openSheetsTab('/tmp/budget.xlsx')
+      const sheetsView = lastCreatedView(createSheetsView)
+      vi.advanceTimersByTime(3000)
+      const spare = lastCreatedView(createSheetsView)
+      const loaded = spare.webContents.once.mock.calls.find(
+        ([event]) => event === 'did-finish-load',
+      )
+      ;(loaded![1] as () => void)()
+
+      shellWindow.isDestroyed.mockReturnValue(true)
+      const closedHandlers = shellWindow.on.mock.calls
+        .filter(([event]) => event === 'closed')
+        .map(([, handler]) => handler as () => void)
+      expect(closedHandlers.length).toBeGreaterThan(0)
+      for (const handler of closedHandlers) handler()
+
+      expect(teardownDocsRenderer).toHaveBeenCalledWith(docsView.webContents)
+      for (const view of [docsView, sheetsView, spare]) {
+        expect(view.webContents.close).toHaveBeenCalledTimes(1)
+      }
+      expect(shellWindow.contentView.removeChildView).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('skips crashed renderers during idle tab sleep checks (#3218)', async () => {
+    const id = manager.openDocsTab('/tmp/crashed.docx')
+    const docsView = lastCreatedView(createDocsView)
+    manager.openHomeTab()
+    docsView.webContents.isCrashed.mockReturnValue(true)
+    expect(await manager.sleepTab(id)).toBe(false)
+    expect(docsView.webContents.close).not.toHaveBeenCalled()
+  })
+
+  it('defers revealing a dropped Docs tab until load and preserves the painted tab on back-to-back drops (#3466, #3474)', () => {
+    vi.useFakeTimers()
+    try {
+      manager.openSheetsTab('/tmp/current.xlsx')
+      const currentView = lastCreatedView(createSheetsView)
+
+      const firstId = manager.openDocsTab('/tmp/one.docx', { deferReveal: true })
+      const firstView = lastCreatedView(createDocsView)
+      expect(manager.list().find((t) => t.id === firstId)?.loading).toBe(true)
+      expect(firstView.setVisible).not.toHaveBeenLastCalledWith(true)
+      expect(currentView.setVisible).toHaveBeenLastCalledWith(true)
+
+      const secondId = manager.openDocsTab('/tmp/two.docx', { deferReveal: true })
+      const secondView = lastCreatedView(createDocsView)
+      expect(manager.list().find((t) => t.id === firstId)?.loading).toBeUndefined()
+      expect(manager.list().find((t) => t.id === secondId)?.loading).toBe(true)
+      expect(firstView.webContents.removeListener).toHaveBeenCalled()
+      // Back-to-back drop must keep current.xlsx visible instead of flashing unloaded one.docx.
+      expect(currentView.setVisible).toHaveBeenLastCalledWith(true)
+      expect(firstView.setVisible).toHaveBeenLastCalledWith(false)
+      expect(secondView.setVisible).toHaveBeenLastCalledWith(false)
+
+      const secondLoaded = secondView.webContents.once.mock.calls.find(
+        ([event]) => event === 'did-finish-load',
+      )
+      ;(secondLoaded![1] as () => void)()
+      expect(manager.list().find((t) => t.id === secondId)?.loading).toBeUndefined()
+      expect(secondView.setVisible).toHaveBeenLastCalledWith(true)
+      expect(currentView.setVisible).toHaveBeenLastCalledWith(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reveals a deferred Docs tab on 8s fallback timer if load never fires (#3466)', () => {
+    vi.useFakeTimers()
+    try {
+      manager.openSheetsTab('/tmp/current.xlsx')
+      const id = manager.openDocsTab('/tmp/slow.docx', { deferReveal: true })
+      const docsView = lastCreatedView(createDocsView)
+      expect(manager.list().find((t) => t.id === id)?.loading).toBe(true)
+      vi.advanceTimersByTime(8_000)
+      expect(manager.list().find((t) => t.id === id)?.loading).toBeUndefined()
+      expect(docsView.setVisible).toHaveBeenLastCalledWith(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('cycles tabs with activateAdjacentTab wrapping at both ends (#3085)', () => {
+    const first = manager.openDocsTab('/tmp/a.docx')
+    const second = manager.openDocsTab('/tmp/b.docx')
+    expect(manager.activeTabId()).toBe(second)
+    manager.activateAdjacentTab(1)
+    expect(manager.activeTabId()).toBe('home')
+    manager.activateAdjacentTab(-1)
+    expect(manager.activeTabId()).toBe(second)
+    manager.activateAdjacentTab(-1)
+    expect(manager.activeTabId()).toBe(first)
   })
 })

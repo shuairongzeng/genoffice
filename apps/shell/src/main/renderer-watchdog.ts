@@ -13,6 +13,11 @@ import { join } from 'node:path'
  * renderer that still answers input. This samples `app.getAppMetrics()`,
  * records diagnostics (metrics plus a short CPU profile of the hot renderer)
  * under userData when a renderer stays hot, and offers to close the document.
+ * Chromium puts every same-origin document in one renderer process, so a
+ * sheets process usually hosts several tabs and `getAppMetrics()` reports
+ * their sum. The limits are therefore judged on the process as a whole, and
+ * when a renderer hosts more than one document the prompt says how many share
+ * it, quotes the process total, and offers to close each of them individually.
  */
 export interface WatchdogDocumentInfo {
   kind: string
@@ -21,7 +26,14 @@ export interface WatchdogDocumentInfo {
 }
 
 export type WatchdogStringKey =
-  'watchdogTitle' | 'watchdogBody' | 'watchdogWait' | 'watchdogClose' | 'watchdogIgnore'
+  | 'watchdogTitle'
+  | 'watchdogBody'
+  | 'watchdogSharedTitle'
+  | 'watchdogSharedBody'
+  | 'watchdogWait'
+  | 'watchdogClose'
+  | 'watchdogCloseNamed'
+  | 'watchdogIgnore'
 
 export interface RendererWatchdogOptions {
   /** the document a renderer shows; null for chrome (Home) renderers, which are logged but never prompted */
@@ -71,6 +83,12 @@ interface RendererState {
   /** cumulative CPU seconds at the previous sample (absent on the first) */
   cpuSeconds?: number
   sampledAt?: number
+}
+
+/** one document hosted by a renderer: what the prompt lists and can close */
+interface HostedDocument {
+  wc: WebContents
+  info: WatchdogDocumentInfo
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
@@ -149,8 +167,9 @@ export function startRendererWatchdog(options: RendererWatchdogOptions): () => v
   const opts = { ...DEFAULTS, ...options }
   const states = new Map<number, RendererState>()
 
-  const rendererFor = (pid: number): WebContents | undefined =>
-    webContents.getAllWebContents().find((wc) => !wc.isDestroyed() && wc.getOSProcessId() === pid)
+  /** every live webContents hosted by this renderer process */
+  const webContentsOn = (pid: number): WebContents[] =>
+    webContents.getAllWebContents().filter((wc) => !wc.isDestroyed() && wc.getOSProcessId() === pid)
 
   const report = async (
     wc: WebContents,
@@ -158,8 +177,9 @@ export function startRendererWatchdog(options: RendererWatchdogOptions): () => v
     all: ProcessMetric[],
     memoryMB: number,
     cpu: number,
+    documents: HostedDocument[],
   ): Promise<void> => {
-    const info = opts.describe(wc)
+    const info = documents[0]?.info ?? null
     const stamp = Date.now()
     const base = join(app.getPath('userData'), `renderer-watchdog-${stamp}`)
     try {
@@ -171,6 +191,8 @@ export function startRendererWatchdog(options: RendererWatchdogOptions): () => v
             webContentsId: wc.id,
             pid: metric.pid,
             document: info,
+            documentCount: documents.length,
+            documents: documents.map((d) => ({ webContentsId: d.wc.id, ...d.info })),
             url: wc.getURL(),
             memoryMB: Math.round(memoryMB),
             cpuPercent: Math.round(cpu),
@@ -190,21 +212,37 @@ export function startRendererWatchdog(options: RendererWatchdogOptions): () => v
     // delete it
     pruneWatchdogReports(app.getPath('userData'), WATCHDOG_REPORTS_KEPT, stamp)
     // chrome renderers (Home) have no document to close: logging is all that applies
-    if (!info || wc.isDestroyed()) return
-    const state = states.get(wc.id)
+    if (documents.length === 0) return
+    const target = documents[0]!.wc
+    if (target.isDestroyed()) return
+    const state = states.get(metric.pid)
     if (!state || state.prompting) return
     state.prompting = true
     try {
-      const parent = opts.parentWindow(wc)
+      const parent = opts.parentWindow(target)
+      const shared = documents.length > 1
+      const buttons = shared
+        ? [
+            opts.t('watchdogWait'),
+            ...documents.map((d) => opts.t('watchdogCloseNamed', { title: d.info.title })),
+            opts.t('watchdogIgnore'),
+          ]
+        : [opts.t('watchdogWait'), opts.t('watchdogClose'), opts.t('watchdogIgnore')]
       const dialogOptions = {
         type: 'warning' as const,
-        message: opts.t('watchdogTitle'),
-        detail: opts.t('watchdogBody', {
-          title: info.title,
-          memory: Math.round(memoryMB),
-          cpu: Math.round(cpu),
-        }),
-        buttons: [opts.t('watchdogWait'), opts.t('watchdogClose'), opts.t('watchdogIgnore')],
+        message: shared ? opts.t('watchdogSharedTitle') : opts.t('watchdogTitle'),
+        detail: shared
+          ? opts.t('watchdogSharedBody', {
+              count: documents.length,
+              memory: Math.round(memoryMB),
+              cpu: Math.round(cpu),
+            })
+          : opts.t('watchdogBody', {
+              title: documents[0]!.info.title,
+              memory: Math.round(memoryMB),
+              cpu: Math.round(cpu),
+            }),
+        buttons,
         defaultId: 0,
         cancelId: 0,
       }
@@ -212,8 +250,14 @@ export function startRendererWatchdog(options: RendererWatchdogOptions): () => v
         parent && !parent.isDestroyed()
           ? await dialog.showMessageBox(parent, dialogOptions)
           : await dialog.showMessageBox(dialogOptions)
-      if (response === 1 && !wc.isDestroyed()) await opts.closeDocument(wc)
-      if (response === 2) state.ignored = true
+      // first button waits; last silences this renderer; middle buttons close the named document
+      if (response === 0) return
+      if (response === buttons.length - 1) {
+        state.ignored = true
+        return
+      }
+      const chosen = shared ? documents[response - 1]?.wc : target
+      if (chosen && !chosen.isDestroyed()) await opts.closeDocument(chosen)
     } catch {
       /* a failed prompt only means the renderer keeps running */
     } finally {
@@ -231,13 +275,19 @@ export function startRendererWatchdog(options: RendererWatchdogOptions): () => v
     const seen = new Set<number>()
     for (const metric of metrics) {
       if (metric.type !== 'Tab') continue
-      const wc = rendererFor(metric.pid)
+      const hosted = webContentsOn(metric.pid)
+      const wc = hosted[0]
       if (!wc) continue
-      seen.add(wc.id)
+      seen.add(metric.pid)
       // workingSetSize is reported in kilobytes
       const memoryMB = metric.memory.workingSetSize / 1024
-      const state = states.get(wc.id) ?? { hot: 0, reportedAt: 0, prompting: false, ignored: false }
-      states.set(wc.id, state)
+      const state = states.get(metric.pid) ?? {
+        hot: 0,
+        reportedAt: 0,
+        prompting: false,
+        ignored: false,
+      }
+      states.set(metric.pid, state)
       // percentCPUUsage is normalized differently per platform (a full core
       // read 10% on a 10-core Mac): derive one-core percent from the
       // cumulative CPU seconds between two samples instead
@@ -270,10 +320,20 @@ export function startRendererWatchdog(options: RendererWatchdogOptions): () => v
         state.reportedAt = Date.now()
         state.promptedMemoryMB = memoryMB
         state.hot = 0
-        void report(wc, metric, metrics, memoryMB, cpu)
+        void report(
+          wc,
+          metric,
+          metrics,
+          memoryMB,
+          cpu,
+          hosted
+            .filter((d) => !d.isDestroyed())
+            .map((d) => ({ wc: d, info: opts.describe(d) }))
+            .filter((d): d is HostedDocument => d.info !== null),
+        )
       }
     }
-    for (const id of states.keys()) if (!seen.has(id)) states.delete(id)
+    for (const pid of states.keys()) if (!seen.has(pid)) states.delete(pid)
   }
 
   const timer = setInterval(sample, opts.sampleMs)
