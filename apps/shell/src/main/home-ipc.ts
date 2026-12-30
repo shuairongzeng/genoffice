@@ -1,5 +1,5 @@
 import { existsSync, renameSync, rmSync, statSync } from 'node:fs'
-import { readFile as readFileText, lstat, realpath } from 'node:fs/promises'
+import { readFile as readFileText, realpath } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { isSafeRevealPath } from './reveal-path-guard'
@@ -68,7 +68,7 @@ import {
   createKnowledgeDocument,
   isUnderAnyRoot,
   KB_LIST_CAP,
-  kbOpenPathAllows,
+  kbAgentPathAllows,
   kbReadAllows,
   applyKnowledgeFileEdit,
   listIndexedKnowledgeFiles,
@@ -336,29 +336,7 @@ export function createKbWorkbenchHandlers(host: HomeFileIpcHost): KbWorkbenchHan
       scopeFolders: kbFolders(),
       statFile: host.statMaybeFile,
     }
-    if (!(await kbOpenPathAllows(path, sources))) return false
-    const resolved = await realpath(path).catch(() => null)
-    if (resolved === null || resolved === path) return true
-    if (await kbOpenPathAllows(resolved, sources)) return true
-    // On Windows, 8.3 short names (e.g. ADMINI~1) expand under realpath without
-    // any symlink segment. Allow the resolved spelling only when no ancestor or
-    // leaf segment is a symlink, so symlink escapes remain fail-closed.
-    if (process.platform === 'win32') {
-      let cursor = path
-      let sawSymlink = false
-      while (true) {
-        const st = await lstat(cursor).catch(() => null)
-        if (!st || st.isSymbolicLink()) {
-          sawSymlink = true
-          break
-        }
-        const parent = dirname(cursor)
-        if (parent === cursor) break
-        cursor = parent
-      }
-      if (!sawSymlink) return true
-    }
-    return false
+    return kbAgentPathAllows(path, sources)
   }
 
   const refuseOutOfScope = (path: string): Error =>

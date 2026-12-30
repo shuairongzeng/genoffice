@@ -16,6 +16,7 @@ import {
   KB_ONLY_PATHS_MAX,
   KB_SCOPE_FOLDERS_MAX,
   isUnderAnyRoot,
+  kbAgentPathAllows,
   kbOpenPathAllows,
   kbReadAllows,
   listIndexedKnowledgeFiles,
@@ -452,6 +453,72 @@ describe('kbOpenPathAllows — the shell open_path gate', () => {
         sources({ scope: 'folders', scopeFolders: [dir] }),
       ),
     ).toBe(false)
+  })
+})
+
+describe('kbAgentPathAllows — Win32 8.3 and symlink/junction hardening', () => {
+  let dir: string
+  const statFile = (path: string) => {
+    try {
+      return statSync(path)
+    } catch {
+      return null
+    }
+  }
+  const sources = (
+    over: Partial<Parameters<typeof kbAgentPathAllows>[1]> = {},
+  ): Parameters<typeof kbAgentPathAllows>[1] => ({
+    indexHas: () => false,
+    starred: [],
+    recents: [],
+    aliases: [],
+    insideAnyRoot: () => false,
+    scope: 'indexed',
+    scopeFolders: [],
+    statFile,
+    ...over,
+  })
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'genoffice-kb-agent-'))
+  })
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('allows an explicit non-symlink recent path (incl. Win32 8.3 short-name expansion)', async () => {
+    const file = join(dir, 'report.md')
+    writeFileSync(file, 'ok')
+    expect(await kbAgentPathAllows(file, sources({ recents: [file] }))).toBe(true)
+  })
+
+  it('denies a symlink whose resolved target is outside explicit scope', async () => {
+    const targetDir = mkdtempSync(join(tmpdir(), 'genoffice-kb-target-'))
+    const target = join(targetDir, 'secret.md')
+    writeFileSync(target, 'secret')
+    const link = join(dir, 'escape.md')
+    symlinkSync(target, link)
+    try {
+      expect(await kbAgentPathAllows(link, sources({ recents: [link] }))).toBe(false)
+    } finally {
+      rmSync(targetDir, { recursive: true, force: true })
+    }
+  })
+
+  it('denies a directory junction/symlink escape even when listed as a recent', async () => {
+    const targetDir = mkdtempSync(join(tmpdir(), 'genoffice-kb-junc-target-'))
+    const target = join(targetDir, 'secret.md')
+    writeFileSync(target, 'secret')
+    const junction = join(dir, 'junc')
+    symlinkSync(targetDir, junction, process.platform === 'win32' ? 'junction' : 'dir')
+    const throughJunction = join(junction, 'secret.md')
+    try {
+      expect(
+        await kbAgentPathAllows(throughJunction, sources({ recents: [throughJunction] })),
+      ).toBe(false)
+    } finally {
+      rmSync(targetDir, { recursive: true, force: true })
+    }
   })
 })
 

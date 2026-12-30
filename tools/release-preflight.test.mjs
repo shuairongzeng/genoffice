@@ -230,6 +230,31 @@ describe('release-preflight', () => {
         verifyRedacted: ['AKIA', 'IOSFODNN7EXAMPLE'].join(''),
       },
       {
+        name: 'stray .env with OpenAI-style key (redacted in output)',
+        mutate: (d) => {
+          const fakeSk = ['sk-proj-', 'a'.repeat(28)].join('')
+          writeRel(d, '.env.production', `OPENAI_API_KEY=${fakeSk}\n`)
+        },
+        expectedCheck: 'secret-scan',
+        verifyRedacted: ['sk-proj-', 'a'.repeat(28)].join(''),
+      },
+      {
+        name: 'stray .pem private key block (redacted in output)',
+        mutate: (d) => {
+          const header = ['-----BEGIN ', 'PRIVATE KEY-----'].join('')
+          writeRel(d, 'apps/shell/signing/server.pem', `${header}\nMIIEvQIBADANBg==\n`)
+        },
+        expectedCheck: 'secret-scan',
+        verifyRedacted: 'MIIEvQIBADANBg==',
+      },
+      {
+        name: 'stray credential filename id_rsa / .p12 / .pfx',
+        mutate: (d) => {
+          writeRel(d, 'apps/shell/signing/cert.p12', 'binary-cert-placeholder')
+        },
+        expectedCheck: 'secret-scan',
+      },
+      {
         name: 'corrupt .upstream-sync-base watermark',
         mutate: (d) => writeRel(d, '.upstream-sync-base', '{corrupt'),
         expectedCheck: 'upstream-watermark',
