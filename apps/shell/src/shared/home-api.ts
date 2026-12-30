@@ -461,6 +461,14 @@ export {
 } from '@genoffice/xlsx-gateway/gateway/csv-limits'
 
 /** local MCP server state (persisted in userData/app-settings.json) */
+import type {
+  McpApprovalDecision,
+  McpApprovalMode,
+  McpApprovalResolveResult,
+  McpAuditSnapshot,
+} from './mcp-audit-api'
+export * from './mcp-audit-api'
+
 export interface McpStatus {
   running: boolean
   enabled: boolean
@@ -2027,6 +2035,21 @@ export interface HomeApi {
   clearMcpLogs(): Promise<void>
   /** reveal the MCP log file in the file manager (created empty when missing) */
   openMcpLogFile(): Promise<void>
+  /** live ring-buffered MCP tool audit stream and pending approvals */
+  getMcpAuditSnapshot?(): Promise<McpAuditSnapshot>
+  /** clear live MCP audit entries */
+  clearMcpAudit?(): Promise<McpAuditSnapshot>
+  /** toggle optional fail-closed approval gate for high-impact mutating MCP tools */
+  setMcpApprovalMode?(mode: McpApprovalMode): Promise<McpAuditSnapshot>
+  /** approve or deny a pending MCP tool call */
+  resolveMcpApproval?(
+    approvalId: string,
+    decision: McpApprovalDecision,
+  ): Promise<McpApprovalResolveResult>
+  /** fail-closed deny all pending MCP approvals (e.g. Escape key) */
+  denyAllMcpApprovals?(reason?: 'escape' | 'cancel'): Promise<number>
+  /** subscribe to live MCP audit snapshot updates */
+  onMcpAuditChanged?(handler: (snapshot: McpAuditSnapshot) => void): () => void
   /** whether anonymous usage statistics are enabled (default true in official builds) */
   getAnalyticsEnabled(): Promise<boolean>
   /** persist an explicit analytics opt-in or opt-out */
@@ -2767,6 +2790,12 @@ export const HOME_CHANNELS = {
   getMcpLogs: 'home:get-mcp-logs',
   clearMcpLogs: 'home:clear-mcp-logs',
   openMcpLogFile: 'home:open-mcp-log-file',
+  getMcpAuditSnapshot: 'home:get-mcp-audit-snapshot',
+  clearMcpAudit: 'home:clear-mcp-audit',
+  setMcpApprovalMode: 'home:set-mcp-approval-mode',
+  resolveMcpApproval: 'home:resolve-mcp-approval',
+  denyAllMcpApprovals: 'home:deny-all-mcp-approvals',
+  mcpAuditChanged: 'home:mcp-audit-changed',
   getAnalyticsEnabled: 'home:get-analytics-enabled',
   setAnalyticsEnabled: 'home:set-analytics-enabled',
   getAuthorName: 'home:get-author-name',

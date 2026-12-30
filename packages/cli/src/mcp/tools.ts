@@ -530,7 +530,61 @@ export const TOOLS: ToolSpec[] = [
     positionals: [{ key: 'file', description: 'path of the document open in GenOffice' }],
   },
   ...desktopTools(),
+  ...workflowTools(),
 ]
+
+/**
+ * Local-only declarative workflow tools (`desktop_workflow_*`).
+ * Marked `localOnly: true` so they are NEVER registered over unauthenticated
+ * HTTP MCP mode.
+ */
+function workflowTools(): ToolSpec[] {
+  return [
+    {
+      name: 'desktop_workflow_list',
+      command: 'workflow',
+      verb: 'list',
+      localOnly: true,
+      readOnly: true,
+      description:
+        'List built-in declarative desktop workflow recipes (batch document sanitize, window layout presets, open-documents summary export).',
+    },
+    {
+      name: 'desktop_workflow_presets',
+      command: 'workflow',
+      verb: 'presets',
+      localOnly: true,
+      readOnly: true,
+      description: 'List validated Desktop OS window layout and icon arrangement presets.',
+    },
+    {
+      name: 'desktop_workflow_validate',
+      command: 'workflow',
+      verb: 'validate',
+      localOnly: true,
+      readOnly: true,
+      description:
+        'Validate a workflow recipe JSON file for schema, depth, prototype-pollution keys, dependency cycles, and path traversal.',
+      options: [{ key: 'file', required: true }, 'root'],
+    },
+    {
+      name: 'desktop_workflow_run',
+      command: 'workflow',
+      verb: 'run',
+      localOnly: true,
+      description:
+        'Run a declarative desktop workflow recipe (built-in id or --file JSON) with strict path confinement, lock release, and .part cleanup. Supports dry_run.',
+      positionals: [
+        {
+          key: 'recipe',
+          description: 'built-in recipe id (omit when passing file)',
+          optional: true,
+        },
+      ],
+      options: ['file', 'root', 'input-dir', 'out-dir', 'out-file', 'preset', 'dry-run'],
+    },
+  ]
+}
 
 /**
  * The `desktop_*` tools derive from the protocol's DESKTOP_ACTIONS table —

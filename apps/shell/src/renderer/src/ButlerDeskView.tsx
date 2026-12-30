@@ -55,6 +55,7 @@ import {
   type ButlerSpeechState,
 } from './butler-voice'
 import { FileBadge } from './file-badge'
+import { ButlerMcpFeed } from './ButlerMcpFeed'
 import { useI18n, type StringKey } from './locale'
 import './butler-desk.css'
 
@@ -2521,6 +2522,8 @@ export function ButlerDeskView({
               </div>
             )}
           </section>
+
+          <ButlerMcpFeed />
         </aside>
       </div>
     </div>

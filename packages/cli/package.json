@@ -11,7 +11,8 @@
     "./args": "./src/args.ts",
     "./agent-skills": "./src/agent-skills.ts",
     "./mcp-launch": "./src/mcp-launch.ts",
-    "./control-protocol": "./src/control-protocol.ts"
+    "./control-protocol": "./src/control-protocol.ts",
+    "./workflow-schema": "./src/workflow-schema.ts"
   },
   "bin": {
     "genoffice": "./bin/genoffice"

@@ -5,6 +5,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import type { ZodRawShape } from 'zod'
+import type { McpAuditLog } from './mcp-audit-log'
 
 /**
  * Local MCP server for GenOffice.
@@ -44,6 +45,8 @@ export interface McpServerOptions {
   /** EADDRINUSE retry tuning (exposed so tests do not wait out the backoff) */
   maxListenAttempts?: number
   listenRetryDelayMs?: number
+  /** optional ring-buffered live audit stream and approval gate */
+  auditLog?: McpAuditLog
 }
 
 export const DEFAULT_MCP_PORT = 3093
@@ -57,6 +60,7 @@ export class McpServerService {
   private readonly version: string
   private readonly maxListenAttempts: number
   private readonly listenRetryDelayMs: number
+  private readonly auditLog?: McpAuditLog
   private httpServer?: Server
   private port: number
   private running = false
@@ -78,6 +82,7 @@ export class McpServerService {
     this.version = options.version ?? '0.1.0'
     this.maxListenAttempts = options.maxListenAttempts ?? 5
     this.listenRetryDelayMs = options.listenRetryDelayMs ?? LISTEN_RETRY_DELAY_MS
+    this.auditLog = options.auditLog
   }
 
   isRunning(): boolean {
@@ -95,7 +100,7 @@ export class McpServerService {
 
   // ── tool registration ─────────────────────────────────────────────────────
 
-  private createSessionServer(): McpServer {
+  private createSessionServer(clientHint = 'local-client'): McpServer {
     const server = new McpServer({ name: 'GenOffice', version: this.version })
     // a factory gives each connected client its own tool instances (session
     // state lives in their closures); otherwise the fixed set is shared
@@ -107,15 +112,59 @@ export class McpServerService {
           description: tool.description,
           ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
         },
-        (async (args: Record<string, unknown>) => {
+        (async (args: Record<string, unknown>, extra?: { signal?: AbortSignal }) => {
           const started = Date.now()
+          const safeArgs = args ?? {}
+          const audit = this.auditLog
+          let entryId: string | undefined
+          if (audit) {
+            const needsApproval = audit.shouldRequireApproval(tool.name, safeArgs)
+            const approvalId = needsApproval ? audit.createApprovalId() : undefined
+            const expiresAt = needsApproval
+              ? Date.now() + audit.getApprovalTimeoutMs()
+              : undefined
+            const entry = audit.recordStart({
+              clientHint,
+              toolName: tool.name,
+              args: safeArgs,
+              approvalRequired: needsApproval,
+              approvalId,
+              expiresAt,
+            })
+            entryId = entry.id
+            if (needsApproval && approvalId) {
+              const gate = await audit.requestApproval(entryId, approvalId, extra?.signal)
+              if (!gate.allowed) {
+                const msg = gate.reason ?? `MCP tool "${tool.name}" denied`
+                this.logger(`[mcp] tool ${tool.name} denied (${Date.now() - started}ms): ${msg}`)
+                return { content: [{ type: 'text' as const, text: msg }], isError: true }
+              }
+            }
+          }
           try {
-            const result = await tool.handler(args ?? {})
-            this.logger(`[mcp] tool ${tool.name} ok (${Date.now() - started}ms)`)
+            const result = await tool.handler(safeArgs)
+            const elapsed = Date.now() - started
+            if (audit && entryId) {
+              const text = stringifyResult(result)
+              audit.updateEntry(entryId, {
+                status: 'ok',
+                durationMs: elapsed,
+                summary: text.slice(0, 180),
+              })
+            }
+            this.logger(`[mcp] tool ${tool.name} ok (${elapsed}ms)`)
             return { content: [{ type: 'text' as const, text: stringifyResult(result) }] }
           } catch (error) {
+            const elapsed = Date.now() - started
             const message = error instanceof Error ? error.message : String(error)
-            this.logger(`[mcp] tool ${tool.name} error (${Date.now() - started}ms): ${message}`)
+            if (audit && entryId) {
+              audit.updateEntry(entryId, {
+                status: 'error',
+                durationMs: elapsed,
+                error: message,
+              })
+            }
+            this.logger(`[mcp] tool ${tool.name} error (${elapsed}ms): ${message}`)
             return { content: [{ type: 'text' as const, text: message }], isError: true }
           }
         }) as never,
@@ -228,7 +277,7 @@ export class McpServerService {
         this.sessionServers.delete(newSessionId)
       }
       this.streamableTransports.set(newSessionId, created)
-      const server = this.createSessionServer()
+      const server = this.createSessionServer(extractClientHint(body, req, newSessionId))
       this.sessionServers.set(newSessionId, server)
       try {
         await server.connect(created)
@@ -271,7 +320,7 @@ export class McpServerService {
     res.on('close', cleanup)
     res.on('error', cleanup)
 
-    const server = this.createSessionServer()
+    const server = this.createSessionServer(extractClientHint(undefined, req, sessionId))
     this.sessionServers.set(sessionId, server)
     try {
       await server.connect(transport)
@@ -437,6 +486,10 @@ export class McpServerService {
         }
         settled = true
         this.httpServer = server
+        const address = server.address()
+        if (typeof address === 'object' && address && address.port > 0) {
+          this.port = address.port
+        }
         resolve()
       })
     })
@@ -449,6 +502,7 @@ export class McpServerService {
 
   async stop(): Promise<void> {
     ++this.lifecycleGeneration
+    this.auditLog?.denyAllPending('shutdown')
     if (!this.httpServer) {
       this.running = false
       return
@@ -495,6 +549,23 @@ function stringifyResult(result: unknown): string {
 function headerValue(value: string | string[] | undefined): string | undefined {
   if (Array.isArray(value)) return value[0]
   return value
+}
+
+function extractClientHint(body: unknown, req: IncomingMessage, sessionId: string): string {
+  const messages = Array.isArray(body) ? body : body ? [body] : []
+  const init = messages.find((m) => (m as { method?: string })?.method === 'initialize') as
+    | { params?: { clientInfo?: { name?: unknown; version?: unknown } } }
+    | undefined
+  const name =
+    typeof init?.params?.clientInfo?.name === 'string' ? init.params.clientInfo.name.trim() : ''
+  const version =
+    typeof init?.params?.clientInfo?.version === 'string'
+      ? init.params.clientInfo.version.trim()
+      : ''
+  if (name) return version ? `${name}/${version}` : name
+  const ua = headerValue(req.headers['user-agent'])?.trim()
+  if (ua) return ua.slice(0, 64)
+  return `session:${sessionId.slice(0, 8)}`
 }
 
 function isInitializeRequest(body: unknown): boolean {
