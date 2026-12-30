@@ -37,6 +37,8 @@ describe('mcp-audit-log', () => {
       authorization: 'Bearer abcdef1234567890',
       password: 'hunter2password',
       note: 'leaked sk-1234567890abcdefghijklmnop and ghp_abcdefghijklmnopqrstuvwxyz123456',
+      awsKey: 'AKIAIOSFODNN7EXAMPLE',
+      pem: '-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA1234\n-----END RSA PRIVATE KEY-----',
       url: 'https://example.com/api?token=topsecret123&mode=read',
       nested: { client_secret: 'xyz', list: ['Basic dXNlcjpwYXNz'] },
       circular,
@@ -49,6 +51,8 @@ describe('mcp-audit-log', () => {
     expect(json).not.toContain('hunter2password')
     expect(json).not.toContain('sk-1234567890abcdefghijklmnop')
     expect(json).not.toContain('ghp_abcdefghijklmnopqrstuvwxyz123456')
+    expect(json).not.toContain('AKIAIOSFODNN7EXAMPLE')
+    expect(json).not.toContain('MIIEowIBAAKCAQEA1234')
     expect(json).not.toContain('topsecret123')
     expect(json).not.toContain('dXNlcjpwYXNz')
     expect(json).toContain('[REDACTED]')
@@ -81,6 +85,11 @@ describe('mcp-audit-log', () => {
     if (process.platform !== 'win32') {
       expect(statSync(persistPath).mode & 0o777).toBe(0o600)
     }
+
+    // Approval mode toggle persists immediately without waiting for a tool call.
+    log.setApprovalMode('mutating')
+    const reloaded = new McpAuditLog({ maxEntries: 10, persistPath })
+    expect(reloaded.getApprovalMode()).toBe('mutating')
   })
 
   it('fails closed on timeout, Escape cancel, and AbortSignal, and handles concurrent approval races', async () => {
@@ -147,9 +156,11 @@ describe('mcp-audit-log', () => {
     const log = new McpAuditLog({ approvalMode: 'mutating', approvalTimeoutMs: 500 })
     let mutatingRan = 0
 
+    const logs: string[] = []
     const service = new McpServerService({
       port: 0,
       auditLog: log,
+      logger: (m) => logs.push(m),
       tools: [
         {
           name: 'apply_ops',
@@ -158,6 +169,13 @@ describe('mcp-audit-log', () => {
           handler: () => {
             mutatingRan += 1
             return { ok: true }
+          },
+        },
+        {
+          name: 'read_leak',
+          description: 'throws secret',
+          handler: () => {
+            throw new Error('upstream failed with AKIAIOSFODNN7EXAMPLE and sk-1234567890abcdef')
           },
         },
       ],
@@ -190,6 +208,11 @@ describe('mcp-audit-log', () => {
       const res = await callPromise
       expect(res.isError).toBe(true)
       expect(mutatingRan).toBe(0)
+
+      const leakRes = await client.callTool({ name: 'read_leak', arguments: {} })
+      expect(leakRes.isError).toBe(true)
+      expect(logs.join('\n')).not.toContain('AKIAIOSFODNN7EXAMPLE')
+      expect(logs.join('\n')).not.toContain('sk-1234567890abcdef')
     } finally {
       await client.close().catch(() => {})
       await service.stop()

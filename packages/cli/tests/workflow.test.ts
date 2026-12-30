@@ -1,5 +1,13 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -182,7 +190,11 @@ describe('genoffice workflow CLI', () => {
     const root = makeTempDir()
     const inputs = join(root, 'inputs')
     mkdirSync(inputs, { recursive: true })
-    writeFileSync(join(inputs, 'data.csv'), '\ufeffname,formula\r\nAlice,=SUM(1,2)\r\n', 'utf8')
+    writeFileSync(
+      join(inputs, 'data.csv'),
+      '\ufeffname,formula,spaced\r\nAlice,=SUM(1,2),   =1+1\r\n',
+      'utf8',
+    )
 
     const dry = await execCli(
       ['workflow', 'run', 'batch-doc-sanitize', '--root', root, '--dry-run', '--json'],
@@ -191,11 +203,44 @@ describe('genoffice workflow CLI', () => {
     expect(dry.code).toBe(0)
     expect(existsSync(join(root, 'sanitized'))).toBe(false)
 
+    // Invalid overrides must fail closed even in --dry-run mode.
+    const badOutDry = await execCli(
+      [
+        'workflow',
+        'run',
+        'batch-doc-sanitize',
+        '--root',
+        root,
+        '--out-dir',
+        '../escape',
+        '--dry-run',
+        '--json',
+      ],
+      root,
+    )
+    expect(badOutDry.code).not.toBe(0)
+
+    const badPresetDry = await execCli(
+      [
+        'workflow',
+        'run',
+        'desktop-window-layout',
+        '--root',
+        root,
+        '--preset',
+        'bogus-preset',
+        '--dry-run',
+        '--json',
+      ],
+      root,
+    )
+    expect(badPresetDry.code).not.toBe(0)
+
     const run1 = await execCli(['workflow', 'run', 'batch-doc-sanitize', '--root', root, '--json'], root)
     expect(run1.code).toBe(0)
     const csv1 = readFileSync(join(root, 'sanitized', 'data.csv'), 'utf8')
     const manifest1 = readFileSync(join(root, 'sanitized', 'manifest.json'), 'utf8')
-    expect(csv1).toBe("name,formula\nAlice,'=SUM(1,2)\n")
+    expect(csv1).toBe("name,formula,spaced\nAlice,'=SUM(1,2),'   =1+1\n")
     expect(existsSync(join(root, '.genoffice-workflow-batch-doc-sanitize.lock'))).toBe(false)
 
     const run2 = await execCli(['workflow', 'run', 'batch-doc-sanitize', '--root', root, '--json'], root)
@@ -206,6 +251,29 @@ describe('genoffice workflow CLI', () => {
       createHash('sha256').update(csv1).digest('hex'),
     )
     expect(manifest2).toBe(manifest1)
+  })
+
+  it('rejects symlink escapes inside batch_sanitize inputs', async () => {
+    const root = makeTempDir()
+    const outside = makeTempDir()
+    const secretFile = join(outside, 'secret.txt')
+    writeFileSync(secretFile, 'SUPER_SECRET=sk-proj-1234567890abcdef', 'utf8')
+    const inputs = join(root, 'inputs')
+    mkdirSync(inputs, { recursive: true })
+    const linkPath = join(inputs, 'evil-link.txt')
+    let created = false
+    try {
+      symlinkSync(secretFile, linkPath, 'file')
+      created = true
+    } catch {
+      // Unprivileged Windows environments may disallow file symlinks.
+    }
+    if (!created) return
+
+    const res = await execCli(['workflow', 'run', 'batch-doc-sanitize', '--root', root, '--json'], root)
+    expect(res.code).not.toBe(0)
+    expect(existsSync(join(root, 'sanitized', 'evil-link.txt'))).toBe(false)
+    expect(existsSync(join(root, '.genoffice-workflow-batch-doc-sanitize.lock'))).toBe(false)
   })
 
   it('keeps desktop_workflow_* strictly localOnly and enforces HTTP auth/DNS-rebinding guards', async () => {

@@ -3,12 +3,12 @@ import {
   chmodSync,
   closeSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
   renameSync,
-  statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
@@ -36,7 +36,7 @@ import {
  */
 
 const SANITIZABLE_EXTS = new Set(['.csv', '.md', '.txt', '.json'])
-const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/
+const FORMULA_PREFIX_RE = /^\s*[=+\-@\t\r]/
 
 export const workflowCommand: CommandDef = {
   name: 'workflow',
@@ -152,6 +152,27 @@ export const workflowCommand: CommandDef = {
           preset: flagString(args, 'preset'),
         }
 
+        // Apply overrides and re-validate BEFORE dry-run or execution so
+        // invalid overrides (--out-dir ../escape, --preset bogus) always fail closed.
+        const mergedRecipe: WorkflowRecipe = {
+          ...recipe,
+          steps: recipe.steps.map((step) => ({
+            ...step,
+            params: applyStepOverrides(step, overrides),
+          })),
+        }
+        const rechecked = validateWorkflowRecipe(mergedRecipe, { rootDir })
+        if (!rechecked.ok || !rechecked.recipe || !rechecked.order) {
+          throw new CliError(
+            EXIT.usage,
+            `workflow override invalid: ${rechecked.issues.map((i) => `${i.path}: ${i.message}`).join('; ')}`,
+            { issues: [...rechecked.issues] },
+            { reason: 'invalid_argument' },
+          )
+        }
+        recipe = rechecked.recipe
+        order = rechecked.order
+
         if (dryRun) {
           const plan = order.map((stepId) => {
             const step = recipe.steps.find((s) => s.id === stepId)!
@@ -159,7 +180,7 @@ export const workflowCommand: CommandDef = {
               stepId: step.id,
               action: step.action,
               dependsOn: step.dependsOn ?? [],
-              params: applyStepOverrides(step, overrides),
+              params: redactValueSecrets(step.params),
             }
           })
           return {
@@ -225,7 +246,8 @@ async function runStandaloneRecipe(
   lockReleased: boolean
 }> {
   mkdirSync(rootDir, { recursive: true, mode: 0o700 })
-  const lockFile = join(rootDir, `.genoffice-workflow-${recipe.id}.lock`)
+  const safeId = recipe.id.replace(/[^a-z0-9._-]/gi, '_').slice(0, 48) || 'workflow'
+  const lockFile = join(rootDir, `.genoffice-workflow-${safeId}.lock`)
   const activeParts = new Set<string>()
   const outputs: string[] = []
   const stepResults: Record<string, unknown>[] = []
@@ -240,6 +262,22 @@ async function runStandaloneRecipe(
       } catch {}
     }
   }
+
+  const releaseLock = () => {
+    if (!lockOwned) return
+    lockOwned = false
+    try {
+      if (existsSync(lockFile)) unlinkSync(lockFile)
+    } catch {}
+  }
+
+  const onSignal = () => {
+    cleanupParts()
+    releaseLock()
+    process.exit(130)
+  }
+  process.once('SIGINT', onSignal)
+  process.once('SIGTERM', onSignal)
 
   try {
     const fd = openSync(lockFile, 'wx', 0o600)
@@ -274,8 +312,21 @@ async function runStandaloneRecipe(
         const processed: Record<string, unknown>[] = []
         for (const name of files) {
           const src = join(inputCheck.resolved, name)
-          if (!statSync(src).isFile()) continue
-          let text = readFileSync(src, 'utf8')
+          const st = lstatSync(src)
+          if (st.isSymbolicLink()) {
+            throw new CliError(
+              EXIT.file,
+              `refusing to follow symlink input "${name}" in batch_sanitize`,
+              undefined,
+              { reason: 'invalid_argument' },
+            )
+          }
+          if (!st.isFile()) continue
+          const srcCheck = validateSafeWorkflowPath(src, rootDir)
+          if (!srcCheck.ok) {
+            throw new CliError(EXIT.file, srcCheck.reason, undefined, { reason: 'invalid_argument' })
+          }
+          let text = readFileSync(srcCheck.resolved, 'utf8')
           if (params.stripBom !== false && text.charCodeAt(0) === 0xfeff) text = text.slice(1)
           if (params.normalizeLineEndings !== false) text = text.replace(/\r\n?/g, '\n')
           let neutralizedCells = 0
@@ -285,6 +336,18 @@ async function runStandaloneRecipe(
             neutralizedCells = neutralized.count
           }
           const dest = join(outCheck.resolved, name)
+          const destCheck = validateSafeWorkflowPath(dest, rootDir)
+          if (!destCheck.ok) {
+            throw new CliError(EXIT.file, destCheck.reason, undefined, { reason: 'invalid_argument' })
+          }
+          if (existsSync(dest) && lstatSync(dest).isSymbolicLink()) {
+            throw new CliError(
+              EXIT.file,
+              `refusing to overwrite symlink destination "${name}"`,
+              undefined,
+              { reason: 'invalid_argument' },
+            )
+          }
           const part = `${dest}.${randomBytes(4).toString('hex')}.part`
           activeParts.add(part)
           writeFileSync(part, text, { encoding: 'utf8', mode: 0o600 })
@@ -366,10 +429,35 @@ async function runStandaloneRecipe(
         const converted: Record<string, unknown>[] = []
         for (const name of files) {
           const src = join(inputCheck.resolved, name)
-          if (!statSync(src).isFile()) continue
-          const raw = readFileSync(src, 'utf8').replace(/\r\n?/g, '\n')
+          const st = lstatSync(src)
+          if (st.isSymbolicLink()) {
+            throw new CliError(
+              EXIT.file,
+              `refusing to follow symlink input "${name}" in batch_convert`,
+              undefined,
+              { reason: 'invalid_argument' },
+            )
+          }
+          if (!st.isFile()) continue
+          const srcCheck = validateSafeWorkflowPath(src, rootDir)
+          if (!srcCheck.ok) {
+            throw new CliError(EXIT.file, srcCheck.reason, undefined, { reason: 'invalid_argument' })
+          }
+          const raw = readFileSync(srcCheck.resolved, 'utf8').replace(/\r\n?/g, '\n')
           const destName = `${basename(name, extname(name))}.${to}`
           const dest = join(outCheck.resolved, destName)
+          const destCheck = validateSafeWorkflowPath(dest, rootDir)
+          if (!destCheck.ok) {
+            throw new CliError(EXIT.file, destCheck.reason, undefined, { reason: 'invalid_argument' })
+          }
+          if (existsSync(dest) && lstatSync(dest).isSymbolicLink()) {
+            throw new CliError(
+              EXIT.file,
+              `refusing to overwrite symlink destination "${destName}"`,
+              undefined,
+              { reason: 'invalid_argument' },
+            )
+          }
           const content =
             to === 'json'
               ? JSON.stringify({ source: name, lines: raw.split('\n') }, null, 2) + '\n'
@@ -394,9 +482,10 @@ async function runStandaloneRecipe(
         if (!outCheck.ok) throw new CliError(EXIT.usage, outCheck.reason)
         const format = params.format === 'md' ? 'md' : 'json'
         const srcStep = typeof params.sourceStep === 'string' ? params.sourceStep : undefined
-        const data = srcStep
+        const rawData = srcStep
           ? (stepData.get(srcStep) ?? {})
           : Object.fromEntries(stepData.entries())
+        const data = redactValueSecrets(rawData)
         mkdirSync(resolve(outCheck.resolved, '..'), { recursive: true, mode: 0o700 })
         const content =
           format === 'md'
@@ -437,25 +526,55 @@ async function runStandaloneRecipe(
       lockReleased: true,
     }
   } finally {
+    process.off('SIGINT', onSignal)
+    process.off('SIGTERM', onSignal)
     cleanupParts()
-    if (lockOwned) {
-      try {
-        if (existsSync(lockFile)) unlinkSync(lockFile)
-      } catch {}
-    }
+    releaseLock()
   }
 }
 
+const CLI_SENSITIVE_KEY_RE =
+  /(?:api[-_]?key|access[-_]?token|refresh[-_]?token|id[-_]?token|auth(?:orization)?|token|secret|password|passwd|pwd|private[-_]?key|client[-_]?secret|credential|cookie|session[-_]?key|bearer|x[-_]?api[-_]?key)/i
+
 function redactInlineSecrets(value: string): string {
   return value
+    .replace(
+      /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/gi,
+      '[REDACTED]',
+    )
     .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer [REDACTED]')
+    .replace(/\bBasic\s+[A-Za-z0-9+/=]{8,}/gi, 'Basic [REDACTED]')
+    .replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, '[REDACTED]')
     .replace(/\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{12,}/g, '[REDACTED]')
     .replace(/\bgh[pousr]_[A-Za-z0-9]{16,}/g, '[REDACTED]')
     .replace(/\bAIza[A-Za-z0-9_-]{20,}/g, '[REDACTED]')
+    .replace(/\bxox[baprs]-[A-Za-z0-9-]{10,}/g, '[REDACTED]')
     .replace(
-      /([?&](?:api[-_]?key|token|access[-_]?token|secret|password|key)=)([^&\s]+)/gi,
+      /([?&](?:api[-_]?key|token|access[-_]?token|refresh[-_]?token|id[-_]?token|secret|password|key)=)([^&\s]+)/gi,
       '$1[REDACTED]',
     )
+    .replace(
+      /((?:api[-_]?key|password|passwd|secret|access[-_]?token|refresh[-_]?token|id[-_]?token|client[-_]?secret|authorization|token)\s*[:=]\s*["']?)([^\s"',;}{]+)/gi,
+      '$1[REDACTED]',
+    )
+}
+
+function redactValueSecrets(value: unknown, seen = new WeakSet<object>()): unknown {
+  if (value === null || value === undefined) return value
+  if (typeof value === 'string') return redactInlineSecrets(value)
+  if (typeof value !== 'object') return value
+  if (seen.has(value)) return '[Circular]'
+  seen.add(value)
+  try {
+    if (Array.isArray(value)) return value.map((item) => redactValueSecrets(item, seen))
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = CLI_SENSITIVE_KEY_RE.test(k) ? '[REDACTED]' : redactValueSecrets(v, seen)
+    }
+    return out
+  } finally {
+    seen.delete(value)
+  }
 }
 
 function neutralizeCsvText(csv: string): { text: string; count: number } {

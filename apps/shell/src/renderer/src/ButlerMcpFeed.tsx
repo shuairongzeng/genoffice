@@ -36,15 +36,21 @@ export function ButlerMcpFeed(): React.JSX.Element {
   const [snapshot, setSnapshot] = useState<McpAuditSnapshot>(EMPTY_MCP_AUDIT_SNAPSHOT)
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set())
   const [busyApprovalIds, setBusyApprovalIds] = useState<ReadonlySet<string>>(() => new Set())
+  const [actionError, setActionError] = useState<string | null>(null)
 
   useEffect(() => {
     const api = getAiOfficeApi()
     if (!api) return
     let active = true
     if (typeof api.getMcpAuditSnapshot === 'function') {
-      void api.getMcpAuditSnapshot().then((next) => {
-        if (active) setSnapshot(normalizeMcpAuditSnapshot(next))
-      })
+      void api
+        .getMcpAuditSnapshot()
+        .then((next) => {
+          if (active) setSnapshot(normalizeMcpAuditSnapshot(next))
+        })
+        .catch(() => {
+          // Keep empty snapshot if initial IPC fetch fails.
+        })
     }
     const unsub =
       typeof api.onMcpAuditChanged === 'function'
@@ -64,45 +70,64 @@ export function ButlerMcpFeed(): React.JSX.Element {
   )
 
   const recentEntries = useMemo(
-    () => [...snapshot.entries].reverse().slice(0, 20),
+    () =>
+      [...snapshot.entries]
+        .filter((e) => e.status !== 'pending_approval')
+        .reverse()
+        .slice(0, 20),
     [snapshot.entries],
   )
 
-  // Fail-closed Escape handling: pressing Escape denies every pending approval immediately.
+  // Fail-closed Escape handling (capture phase): pressing Escape denies every pending approval immediately.
   useEffect(() => {
     if (pendingApprovals.length === 0) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.defaultPrevented || event.isComposing || event.key !== 'Escape') return
       const api = getAiOfficeApi()
       if (typeof api?.denyAllMcpApprovals === 'function') {
-        void api.denyAllMcpApprovals('escape')
+        void api.denyAllMcpApprovals('escape').catch(() => {
+          // Main-process approval timeout guarantees fail-closed fallback.
+        })
       }
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [pendingApprovals.length])
 
   const handleToggleGate = useCallback(async () => {
     const api = getAiOfficeApi()
     if (typeof api?.setMcpApprovalMode !== 'function') return
-    const nextMode = snapshot.approvalMode === 'mutating' ? 'off' : 'mutating'
-    const next = await api.setMcpApprovalMode(nextMode)
-    setSnapshot(normalizeMcpAuditSnapshot(next))
+    setActionError(null)
+    try {
+      const nextMode = snapshot.approvalMode === 'mutating' ? 'off' : 'mutating'
+      const next = await api.setMcpApprovalMode(nextMode)
+      setSnapshot(normalizeMcpAuditSnapshot(next))
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err))
+    }
   }, [snapshot.approvalMode])
 
   const handleClear = useCallback(async () => {
     const api = getAiOfficeApi()
     if (typeof api?.clearMcpAudit !== 'function') return
-    const next = await api.clearMcpAudit()
-    setSnapshot(normalizeMcpAuditSnapshot(next))
+    setActionError(null)
+    try {
+      const next = await api.clearMcpAudit()
+      setSnapshot(normalizeMcpAuditSnapshot(next))
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err))
+    }
   }, [])
 
   const handleResolve = useCallback(async (approvalId: string, decision: McpApprovalDecision) => {
     const api = getAiOfficeApi()
     if (typeof api?.resolveMcpApproval !== 'function') return
+    setActionError(null)
     setBusyApprovalIds((prev) => new Set(prev).add(approvalId))
     try {
       await api.resolveMcpApproval(approvalId, decision)
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err))
     } finally {
       setBusyApprovalIds((prev) => {
         const next = new Set(prev)
@@ -146,7 +171,13 @@ export function ButlerMcpFeed(): React.JSX.Element {
       <div className="butler-cockpit-panel-head">
         <h2 className="butler-cockpit-panel-title">
           <span>{t('butlerMcpFeedTitle')}</span>
-          {pendingApprovals.length > 0 && (
+          {actionError && (
+        <div className="butler-desk-error-banner" role="alert">
+          <span>{actionError}</span>
+        </div>
+      )}
+
+      {pendingApprovals.length > 0 && (
             <span className="butler-cockpit-count-badge">{pendingApprovals.length}</span>
           )}
         </h2>
@@ -174,6 +205,12 @@ export function ButlerMcpFeed(): React.JSX.Element {
           )}
         </div>
       </div>
+
+      {actionError && (
+        <div className="butler-desk-error-banner" role="alert">
+          <span>{actionError}</span>
+        </div>
+      )}
 
       {pendingApprovals.length > 0 && (
         <div className="butler-mcp-approval-list" data-testid="butler-mcp-approval-list">

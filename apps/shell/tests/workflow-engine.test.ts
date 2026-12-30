@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -156,5 +165,47 @@ describe('workflow-engine', () => {
     )
     expect(bad.status).toBe('error')
     expect(bad.issues?.some((i) => i.code === 'path_traversal')).toBe(true)
+
+    // Invalid overrides must fail closed even during dry-run.
+    const badDryOverride = await runWorkflow(
+      { rootDir: root },
+      { recipe: 'batch-doc-sanitize', dryRun: true, overrides: { outDir: '../escape' } },
+    )
+    expect(badDryOverride.status).toBe('error')
+    expect(badDryOverride.issues?.some((i) => i.code === 'path_traversal')).toBe(true)
+
+    const badPresetOverride = await runWorkflow(
+      { rootDir: root },
+      { recipe: 'desktop-window-layout', dryRun: true, overrides: { preset: 'bogus' } },
+    )
+    expect(badPresetOverride.status).toBe('error')
+  })
+
+  it('neutralizes leading-whitespace CSV formulas and rejects symlink inputs', async () => {
+    const root = makeTempDir()
+    const outside = makeTempDir()
+    mkdirSync(join(root, 'inputs'), { recursive: true })
+    writeFileSync(join(root, 'inputs', 'ws.csv'), 'a,b\n"ok",   =1+1\n', 'utf8')
+
+    const okRes = await runWorkflow({ rootDir: root }, { recipe: 'batch-doc-sanitize' })
+    expect(okRes.status).toBe('ok')
+    expect(readFileSync(join(root, 'sanitized', 'ws.csv'), 'utf8')).toBe("a,b\n\"ok\",'   =1+1\n")
+
+    const secretFile = join(outside, 'secret.txt')
+    writeFileSync(secretFile, 'topsecret', 'utf8')
+    let linked = false
+    try {
+      symlinkSync(secretFile, join(root, 'inputs', 'escape.txt'), 'file')
+      linked = true
+    } catch {
+      // Unprivileged Windows environments may disallow file symlinks.
+    }
+    if (!linked) return
+
+    const badSym = await runWorkflow({ rootDir: root }, { recipe: 'batch-doc-sanitize' })
+    expect(badSym.status).toBe('error')
+    expect(badSym.lockReleased).toBe(true)
+    expect(existsSync(join(root, 'sanitized', 'escape.txt'))).toBe(false)
+    expect(readdirSync(root).filter((f) => f.endsWith('.lock'))).toEqual([])
   })
 })

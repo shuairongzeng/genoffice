@@ -34,8 +34,10 @@ const SENSITIVE_KEY_RE =
 
 /** Patterns redacted even when carried inside innocuous string fields. */
 const SECRET_VALUE_PATTERNS: readonly RegExp[] = [
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/gi,
   /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi,
   /\bBasic\s+[A-Za-z0-9+/=]{8,}/gi,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
   /\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{12,}/g,
   /\bgh[pousr]_[A-Za-z0-9]{16,}/g,
   /\bAIza[A-Za-z0-9_-]{20,}/g,
@@ -196,6 +198,7 @@ export class McpAuditLog {
 
   setApprovalMode(mode: McpApprovalMode): McpAuditSnapshot {
     this.approvalMode = mode === 'mutating' ? 'mutating' : 'off'
+    this.persistSafe()
     this.emitChange()
     return this.snapshot()
   }

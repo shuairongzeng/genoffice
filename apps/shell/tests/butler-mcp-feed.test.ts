@@ -129,8 +129,19 @@ describe('ButlerMcpFeed', () => {
     expect(host.textContent).toContain('apply_ops')
     expect(host.textContent).toContain('claude-code/1.2')
     expect(host.textContent).toContain('[REDACTED]')
+    // Pending entry appears only once as an approval card, not duplicated in recent rows.
+    expect(host.querySelectorAll('.butler-mcp-approval-card')).toHaveLength(1)
+    expect(host.querySelectorAll('.butler-mcp-entry-row')).toHaveLength(0)
 
-    // Escape denies all pending approvals without wedging caller.
+    // defaultPrevented Escape is ignored cleanly.
+    act(() => {
+      const prevented = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })
+      prevented.preventDefault()
+      window.dispatchEvent(prevented)
+    })
+    expect(denyAllMock).not.toHaveBeenCalled()
+
+    // Unhandled Escape denies all pending approvals without wedging caller.
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     })

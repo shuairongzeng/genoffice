@@ -5,7 +5,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import type { ZodRawShape } from 'zod'
-import type { McpAuditLog } from './mcp-audit-log'
+import { redactStringSecrets, type McpAuditLog } from './mcp-audit-log'
 
 /**
  * Local MCP server for GenOffice.
@@ -135,7 +135,7 @@ export class McpServerService {
             if (needsApproval && approvalId) {
               const gate = await audit.requestApproval(entryId, approvalId, extra?.signal)
               if (!gate.allowed) {
-                const msg = gate.reason ?? `MCP tool "${tool.name}" denied`
+                const msg = redactStringSecrets(gate.reason ?? `MCP tool "${tool.name}" denied`)
                 this.logger(`[mcp] tool ${tool.name} denied (${Date.now() - started}ms): ${msg}`)
                 return { content: [{ type: 'text' as const, text: msg }], isError: true }
               }
@@ -156,7 +156,9 @@ export class McpServerService {
             return { content: [{ type: 'text' as const, text: stringifyResult(result) }] }
           } catch (error) {
             const elapsed = Date.now() - started
-            const message = error instanceof Error ? error.message : String(error)
+            const message = redactStringSecrets(
+              error instanceof Error ? error.message : String(error),
+            )
             if (audit && entryId) {
               audit.updateEntry(entryId, {
                 status: 'error',

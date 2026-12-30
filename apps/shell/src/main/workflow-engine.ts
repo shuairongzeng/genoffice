@@ -3,12 +3,12 @@ import {
   chmodSync,
   closeSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
   renameSync,
-  statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
@@ -96,7 +96,7 @@ export interface WorkflowRunResult {
 
 const activeLocks = new Set<string>()
 const SANITIZABLE_EXTS = new Set(['.csv', '.md', '.txt', '.json'])
-const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/
+const FORMULA_PREFIX_RE = /^\s*[=+\-@\t\r]/
 
 export function listBuiltinRecipes(): readonly WorkflowRecipe[] {
   return BUILTIN_WORKFLOW_RECIPES
@@ -112,15 +112,43 @@ export async function runWorkflow(
 ): Promise<WorkflowRunResult> {
   const startedAt = Date.now()
   const rootDir = resolve(options.rootDir ?? deps.rootDir)
-  const validation = resolveRecipe(options.recipe, rootDir)
+  const initialValidation = resolveRecipe(options.recipe, rootDir)
 
-  if (!validation.ok || !validation.recipe || !validation.order) {
+  if (!initialValidation.ok || !initialValidation.recipe || !initialValidation.order) {
     return {
       status: 'error',
       recipeId:
         typeof options.recipe === 'string' ? options.recipe : (options.recipe?.id ?? 'invalid'),
       recipeName:
         typeof options.recipe === 'string' ? options.recipe : (options.recipe?.name ?? 'Invalid'),
+      order: [],
+      steps: [],
+      outputs: [],
+      cleanedTempFiles: [],
+      lockReleased: true,
+      durationMs: Math.max(0, Date.now() - startedAt),
+      issues: initialValidation.issues,
+      error:
+        initialValidation.issues.map((i) => `${i.path}: ${i.message}`).join('; ') ||
+        'Invalid recipe',
+    }
+  }
+
+  // Apply runtime overrides and re-validate BEFORE dry-run or execution so
+  // invalid overrides (--out-dir ../escape, --preset bogus) always fail closed.
+  const mergedRecipe: WorkflowRecipe = {
+    ...initialValidation.recipe,
+    steps: initialValidation.recipe.steps.map((step) => ({
+      ...step,
+      params: applyOverrides(step, options.overrides),
+    })),
+  }
+  const validation = validateWorkflowRecipe(mergedRecipe, { rootDir })
+  if (!validation.ok || !validation.recipe || !validation.order) {
+    return {
+      status: 'error',
+      recipeId: initialValidation.recipe.id,
+      recipeName: initialValidation.recipe.name,
       order: [],
       steps: [],
       outputs: [],
@@ -146,7 +174,7 @@ export async function runWorkflow(
         durationMs: 0,
         output: {
           dryRun: true,
-          params: redactAuditValue(applyOverrides(step, options.overrides)),
+          params: redactAuditValue(step.params),
         },
       }
     })
@@ -443,8 +471,14 @@ async function executeStep(ctx: {
       for (const name of files) {
         throwIfAborted(ctx.signal)
         const src = join(inputDir, name)
-        if (!statSync(src).isFile()) continue
-        let content = readFileSync(src, 'utf8')
+        const st = lstatSync(src)
+        if (st.isSymbolicLink()) {
+          throw new Error(`Refusing to follow symlink input "${name}" in batch_sanitize.`)
+        }
+        if (!st.isFile()) continue
+        const srcCheck = validateSafeWorkflowPath(src, ctx.rootDir)
+        if (!srcCheck.ok) throw new Error(srcCheck.reason)
+        let content = readFileSync(srcCheck.resolved, 'utf8')
         if (stripBom && content.charCodeAt(0) === 0xfeff) content = content.slice(1)
         if (normalizeEol) content = content.replace(/\r\n?/g, '\n')
         let neutralizedCells = 0
@@ -454,6 +488,11 @@ async function executeStep(ctx: {
           neutralizedCells = res.count
         }
         const dest = join(outDir, name)
+        const destCheck = validateSafeWorkflowPath(dest, ctx.rootDir)
+        if (!destCheck.ok) throw new Error(destCheck.reason)
+        if (existsSync(dest) && lstatSync(dest).isSymbolicLink()) {
+          throw new Error(`Refusing to overwrite symlink destination "${name}".`)
+        }
         const part = `${dest}.${randomBytes(4).toString('hex')}.part`
         ctx.trackPart(part)
         writeFileSync(part, content, { encoding: 'utf8', mode: 0o600 })
@@ -497,7 +536,11 @@ async function executeStep(ctx: {
       } else if (existsSync(inputCheck.resolved)) {
         for (const name of readdirSync(inputCheck.resolved).sort((a, b) => a.localeCompare(b))) {
           const full = join(inputCheck.resolved, name)
-          if (statSync(full).isFile()) sourcePaths.push(full)
+          const st = lstatSync(full)
+          if (st.isSymbolicLink()) {
+            throw new Error(`Refusing to follow symlink input "${name}" in batch_convert.`)
+          }
+          if (st.isFile()) sourcePaths.push(full)
         }
       }
 
@@ -505,10 +548,22 @@ async function executeStep(ctx: {
       for (const src of sourcePaths.sort((a, b) => a.localeCompare(b))) {
         throwIfAborted(ctx.signal)
         if (!existsSync(src)) continue
-        const raw = readFileSync(src, 'utf8').replace(/\r\n?/g, '\n')
+        const st = lstatSync(src)
+        if (st.isSymbolicLink()) {
+          throw new Error(`Refusing to follow symlink input "${basename(src)}" in batch_convert.`)
+        }
+        if (!st.isFile()) continue
+        const srcCheck = validateSafeWorkflowPath(src, ctx.rootDir)
+        if (!srcCheck.ok) throw new Error(srcCheck.reason)
+        const raw = readFileSync(srcCheck.resolved, 'utf8').replace(/\r\n?/g, '\n')
         const stem = basename(src, extname(src))
         const destName = `${stem}.${to}`
         const dest = join(outCheck.resolved, destName)
+        const destCheck = validateSafeWorkflowPath(dest, ctx.rootDir)
+        if (!destCheck.ok) throw new Error(destCheck.reason)
+        if (existsSync(dest) && lstatSync(dest).isSymbolicLink()) {
+          throw new Error(`Refusing to overwrite symlink destination "${destName}".`)
+        }
         const content =
           to === 'json'
             ? JSON.stringify({ source: basename(src), lines: raw.split('\n') }, null, 2) + '\n'
