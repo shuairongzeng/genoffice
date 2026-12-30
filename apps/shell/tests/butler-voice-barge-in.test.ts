@@ -215,14 +215,16 @@ describe('True speech barge-in & repeated play/stop hygiene', () => {
     offBarge()
   })
 
-  it('clears all state cleanly across 2x rapid Escape barge-in play/stop cycles', async () => {
+  it('clears all state cleanly across 2x rapid Escape barge-in play/stop cycles on streaming TTS', async () => {
+    const startSpy = vi.fn(async (req: { requestId: string }) => ({
+      ok: true,
+      requestId: req.requestId,
+    }))
+    const stopSpy = vi.fn().mockResolvedValue(undefined)
     ;(window as unknown as { aiOffice?: unknown }).aiOffice = {
-      onButlerTtsStreamEvent: () => () => {},
-      butlerVoiceTtsStart: vi.fn(async (req: { requestId: string }) => ({
-        ok: true,
-        requestId: req.requestId,
-      })),
-      butlerVoiceTtsStop: vi.fn().mockResolvedValue(undefined),
+      onButlerVoiceTtsEvent: () => () => {},
+      butlerVoiceTtsStart: startSpy,
+      butlerVoiceTtsStop: stopSpy,
       reportButlerVoiceArbitration: vi.fn(),
     }
 
@@ -236,6 +238,7 @@ describe('True speech barge-in & repeated play/stop hygiene', () => {
         },
         langTag: 'en-US',
       })
+      await vi.waitFor(() => expect(startSpy.mock.calls.length).toBeGreaterThanOrEqual((i + 1) * 2))
       expect(getButlerSpeechState().speaking).toBe(true)
       expect(bargeInButlerSpeech('escape')).toBe(true)
       await p
@@ -246,5 +249,111 @@ describe('True speech barge-in & repeated play/stop hygiene', () => {
       expect(debug.activeSourceCount).toBe(0)
       expect(debug.activeStreamRequests).toBe(0)
     }
+    expect(startSpy).toHaveBeenCalledTimes(4)
+    // Every started streaming requestId is explicitly cancelled (2 per cycle),
+    // plus cross-window stopTts() broadcast (1 per Escape barge-in = 6 total).
+    const stoppedIds = stopSpy.mock.calls.map((c) => c[0]).filter((id) => typeof id === 'string')
+    const startedIds = startSpy.mock.calls.map((c) => c[0].requestId)
+    expect(stoppedIds.sort()).toEqual(startedIds.sort())
+    expect(stopSpy).toHaveBeenCalledTimes(6)
+  })
+
+  it('does not re-suppress the next audio frame when stale arbitrationRef.ttsSpeaking clears inside onBargeIn', async () => {
+    const stopSpy = vi.fn().mockResolvedValue(undefined)
+    ;(window as unknown as { aiOffice?: unknown }).aiOffice = {
+      onButlerVoiceTtsEvent: () => () => {},
+      butlerVoiceTtsStart: vi.fn(async (req: { requestId: string }) => ({
+        ok: true,
+        requestId: req.requestId,
+      })),
+      butlerVoiceTtsStop: stopSpy,
+      reportButlerVoiceArbitration: vi.fn(),
+    }
+
+    let capturedOnProcess: ((ev: AudioProcessingEvent) => void) | null = null
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn().mockResolvedValue({
+          getTracks: () => [{ stop: vi.fn() }],
+        }),
+      },
+    })
+
+    class FakeCtx {
+      state = 'running'
+      sampleRate = 24000
+      destination = {}
+      createMediaStreamSource = vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() }))
+      createScriptProcessor = vi.fn(() => {
+        const node = {
+          onaudioprocess: null as ((ev: AudioProcessingEvent) => void) | null,
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+        }
+        Object.defineProperty(node, 'onaudioprocess', {
+          get: () => capturedOnProcess,
+          set: (fn) => {
+            capturedOnProcess = fn
+          },
+        })
+        return node
+      })
+      createGain = vi.fn(() => ({ gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() }))
+      resume = vi.fn().mockResolvedValue(undefined)
+      close = vi.fn().mockResolvedValue(undefined)
+    }
+
+    Object.defineProperty(window, 'AudioContext', {
+      configurable: true,
+      writable: true,
+      value: FakeCtx,
+    })
+
+    const speakPromise = speakButlerSmart('Assistant talking steadily.', {
+      prefs: { ...DEFAULT_BUTLER_PREFS, voice: true },
+      voiceConfig: {
+        ...DEFAULT_BUTLER_VOICE_CONFIG,
+        provider: 'omlx',
+        baseUrl: 'http://127.0.0.1:7000/v1',
+      },
+      langTag: 'en-US',
+    })
+
+    const arbitrationRef = { current: { ttsSpeaking: true } }
+    const voiceActivity: boolean[] = []
+    const levels: number[] = []
+    const handle = startButlerMicCapture({
+      silenceMs: 500,
+      shouldSuppress: () => isButlerSpeakingOrEchoGuard() || arbitrationRef.current.ttsSpeaking,
+      bargeIn: {
+        enabled: true,
+        echoCooldownMs: 0,
+        minRmsThreshold: 0.04,
+        consecutiveFrames: 2,
+        onBargeIn: () => {
+          arbitrationRef.current = { ttsSpeaking: false }
+        },
+      },
+      onVoiceActivity: (v) => voiceActivity.push(v),
+      onLevel: (l) => levels.push(l),
+      onSpeechSegment: vi.fn(),
+    })
+
+    await vi.waitFor(() => expect(capturedOnProcess).not.toBeNull())
+    const push = (amp: number) =>
+      capturedOnProcess!({
+        inputBuffer: { getChannelData: () => new Float32Array(1024).fill(amp) },
+      } as unknown as AudioProcessingEvent)
+
+    push(0.25)
+    push(0.25) // Triggers barge-in and clears stale arbitrationRef.ttsSpeaking
+    push(0.2) // Next frame immediately enters VAD without re-entering echoCooldown
+
+    await speakPromise
+    expect(arbitrationRef.current.ttsSpeaking).toBe(false)
+    expect(voiceActivity.at(-1)).toBe(true)
+    expect(levels.at(-1)).toBeGreaterThan(0.5)
+    handle.stop(false)
   })
 })

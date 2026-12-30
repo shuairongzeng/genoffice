@@ -997,6 +997,9 @@ export class ButlerStreamingTtsQueue {
                 }
                 if (scheduleBuffer(audioBuffer)) {
                   sentenceScheduledAudio = true
+                } else {
+                  sentenceOk = false
+                  shouldFallback = opts.fallbackToSystem
                 }
               } catch {
                 sentenceOk = false
@@ -1006,6 +1009,14 @@ export class ButlerStreamingTtsQueue {
               sentenceOk = false
               shouldFallback = opts.fallbackToSystem
             }
+          } else if (detectedMode === 'encoded' && encodedChunks.length === 0) {
+            sentenceOk = false
+            shouldFallback = opts.fallbackToSystem
+          } else if (!sentenceScheduledAudio) {
+            // HTTP 200 OK with empty bytes, truncated RIFF header (<44B), or 0 PCM samples
+            // must be treated as synthesis failure so fallbackToSystem engages cleanly.
+            sentenceOk = false
+            shouldFallback = opts.fallbackToSystem
           }
         }
 

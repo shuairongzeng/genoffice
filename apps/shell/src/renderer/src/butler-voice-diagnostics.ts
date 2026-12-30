@@ -28,12 +28,24 @@ import {
 
 export type VoiceDiagCheckStatus = 'pass' | 'warn' | 'fail' | 'skip'
 
+export type VoiceDiagDetailCode =
+  | 'system-mode'
+  | 'endpoint-missing'
+  | 'no-remote-tts'
+  | 'tts-probe-failed'
+  | 'cancelled'
+  | 'fallback-ready'
+  | 'fallback-no-voices'
+  | 'fallback-disabled'
+  | 'fallback-unavailable'
+
 export interface VoiceDiagCheckItem {
   readonly id: 'stt' | 'tts' | 'decode' | 'fallback'
   readonly status: VoiceDiagCheckStatus
   readonly latencyMs: number | null
   readonly httpStatus?: number
   readonly contentType?: string
+  readonly code?: VoiceDiagDetailCode
   readonly detail: string
 }
 
@@ -226,6 +238,20 @@ export function createVoiceDiagnosticsRunner(deps: VoiceDiagnosticsDeps): {
           text: TTS_DIAG_SAMPLE_TEXT,
           voice: cfg.ttsVoice,
           speed: 1,
+          configOverride: {
+            provider: cfg.provider,
+            baseUrl: cfg.baseUrl,
+            apiKey: cfg.apiKey,
+            separateEndpoints: cfg.separateEndpoints,
+            sttBaseUrl: cfg.sttBaseUrl,
+            sttApiKey: cfg.sttApiKey,
+            ttsBaseUrl: cfg.ttsBaseUrl,
+            ttsApiKey: cfg.ttsApiKey,
+            ttsModel: cfg.ttsModel,
+            ttsVoice: cfg.ttsVoice,
+            ttsFormat: cfg.ttsFormat,
+            ttsInstructions: cfg.ttsInstructions,
+          },
         })
         .then((res) => {
           if (!res.ok) {
@@ -365,6 +391,7 @@ export function createVoiceDiagnosticsRunner(deps: VoiceDiagnosticsDeps): {
           id: target,
           status: 'skip',
           latencyMs: null,
+          code: cfg.provider === 'system' ? 'system-mode' : 'endpoint-missing',
           detail:
             cfg.provider === 'system'
               ? 'Local system voice mode'
@@ -426,6 +453,7 @@ export function createVoiceDiagnosticsRunner(deps: VoiceDiagnosticsDeps): {
         id: 'decode',
         status: 'skip',
         latencyMs: null,
+        code: 'cancelled',
         detail: 'Cancelled',
       })
     } else if (ttsCheck.status === 'pass') {
@@ -437,6 +465,7 @@ export function createVoiceDiagnosticsRunner(deps: VoiceDiagnosticsDeps): {
         id: 'decode',
         status: 'skip',
         latencyMs: null,
+        code: ttsCheck.status === 'skip' ? 'no-remote-tts' : 'tts-probe-failed',
         detail: ttsCheck.status === 'skip' ? 'Skipped (no remote TTS)' : 'Skipped (TTS probe failed)',
       })
     }
@@ -458,6 +487,14 @@ export function createVoiceDiagnosticsRunner(deps: VoiceDiagnosticsDeps): {
       }
     }
 
+    const fallbackCode: VoiceDiagDetailCode = !synthAvailable
+      ? 'fallback-unavailable'
+      : cfg.fallbackToSystem || cfg.provider === 'system'
+        ? systemVoiceCount > 0
+          ? 'fallback-ready'
+          : 'fallback-no-voices'
+        : 'fallback-disabled'
+
     checks.push({
       id: 'fallback',
       status: synthAvailable
@@ -468,9 +505,12 @@ export function createVoiceDiagnosticsRunner(deps: VoiceDiagnosticsDeps): {
           : 'warn'
         : 'fail',
       latencyMs: null,
+      code: fallbackCode,
       detail: synthAvailable
         ? cfg.fallbackToSystem || cfg.provider === 'system'
-          ? `System voice ready (${systemVoiceCount} voices)`
+          ? systemVoiceCount > 0
+            ? `System voice ready (${systemVoiceCount} voices)`
+            : 'No system voices detected (0)'
           : `Fallback disabled (${systemVoiceCount} voices available)`
         : 'window.speechSynthesis unavailable',
     })

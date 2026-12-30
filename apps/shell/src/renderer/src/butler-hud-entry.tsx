@@ -600,6 +600,7 @@ export function ButlerHudEntry(): React.JSX.Element {
         bargeIn: {
           enabled: true,
           onBargeIn: () => {
+            arbitrationRef.current = { ...arbitrationRef.current, ttsSpeaking: false }
             clearReplyFallbackTimer()
             awaitingReplyRef.current = false
           },

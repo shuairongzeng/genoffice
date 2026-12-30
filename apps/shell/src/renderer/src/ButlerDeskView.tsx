@@ -1804,6 +1804,10 @@ export function ButlerDeskView({
         bargeIn: {
           enabled: true,
           onBargeIn: () => {
+            // Optimistically clear stale arbitration state so the very next audio
+            // frame after barge-in is never re-suppressed before IPC echo arrives.
+            arbitrationRef.current = { ...arbitrationRef.current, ttsSpeaking: false }
+            setArbitration((prev) => (prev.ttsSpeaking ? { ...prev, ttsSpeaking: false } : prev))
             manualEntrySpeakRef.current = false
             deskAwaitingReplyRef.current = false
             clearDeskSpeechStartTimer()
@@ -2018,6 +2022,8 @@ export function ButlerDeskView({
     setMicLevel(0)
     handle?.stop(false)
     stopButlerSpeech()
+    arbitrationRef.current = { ...arbitrationRef.current, ttsSpeaking: false }
+    setArbitration((prev) => (prev.ttsSpeaking ? { ...prev, ttsSpeaking: false } : prev))
     deskMicReportedRef.current = false
     if (!micTranscribingRef.current) {
       getAiOfficeApi()?.reportButlerVoiceArbitration?.({
@@ -2243,31 +2249,31 @@ export function ButlerDeskView({
     [steerDrafts, steeringTaskIds],
   )
 
-  const handleDeskKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLDivElement>) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing) return
+  useEffect(() => {
+    const onWindowKeyDown = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
       if (deskConvoActiveRef.current || micListeningRef.current) {
         e.preventDefault()
         handleHangupDeskLive()
         return
       }
-      if (isAnySpeaking) {
+      if (getButlerSpeechState().speaking || arbitrationRef.current.ttsSpeaking) {
         e.preventDefault()
         manualEntrySpeakRef.current = false
         deskAwaitingReplyRef.current = false
+        arbitrationRef.current = { ...arbitrationRef.current, ttsSpeaking: false }
+        setArbitration((prev) => (prev.ttsSpeaking ? { ...prev, ttsSpeaking: false } : prev))
         stopButlerSpeech()
       }
-    },
-    [handleHangupDeskLive, isAnySpeaking],
-  )
+    }
+    window.addEventListener('keydown', onWindowKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onWindowKeyDown)
+    }
+  }, [handleHangupDeskLive])
 
   return (
-    <div
-      className="butler-desk"
-      ref={rootRef}
-      data-testid="butler-desk-view"
-      onKeyDown={handleDeskKeyDown}
-    >
+    <div className="butler-desk" ref={rootRef} data-testid="butler-desk-view">
       <header className="butler-desk-header">
         <div className="butler-desk-header-brand">
           <ReactorGlyph busy={snapshot.chiefBusy} />

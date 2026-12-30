@@ -65,6 +65,21 @@ describe('createVoiceDiagnosticsRunner', () => {
 
   it('passes full STT, TTS, WAV decode, and local fallback checks', async () => {
     const listeners = new Set<(ev: ButlerTtsStreamEvent) => void>()
+    const startTtsSpy = vi.fn(async (req) => {
+      queueMicrotask(() => {
+        for (const cb of [...listeners]) {
+          cb({
+            requestId: req.requestId,
+            type: 'chunk',
+            chunk: makeValidWav(200),
+            contentType: 'audio/wav',
+            format: 'wav',
+          })
+          cb({ requestId: req.requestId, type: 'done' })
+        }
+      })
+      return { ok: true, requestId: req.requestId }
+    })
     const runner = createVoiceDiagnosticsRunner({
       probe: vi.fn(async (req) => ({
         ok: true,
@@ -75,21 +90,7 @@ describe('createVoiceDiagnosticsRunner', () => {
         ttsModels: ['tts-1'],
         voices: ['alloy', 'nova'],
       })),
-      startTts: vi.fn(async (req) => {
-        queueMicrotask(() => {
-          for (const cb of [...listeners]) {
-            cb({
-              requestId: req.requestId,
-              type: 'chunk',
-              chunk: makeValidWav(200),
-              contentType: 'audio/wav',
-              format: 'wav',
-            })
-            cb({ requestId: req.requestId, type: 'done' })
-          }
-        })
-        return { ok: true, requestId: req.requestId }
-      }),
+      startTts: startTtsSpy,
       onTtsEvent: (cb) => {
         listeners.add(cb)
         return () => listeners.delete(cb)
@@ -100,6 +101,15 @@ describe('createVoiceDiagnosticsRunner', () => {
 
     const report = await runner.run(configuredCfg)
     expect(report.overall).toBe('pass')
+    expect(startTtsSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        configOverride: expect.objectContaining({
+          baseUrl: configuredCfg.baseUrl,
+          apiKey: configuredCfg.apiKey,
+          ttsFormat: 'wav',
+        }),
+      }),
+    )
     expect(report.ttfaMs).not.toBeNull()
     expect(report.systemVoiceCount).toBe(1)
     expect(report.checks.map((c) => [c.id, c.status])).toEqual([

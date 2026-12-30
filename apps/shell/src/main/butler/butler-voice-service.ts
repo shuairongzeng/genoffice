@@ -229,6 +229,7 @@ function redactApiKeyText(input: string, apiKey?: string): string {
   }
   out = out.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1[REDACTED]')
   out = out.replace(/\b(sk|gsk|pk|key)-[A-Za-z0-9_-]{8,}\b/gi, '$1-[REDACTED]')
+  out = out.replace(/(https?:\/\/)([^:@/\s]+):([^@/\s]+)@/gi, '$1[REDACTED]:[REDACTED]@')
   out = out.replace(/([?&](?:api[_-]?key|key|token|access_token|secret)=)[^&\s]+/gi, '$1[REDACTED]')
   return out
 }

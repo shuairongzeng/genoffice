@@ -1958,12 +1958,23 @@ export function ButlerSettingsPane({ t }: { t: TFunc }): React.JSX.Element {
                 if (item.latencyMs !== null) metaParts.push(`${item.latencyMs}ms`)
                 if (item.contentType) metaParts.push(item.contentType)
                 const detailText =
-                  item.id === 'fallback' &&
-                  (voiceConfig.fallbackToSystem || voiceConfig.provider === 'system')
-                    ? diagReport.systemVoiceCount > 0 || item.status !== 'fail'
-                      ? t('setButlerVoiceDiagFallbackReady', { count: diagReport.systemVoiceCount })
-                      : t('setButlerVoiceDiagFallbackMissing')
-                    : item.detail
+                  item.code === 'system-mode'
+                    ? t('setButlerVoiceDiagSystemMode')
+                    : item.code === 'endpoint-missing'
+                      ? t('setButlerVoiceDiagEndpointMissing')
+                      : item.code === 'no-remote-tts'
+                        ? t('setButlerVoiceDiagNoRemoteTts')
+                        : item.code === 'tts-probe-failed'
+                          ? t('setButlerVoiceDiagTtsProbeFailed')
+                          : item.code === 'fallback-ready'
+                            ? t('setButlerVoiceDiagFallbackReady', {
+                                count: diagReport.systemVoiceCount,
+                              })
+                            : item.code === 'fallback-no-voices'
+                              ? t('setButlerVoiceDiagFallbackNoVoices')
+                              : item.code === 'fallback-unavailable'
+                                ? t('setButlerVoiceDiagFallbackMissing')
+                                : item.detail
                 return (
                   <li
                     key={item.id}

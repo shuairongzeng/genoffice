@@ -481,4 +481,40 @@ describe('ButlerStreamingTtsQueue', () => {
       expect(h.listenerCount()).toBe(0)
     }
   })
+
+  it.each([
+    ['empty 0-byte 200 OK', new Uint8Array(0)],
+    ['truncated 16-byte RIFF header', new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45, 0x66, 0x6d, 0x74, 0x20])],
+    ['header-only 44-byte WAV (0 PCM samples)', makeFakePcmWav(0)],
+  ])('falls back to system voice on %s', async (_label, payload) => {
+    const h = createHarness(async (req, emit) => {
+      queueMicrotask(() => {
+        if (payload.byteLength > 0) {
+          emit({
+            requestId: req.requestId,
+            type: 'chunk',
+            chunk: payload,
+            contentType: 'audio/wav',
+            format: 'wav',
+          })
+        }
+        emit({ requestId: req.requestId, type: 'done' })
+      })
+      return { ok: true }
+    })
+
+    const res = await h.queue.run({
+      text: 'Empty or truncated audio must trigger fallback.',
+      voice: 'serena',
+      speed: 1,
+      ttsFormat: 'wav',
+      fallbackToSystem: true,
+    })
+
+    expect(res.completed).toBe(true)
+    expect(res.fallbackTriggered).toBe(true)
+    expect(res.metrics.mode).toBe('system')
+    expect(h.fallbackTexts).toEqual(['Empty or truncated audio must trigger fallback.'])
+    expect(h.audio.startedSources).toHaveLength(0)
+  })
 })

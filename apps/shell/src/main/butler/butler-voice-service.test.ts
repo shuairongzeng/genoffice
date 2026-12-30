@@ -841,10 +841,13 @@ describe('registerButlerIpc voice & wake channels', () => {
       const url = String(input)
       if (url.endsWith('/models')) {
         return Promise.resolve(
-          new Response('unauthorized Bearer sk-super-secret-1234567890', {
-            status: 401,
-            headers: { 'Content-Type': 'text/plain' },
-          }),
+          new Response(
+            'unauthorized Bearer sk-super-secret-1234567890 via https://alice:pass999@api.example.com/v1',
+            {
+              status: 401,
+              headers: { 'Content-Type': 'text/plain' },
+            },
+          ),
         )
       }
       const body = JSON.parse(String(init?.body)) as { input: string }
@@ -873,6 +876,7 @@ describe('registerButlerIpc voice & wake channels', () => {
     expect(probeRes.httpStatus).toBe(401)
     expect(probeRes.contentType).toBe('text/plain')
     expect(probeRes.error).not.toContain('sk-super-secret-1234567890')
+    expect(probeRes.error).not.toContain('pass999')
     expect(probeRes.error).toContain('[REDACTED]')
 
     await svc.startTts({ requestId: 'p-1', text: 's1', allowConcurrent: true }, () => {})
