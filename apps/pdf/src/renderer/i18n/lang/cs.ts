@@ -1,6 +1,7 @@
 import { certSignStringsFor } from '../cert-sign-strings'
 import { fillFormStringsFor } from '../fill-form-strings'
 import { protectStringsFor } from '../protect-strings'
+import { printStringsFor } from '../print-strings'
 import { redactFindStringsFor } from '../redact-find-strings'
 
 export const cs = {
@@ -8,6 +9,7 @@ export const cs = {
   ...certSignStringsFor('cs'),
   ...protectStringsFor('cs'),
   ...redactFindStringsFor('cs'),
+  ...printStringsFor('cs'),
   ribbonTabHome: 'Domů',
   ribbonTabAnnotate: 'Anotace',
   ribbonTabEdit: 'Úpravy',
@@ -58,6 +60,7 @@ export const cs = {
   textEditNoMatch: 'Tento text nelze upravit: nepodařilo se ho v dokumentu najít',
   textBlockOverflow:
     'Upravený odstavec se již nevejde: přidané řádky by překryly obsah pod ním. Zkraťte text nebo stiskněte Esc pro zrušení změny',
+  textBlockOverlaps:       'Upravený text teď zasahuje do obsahu pod ním. Přesuňte nebo rozšiřte rámeček, nebo úpravu vraťte zpět',
   textEditSkipped: 'Některé úpravy textu na stránce {pages} nebylo možné použít a byly vynechány',
   removeMarkup: 'Kliknutím vyberete tuto anotaci',
   deleteAnnotation: 'Odstranit anotaci',

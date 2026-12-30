@@ -1,6 +1,7 @@
 import { certSignStringsFor } from '../cert-sign-strings'
 import { fillFormStringsFor } from '../fill-form-strings'
 import { protectStringsFor } from '../protect-strings'
+import { printStringsFor } from '../print-strings'
 import { redactFindStringsFor } from '../redact-find-strings'
 
 export const ar = {
@@ -8,6 +9,7 @@ export const ar = {
   ...certSignStringsFor('ar'),
   ...protectStringsFor('ar'),
   ...redactFindStringsFor('ar'),
+  ...printStringsFor('ar'),
   ribbonTabHome: 'الشريط الرئيسي',
   ribbonTabAnnotate: 'تعليق توضيحي',
   ribbonTabEdit: 'تحرير',
@@ -58,6 +60,7 @@ export const ar = {
   textEditNoMatch: 'تعذّر تحرير هذا النص: لم يتم العثور عليه في المستند',
   textBlockOverflow:
     'الفقرة المعدّلة لم تعد تتسع: الأسطر الزائدة ستغطي المحتوى أسفلها. اختصر النص أو اضغط Esc للتراجع عن التعديل',
+  textBlockOverlaps:       'النص المعدَّل يتداخل الآن مع المحتوى أسفله. انقل مربعًا أو وسّعه لإزالة التداخل، أو تراجع عن التعديل',
   textEditSkipped: 'تعذّر تطبيق بعض تعديلات النص في الصفحة {pages} وتم تخطيها',
   removeMarkup: 'انقر لتحديد هذا التعليق',
   deleteAnnotation: 'حذف التعليق',

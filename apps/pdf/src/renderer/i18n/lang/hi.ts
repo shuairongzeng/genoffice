@@ -1,6 +1,7 @@
 import { certSignStringsFor } from '../cert-sign-strings'
 import { fillFormStringsFor } from '../fill-form-strings'
 import { protectStringsFor } from '../protect-strings'
+import { printStringsFor } from '../print-strings'
 import { redactFindStringsFor } from '../redact-find-strings'
 
 export const hi = {
@@ -8,6 +9,7 @@ export const hi = {
   ...certSignStringsFor('hi'),
   ...protectStringsFor('hi'),
   ...redactFindStringsFor('hi'),
+  ...printStringsFor('hi'),
   ribbonTabHome: 'होम',
   ribbonTabAnnotate: 'एनोटेट',
   ribbonTabEdit: 'संपादन',
@@ -58,6 +60,7 @@ export const hi = {
   textEditNoMatch: 'इस टेक्स्ट को संपादित नहीं किया जा सकता: दस्तावेज़ में इसे ढूँढा नहीं जा सका',
   textBlockOverflow:
     'संपादित अनुच्छेद अब जगह में नहीं समाता: अतिरिक्त पंक्तियाँ नीचे की सामग्री को ढक देंगी। टेक्स्ट छोटा करें या बदलाव रद्द करने के लिए Esc दबाएँ',
+  textBlockOverlaps:       'संपादित टेक्स्ट अब नीचे की सामग्री पर चढ़ गया है। ओवरलैप हटाने के लिए किसी बॉक्स को खिसकाएँ या चौड़ा करें, या संपादन पूर्ववत करें',
   textEditSkipped: 'पृष्ठ {pages} के कुछ टेक्स्ट संपादन लागू नहीं हो सके और छोड़ दिए गए',
   removeMarkup: 'इस एनोटेशन को चुनने के लिए क्लिक करें',
   deleteAnnotation: 'एनोटेशन हटाएँ',

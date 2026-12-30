@@ -1,6 +1,7 @@
 import { certSignStringsFor } from '../cert-sign-strings'
 import { fillFormStringsFor } from '../fill-form-strings'
 import { protectStringsFor } from '../protect-strings'
+import { printStringsFor } from '../print-strings'
 import { redactFindStringsFor } from '../redact-find-strings'
 
 export const de = {
@@ -8,6 +9,7 @@ export const de = {
   ...certSignStringsFor('de'),
   ...protectStringsFor('de'),
   ...redactFindStringsFor('de'),
+  ...printStringsFor('de'),
   ribbonTabHome: 'Start',
   ribbonTabAnnotate: 'Anmerken',
   ribbonTabEdit: 'Bearbeiten',
@@ -59,6 +61,7 @@ export const de = {
     'Dieser Text kann nicht bearbeitet werden: Er konnte im Dokument nicht gefunden werden',
   textBlockOverflow:
     'Der bearbeitete Absatz passt nicht mehr: Die zusätzlichen Zeilen würden den Inhalt darunter überdecken. Kürzen Sie den Text oder verwerfen Sie die Änderung mit Esc',
+  textBlockOverlaps:       'Der bearbeitete Text überlagert jetzt den Inhalt darunter. Verschieben oder verbreitern Sie einen Block, oder machen Sie die Bearbeitung rückgängig',
   textEditSkipped:
     'Einige Textänderungen auf Seite {pages} konnten nicht übernommen werden und wurden übersprungen',
   removeMarkup: 'Klicken, um diese Anmerkung auszuwählen',

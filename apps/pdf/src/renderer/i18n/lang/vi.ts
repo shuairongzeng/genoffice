@@ -1,6 +1,7 @@
 import { certSignStringsFor } from '../cert-sign-strings'
 import { fillFormStringsFor } from '../fill-form-strings'
 import { protectStringsFor } from '../protect-strings'
+import { printStringsFor } from '../print-strings'
 import { redactFindStringsFor } from '../redact-find-strings'
 
 export const vi = {
@@ -8,6 +9,7 @@ export const vi = {
   ...certSignStringsFor('vi'),
   ...protectStringsFor('vi'),
   ...redactFindStringsFor('vi'),
+  ...printStringsFor('vi'),
   ribbonTabHome: 'Trang chủ',
   ribbonTabAnnotate: 'Chú thích',
   ribbonTabEdit: 'Chỉnh sửa',
@@ -58,6 +60,7 @@ export const vi = {
   textEditNoMatch: 'Không thể chỉnh sửa văn bản này: không tìm thấy vị trí trong tài liệu',
   textBlockOverflow:
     'Đoạn văn đã chỉnh sửa không còn vừa: các dòng thừa sẽ che mất nội dung bên dưới. Hãy rút ngắn văn bản hoặc nhấn Esc để hủy thay đổi',
+  textBlockOverlaps:       'Văn bản vừa sửa đang đè lên nội dung bên dưới. Hãy di chuyển hoặc nới rộng khung để tách ra, hoặc hoàn tác thao tác sửa',
   textEditSkipped: 'Một số chỉnh sửa văn bản trên trang {pages} không thể áp dụng và đã bị bỏ qua',
   removeMarkup: 'Nhấp để chọn chú thích này',
   deleteAnnotation: 'Xóa chú thích',

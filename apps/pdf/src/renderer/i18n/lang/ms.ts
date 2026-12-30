@@ -1,6 +1,7 @@
 import { certSignStringsFor } from '../cert-sign-strings'
 import { fillFormStringsFor } from '../fill-form-strings'
 import { protectStringsFor } from '../protect-strings'
+import { printStringsFor } from '../print-strings'
 import { redactFindStringsFor } from '../redact-find-strings'
 
 export const ms = {
@@ -8,6 +9,7 @@ export const ms = {
   ...certSignStringsFor('ms'),
   ...protectStringsFor('ms'),
   ...redactFindStringsFor('ms'),
+  ...printStringsFor('ms'),
   ribbonTabHome: 'Laman Utama',
   ribbonTabAnnotate: 'Anotasi',
   ribbonTabEdit: 'Edit',
@@ -58,6 +60,7 @@ export const ms = {
   textEditNoMatch: 'Teks ini tidak boleh diedit: tidak dapat ditemui dalam dokumen',
   textBlockOverflow:
     'Perenggan yang diedit tidak lagi muat: baris berlebihan akan menutupi kandungan di bawah. Pendekkan teks atau tekan Esc untuk membatalkan perubahan',
+  textBlockOverlaps:       'Teks yang disunting kini bertindih dengan kandungan di bawahnya. Alihkan atau lebarkan kotak untuk memisahkannya, atau buat asal suntingan',
   textEditSkipped: 'Beberapa suntingan teks di halaman {pages} tidak dapat digunakan dan dilangkau',
   removeMarkup: 'Klik untuk memilih anotasi ini',
   deleteAnnotation: 'Buang anotasi',

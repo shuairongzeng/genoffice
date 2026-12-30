@@ -1,6 +1,7 @@
 import { certSignStringsFor } from '../cert-sign-strings'
 import { fillFormStringsFor } from '../fill-form-strings'
 import { protectStringsFor } from '../protect-strings'
+import { printStringsFor } from '../print-strings'
 import { redactFindStringsFor } from '../redact-find-strings'
 
 export const fr = {
@@ -8,6 +9,7 @@ export const fr = {
   ...certSignStringsFor('fr'),
   ...protectStringsFor('fr'),
   ...redactFindStringsFor('fr'),
+  ...printStringsFor('fr'),
   ribbonTabHome: 'Accueil',
   ribbonTabAnnotate: 'Annoter',
   ribbonTabEdit: 'Édition',
@@ -59,6 +61,7 @@ export const fr = {
     "Ce texte ne peut pas être modifié : il n'a pas pu être localisé dans le document",
   textBlockOverflow:
     'Le paragraphe modifié ne tient plus : les lignes en trop recouvriraient le contenu en dessous. Raccourcissez le texte ou appuyez sur Échap pour abandonner la modification',
+  textBlockOverlaps:       'Le texte modifié déborde désormais sur le contenu situé en dessous. Déplacez ou élargissez un bloc pour le dégager, ou annulez la modification',
   textEditSkipped:
     "Certaines modifications de texte à la page {pages} n'ont pas pu être appliquées et ont été ignorées",
   removeMarkup: 'Cliquer pour sélectionner cette annotation',

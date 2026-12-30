@@ -1,6 +1,7 @@
 import { certSignStringsFor } from '../cert-sign-strings'
 import { fillFormStringsFor } from '../fill-form-strings'
 import { protectStringsFor } from '../protect-strings'
+import { printStringsFor } from '../print-strings'
 import { redactFindStringsFor } from '../redact-find-strings'
 
 export const it = {
@@ -8,6 +9,7 @@ export const it = {
   ...certSignStringsFor('it'),
   ...protectStringsFor('it'),
   ...redactFindStringsFor('it'),
+  ...printStringsFor('it'),
   ribbonTabHome: 'Home',
   ribbonTabAnnotate: 'Annota',
   ribbonTabEdit: 'Modifica',
@@ -58,6 +60,7 @@ export const it = {
   textEditNoMatch: 'Questo testo non può essere modificato: impossibile individuarlo nel documento',
   textBlockOverflow:
     'Il paragrafo modificato non entra più: le righe in eccesso coprirebbero il contenuto sottostante. Accorcia il testo o premi Esc per annullare la modifica',
+  textBlockOverlaps:       'Il testo modificato ora si sovrappone al contenuto sottostante. Sposta o allarga un riquadro per liberarlo, oppure annulla la modifica',
   textEditSkipped:
     'Alcune modifiche al testo a pagina {pages} non sono state applicate e sono state ignorate',
   removeMarkup: 'Fai clic per selezionare questa annotazione',

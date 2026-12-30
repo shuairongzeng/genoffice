@@ -19,6 +19,7 @@
     "./main-proxy": "./src/main-proxy.ts",
     "./print-cups": "./src/print-cups.ts",
     "./printer-options": "./src/printer-options.ts",
+    "./paper-sizes": "./src/paper-sizes.ts",
     "./print-job": "./src/print-job.ts",
     "./print-window": "./src/print-window.ts",
     "./remote-image": "./src/remote-image.ts",

@@ -1,6 +1,7 @@
 import { certSignStringsFor } from '../cert-sign-strings'
 import { fillFormStringsFor } from '../fill-form-strings'
 import { protectStringsFor } from '../protect-strings'
+import { printStringsFor } from '../print-strings'
 import { redactFindStringsFor } from '../redact-find-strings'
 
 export const nl = {
@@ -8,6 +9,7 @@ export const nl = {
   ...certSignStringsFor('nl'),
   ...protectStringsFor('nl'),
   ...redactFindStringsFor('nl'),
+  ...printStringsFor('nl'),
   ribbonTabHome: 'Start',
   ribbonTabAnnotate: 'Annoteren',
   ribbonTabEdit: 'Bewerken',
@@ -59,6 +61,7 @@ export const nl = {
     'Deze tekst kan niet worden bewerkt: deze kon niet in het document worden gevonden',
   textBlockOverflow:
     'De bewerkte alinea past niet meer: de extra regels zouden de inhoud eronder bedekken. Kort de tekst in of druk op Esc om de wijziging te verwerpen',
+  textBlockOverlaps:       'De bewerkte tekst loopt nu over de inhoud eronder. Verplaats of verbreed een vak om dat op te heffen, of maak de bewerking ongedaan',
   textEditSkipped:
     'Sommige tekstbewerkingen op pagina {pages} konden niet worden toegepast en zijn overgeslagen',
   removeMarkup: 'Klik om deze annotatie te selecteren',

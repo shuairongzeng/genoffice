@@ -115,7 +115,7 @@ fn frt_payload_with_continues(data: &[u8], records: &[Record], index: usize) -> 
     out
 }
 
-fn walk(data: &[u8]) -> XlsBinary {
+pub(crate) fn walk(data: &[u8]) -> XlsBinary {
     let records = scan(data);
     // BOUNDSHEET entries carry each sheet's BOF position, in sheet order —
     // that is how records between one BOF and the next are attributed.

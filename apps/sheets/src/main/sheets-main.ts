@@ -224,7 +224,7 @@ import {
   cleanupImportTempDirectory,
   cleanupSessionResources,
 } from './temp-files'
-import { XlsxSidecarClient } from './xlsx-sidecar-client'
+import { WorkbookPasswordError, XlsxSidecarClient } from './xlsx-sidecar-client'
 import { sessionAfterRename } from './session-rename'
 
 /**
@@ -1719,8 +1719,9 @@ interface SessionInfo {
   /// overwrite of the file can never corrupt the save base — and Save As
   /// stays usable after one. Removed when the session closes.
   readonly snapshotPath: string
-  /// Present only for an Office-encrypted workbook; saves re-encrypt the
-  /// patched OOXML package with this password before replacing the source.
+  /// Present only for a workbook with a password to open; saves encrypt the
+  /// patched OOXML package with this password before replacing the source. For
+  /// an imported .xls, the first save writes such a package.
   readonly password?: string
   /// Digest of the snapshot (== the file at open time).
   readonly sha256: string
@@ -3062,6 +3063,7 @@ export function registerSheetsIpc(): void {
         event.sender,
         dialogParent(event),
         {
+          password,
           import: {
             onProgress: reportProgress,
             signal: importController.signal,
@@ -3072,6 +3074,9 @@ export function registerSheetsIpc(): void {
       // The user stopped the import: nothing opens, and it is not a failure
       // to report. The renderer already knows it asked for this.
       if (pendingImports.wasCancelled(importController)) return null
+      if (password === undefined && error instanceof WorkbookPasswordError) {
+        return { passwordRequired: true as const, path }
+      }
       throw error
     } finally {
       // the import is over (done, failed or cancelled): the bar must not
@@ -3105,8 +3110,7 @@ export function registerSheetsIpc(): void {
       })
     } catch (error) {
       await discardPreparedOpen(prepared)
-      const message = error instanceof Error ? error.message : String(error)
-      if (message.includes('PASSWORD_REQUIRED') && password === undefined) {
+      if (password === undefined && error instanceof WorkbookPasswordError) {
         return { passwordRequired: true as const, path }
       }
       throw error
@@ -5196,7 +5200,7 @@ async function openWorkbookSession(
   const encryptedBytes = sourceBytes && isEncryptedOoxml(sourceBytes) ? sourceBytes : undefined
   const encrypted = encryptedBytes !== undefined
   if (encryptedBytes && password === undefined) {
-    throw new Error('This workbook is password-protected. PASSWORD_REQUIRED')
+    throw new WorkbookPasswordError('This workbook is password-protected.')
   }
   const snapshotBytes = encryptedBytes ? await decryptOoxml(encryptedBytes, password!) : undefined
   // Snapshot first, then the sidecar opens the snapshot (not the live path):
@@ -5226,7 +5230,8 @@ async function openWorkbookSession(
       sha256: digest,
       sheetNames: new Map(opened.sheets.map((sheet) => [sheet.id, sheet.name])),
       automaticRecoveryDisabled: !allowsAutomaticWorkbookRecovery(opened.sheets),
-      ...(encrypted ? { password: password! } : {}),
+      // also for an imported .xls: its .xlsx copy is not encrypted, but a save is
+      ...(password === undefined ? {} : { password }),
       ...(suggestSaveAs === undefined ? {} : { suggestSaveAs }),
       ...(csvImport ? { csvImport } : {}),
       ...(csvSourcePath === undefined ? {} : { csvSourcePath }),
@@ -5351,6 +5356,8 @@ async function prepareWorkbookForOpen(
   parent?: BrowserWindow | undefined,
   options?: {
     skipRecoveryPrompt?: boolean
+    /** the password to open an .xls, for one that has it */
+    password?: string | undefined
     /** progress and cancellation for a delimited import */
     import?: {
       readonly onProgress?: (progress: CsvImportProgress) => void
@@ -5429,7 +5436,13 @@ async function prepareWorkbookForOpen(
     return { openPath: path }
   }
   const stem = basename(path).replace(/\.[^.]+$/, '')
-  const directory = join(app.getPath('temp'), 'genoffice-imports', randomUUID())
+  // The copy of a protected workbook is not encrypted. It goes to the snapshots,
+  // which only this user can read and which the next launch removes after a crash.
+  const importRoot =
+    options?.password === undefined
+      ? join(app.getPath('temp'), 'genoffice-imports')
+      : await getSessionSnapshotDirectory()
+  const directory = join(importRoot, randomUUID())
   await mkdir(directory, { recursive: true })
   const openPath = join(directory, `${stem}.xlsx`)
   let emptyCsv = false
@@ -5467,7 +5480,7 @@ async function prepareWorkbookForOpen(
           `${tm('errTooLarge', { mb: MAX_LEGACY_IMPORT_BYTES / 1024 / 1024 })} (${(legacyStat.size / 1024 / 1024).toFixed(1)} MB)`,
         )
       }
-      await client.convertWorkbook({ path, targetPath: openPath })
+      await client.convertWorkbook({ path, targetPath: openPath, password: options?.password })
     }
   } catch (error) {
     await cleanupImportTempDirectory(app.getPath('temp'), directory)

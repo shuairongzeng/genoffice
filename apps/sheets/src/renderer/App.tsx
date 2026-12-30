@@ -504,6 +504,11 @@ import { installFailedFormulaFix } from './failed-formula'
 import { installNumberLiterals } from './number-literals'
 import { installEmptyMaxArgumentFix } from './empty-max-argument'
 import { installYearfracFix } from './yearfrac-function'
+import { installAccrintFix } from './accrint-function'
+import { installCouponFix } from './coupon-functions'
+import { installDateFunctions } from './date-functions'
+import { installEmptyArgumentFix } from './empty-arguments'
+import { installLookupArrayVectorFix } from './lookup-vector'
 import { installRateFallback } from './rate-function'
 import {
   handleRibbonCommand as handleRibbonCommandImpl,
@@ -524,7 +529,12 @@ import {
 } from './csv-export'
 import { effectivePageBreaks, installPageBreakPreview } from './page-break-preview'
 import { mapProtectedRanges } from './protected-ranges'
-import { handleSave as handleSaveImpl, type SaveContext, type SaveOutcome } from './save-actions'
+import {
+  handleSave as handleSaveImpl,
+  stripIpcErrorWrapper,
+  type SaveContext,
+  type SaveOutcome,
+} from './save-actions'
 import {
   applyChartEdit as applyChartEditImpl,
   applyShapeEdit as applyShapeEditImpl,
@@ -2662,6 +2672,16 @@ export function App({
     const emptyMaxArgumentDisposable = installEmptyMaxArgumentFix(runtime)
     // YEARFRAC actual/actual counts one whole year as 1.
     const yearfracDisposable = installYearfracFix(runtime)
+    // Coupon dates count from maturity so short months do not drift.
+    const couponDisposable = installCouponFix(runtime)
+    // ACCRINT counts real days for actual/actual and honours cell TRUE/FALSE.
+    const accrintDisposable = installAccrintFix(runtime)
+    // TODAY uses local date; EDATE clamps month-end; WORKDAY.INTL reads cells and bounds year 9999.
+    const dateFunctionsDisposable = installDateFunctions(runtime)
+    // Empty lookup arguments stay distinct from 0; sorted lookups take the last match.
+    const emptyArgumentDisposable = installEmptyArgumentFix(runtime)
+    // LOOKUP over a 2-D lookup_vector answers from result_vector and takes the last match.
+    const lookupVectorDisposable = installLookupArrayVectorFix(runtime)
     // GROUPBY/PIVOTBY with Excel's bare-function argument shape.
     const excel365AggregatorsDisposable = installExcel365Aggregators(runtime)
     const excel365Disposable = installExcel365Functions(runtime)
@@ -4138,6 +4158,11 @@ export function App({
       numberLiteralsDisposable.dispose()
       emptyMaxArgumentDisposable.dispose()
       yearfracDisposable.dispose()
+      couponDisposable.dispose()
+      accrintDisposable.dispose()
+      dateFunctionsDisposable.dispose()
+      emptyArgumentDisposable.dispose()
+      lookupVectorDisposable.dispose()
       excel365AggregatorsDisposable.dispose()
       excel365Disposable.dispose()
       criteriaCompareCacheDisposable.dispose()
@@ -5688,7 +5713,10 @@ export function App({
               password,
             )
           } catch (error: unknown) {
-            passwordError = error instanceof Error ? error.message : t('appOpenFailed')
+            const message = stripIpcErrorWrapper(error instanceof Error ? error.message : '')
+            passwordError = message.includes('password is incorrect')
+              ? t('appProtectionWrongPassword')
+              : message || t('appOpenFailed')
           }
         }
         selected = decryptedWorkbook

@@ -2,6 +2,7 @@
 import { certSignStringsFor } from '../cert-sign-strings'
 import { fillFormStringsFor } from '../fill-form-strings'
 import { protectStringsFor } from '../protect-strings'
+import { printStringsFor } from '../print-strings'
 import { redactFindStringsFor } from '../redact-find-strings'
 
 export const zh = {
@@ -9,6 +10,7 @@ export const zh = {
   ...certSignStringsFor('zh'),
   ...protectStringsFor('zh'),
   ...redactFindStringsFor('zh'),
+  ...printStringsFor('zh'),
   ribbonTabHome: '开始',
   ribbonTabAnnotate: '注释',
   ribbonTabEdit: '编辑',
@@ -58,6 +60,7 @@ export const zh = {
     '第 {pages} 页的修改未能完整写回，已取消保存以保护原文件；请撤销该页的相关修改后重试',
   textEditNoMatch: '无法编辑这段文字：未能在文档中定位到对应的文本',
   textBlockOverflow: '编辑后的段落放不下：多出的文字会盖住下方内容。请缩短文字，或按 Esc 放弃修改',
+  textBlockOverlaps: '编辑后的文字已延伸到下方内容之上。可移动或加宽文本框以避开，或撤销此次编辑',
   textEditSkipped: '第 {pages} 页的部分文字修改无法应用，已跳过',
   removeMarkup: '点击选中此标注',
   deleteAnnotation: '删除标注',
