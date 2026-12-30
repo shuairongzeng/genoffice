@@ -466,4 +466,44 @@ describe('butler-memory-store', () => {
     expect(dup.title).toBe('New Duplicate')
     expect(dup.pinned).toBe(true)
   })
+
+  it('strips Unicode bidi override chars and searches 200 memories fast', async () => {
+    const dir = makeTempDir()
+    const filePath = butlerMemoriesPath(dir)
+
+    await upsertButlerMemories(filePath, [
+      {
+        kind: 'fact',
+        sourceKey: 'fact:bidi',
+        title: 'Safe\u202eSpoof\u2066Title\u2069',
+        summary: 'Clean\u202dbody\u202ctext',
+        keywords: ['bidi'],
+        createdAt: 1000,
+        updatedAt: 2000,
+      },
+      ...Array.from({ length: 199 }, (_, idx) => ({
+        kind: (idx % 2 === 0 ? 'mission' : 'conversation') as 'mission' | 'conversation',
+        sourceKey: `perf:${idx}`,
+        title: `Project Report ${idx} 项目周报`,
+        summary: `Milestone ${idx} summary with deliverables and KPI tracking.`,
+        keywords: ['report', `m${idx}`, '周报'],
+        createdAt: 1000 + idx,
+        updatedAt: 1000 + idx,
+      })),
+    ])
+
+    const all = await readButlerMemories(filePath)
+    expect(all).toHaveLength(200)
+    const bidiEntry = all.find((m) => m.sourceKey === 'fact:bidi')!
+    expect(bidiEntry.title).toBe('SafeSpoofTitle')
+    expect(bidiEntry.summary).toBe('Cleanbodytext')
+
+    const t0 = performance.now()
+    for (let i = 0; i < 200; i += 1) {
+      const res = listButlerMemories(all, { query: i % 2 === 0 ? '项目周报 report' : 'Milestone 12' })
+      expect(res.items.length).toBeGreaterThan(0)
+    }
+    const elapsedMs = performance.now() - t0
+    expect(elapsedMs).toBeLessThan(2000)
+  })
 })

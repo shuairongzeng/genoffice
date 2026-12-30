@@ -498,7 +498,7 @@ export function createButlerAutopilotService(deps: ButlerAutopilotDeps): ButlerA
           trigger,
           status: 'cancelled',
           startedAt,
-          finishedAt: nowFn(),
+          finishedAt: Math.max(startedAt, nowFn()),
           briefing: null,
           summaryText: 'Briefing cancelled.',
           todoCount: 0,
@@ -584,7 +584,7 @@ export function createButlerAutopilotService(deps: ButlerAutopilotDeps): ButlerA
           trigger,
           status: 'cancelled',
           startedAt,
-          finishedAt: nowFn(),
+          finishedAt: Math.max(startedAt, nowFn()),
           briefing: null,
           summaryText: 'Briefing cancelled.',
           todoCount: todos.length,
@@ -602,7 +602,7 @@ export function createButlerAutopilotService(deps: ButlerAutopilotDeps): ButlerA
         }
       }
 
-      const finishedAt = nowFn()
+      const finishedAt = Math.max(startedAt, nowFn())
       if (trigger === 'morning') {
         config = { ...config, lastMorningDayKey: formatLocalDayKey(startedAt) }
         morningFailureDayKey = null
@@ -640,7 +640,7 @@ export function createButlerAutopilotService(deps: ButlerAutopilotDeps): ButlerA
           trigger,
           status: 'cancelled',
           startedAt,
-          finishedAt: nowFn(),
+          finishedAt: Math.max(startedAt, nowFn()),
           briefing: null,
           summaryText: 'Briefing cancelled.',
           todoCount: 0,

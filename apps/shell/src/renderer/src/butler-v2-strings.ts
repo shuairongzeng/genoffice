@@ -85,6 +85,32 @@ export interface ButlerV2Strings {
   readonly pathRedacted: string
   readonly secretsRedacted: (count: number) => string
   readonly staleSwitchBadge: string
+  readonly kindLabel: (kind: string) => string
+  readonly triggerLabel: (trigger: string) => string
+  readonly statusLabel: (status: string) => string
+  readonly formatDefaultBriefing: (record: {
+    readonly openTodoCount: number
+    readonly recentDocCount: number
+    readonly memoryCount: number
+    readonly briefing?: { readonly items: readonly { readonly kind: string; readonly count: number }[] } | null
+  }) => string
+  readonly exportDone: (count: number, bytes: number) => string
+  readonly importDone: (r: {
+    readonly imported: number
+    readonly updated: number
+    readonly skipped: number
+    readonly rejected: number
+    readonly total: number
+  }) => string
+  readonly fallbackLoadError: string
+  readonly fallbackPinError: string
+  readonly fallbackSaveError: string
+  readonly fallbackDeleteError: string
+  readonly fallbackExportError: string
+  readonly fallbackImportError: string
+  readonly fallbackReadFileError: string
+  readonly fallbackContextLoadError: string
+  readonly fallbackContextSaveError: string
 }
 
 const EN_STRINGS: ButlerV2Strings = {
@@ -169,6 +195,42 @@ const EN_STRINGS: ButlerV2Strings = {
   pathRedacted: 'Path redacted',
   secretsRedacted: (count) => `${count} secret(s) redacted`,
   staleSwitchBadge: 'Stale tab switch detected',
+  kindLabel: (kind) => (kind === 'mission' ? 'Mission' : kind === 'conversation' ? 'Chat' : 'Fact'),
+  triggerLabel: (trigger) => (trigger === 'morning' ? 'Morning' : trigger === 'periodic' ? 'Periodic' : 'Manual'),
+  statusLabel: (status) =>
+    status === 'done'
+      ? 'Done'
+      : status === 'running'
+        ? 'Running'
+        : status === 'cancelled'
+          ? 'Cancelled'
+          : 'Error',
+  formatDefaultBriefing: (r) => {
+    const parts: string[] = []
+    const items = r.briefing?.items ?? []
+    const waiting = items.find((i) => i.kind === 'tasks-waiting')?.count ?? 0
+    const failed = items.find((i) => i.kind === 'tasks-failed')?.count ?? 0
+    const done = items.find((i) => i.kind === 'tasks-done')?.count ?? 0
+    if (waiting > 0) parts.push(`${waiting} pending decision(s)`)
+    if (failed > 0) parts.push(`${failed} failed task(s)`)
+    if (done > 0) parts.push(`${done} completed task(s)`)
+    parts.push(r.openTodoCount > 0 ? `${r.openTodoCount} open todo(s)` : 'no open todos')
+    if (r.recentDocCount > 0) parts.push(`${r.recentDocCount} recent doc(s)`)
+    if (r.memoryCount > 0) parts.push(`${r.memoryCount} stored memor(ies)`)
+    return `Briefing ready: ${parts.join(', ')}.`
+  },
+  exportDone: (count, bytes) => `Exported ${count} memories (${bytes} B).`,
+  importDone: (r) =>
+    `Imported ${r.imported}, updated ${r.updated}, skipped ${r.skipped}, rejected ${r.rejected}. Total: ${r.total}.`,
+  fallbackLoadError: 'Failed to load memories.',
+  fallbackPinError: 'Failed to toggle pin.',
+  fallbackSaveError: 'Failed to update memory.',
+  fallbackDeleteError: 'Failed to delete memory.',
+  fallbackExportError: 'Export failed.',
+  fallbackImportError: 'Import failed.',
+  fallbackReadFileError: 'Failed to read backup file.',
+  fallbackContextLoadError: 'Failed to read context settings.',
+  fallbackContextSaveError: 'Failed to save context setting.',
 }
 
 const ZH_STRINGS: ButlerV2Strings = {
@@ -253,6 +315,42 @@ const ZH_STRINGS: ButlerV2Strings = {
   pathRedacted: '路径已脱敏',
   secretsRedacted: (count) => `已脱敏 ${count} 处敏感信息`,
   staleSwitchBadge: '检测到回合中标签页切换',
+  kindLabel: (kind) => (kind === 'mission' ? '任务' : kind === 'conversation' ? '对话' : '事实'),
+  triggerLabel: (trigger) => (trigger === 'morning' ? '早报' : trigger === 'periodic' ? '周期' : '手动'),
+  statusLabel: (status) =>
+    status === 'done'
+      ? '已完成'
+      : status === 'running'
+        ? '执行中'
+        : status === 'cancelled'
+          ? '已取消'
+          : '失败',
+  formatDefaultBriefing: (r) => {
+    const parts: string[] = []
+    const items = r.briefing?.items ?? []
+    const waiting = items.find((i) => i.kind === 'tasks-waiting')?.count ?? 0
+    const failed = items.find((i) => i.kind === 'tasks-failed')?.count ?? 0
+    const done = items.find((i) => i.kind === 'tasks-done')?.count ?? 0
+    if (waiting > 0) parts.push(`${waiting} 项待拍板`)
+    if (failed > 0) parts.push(`${failed} 个失败任务`)
+    if (done > 0) parts.push(`${done} 个已完成任务`)
+    parts.push(r.openTodoCount > 0 ? `${r.openTodoCount} 项待办` : '暂无待办')
+    if (r.recentDocCount > 0) parts.push(`${r.recentDocCount} 份近期文档`)
+    if (r.memoryCount > 0) parts.push(`${r.memoryCount} 条记忆`)
+    return `简报就绪：${parts.join('、')}。`
+  },
+  exportDone: (count, bytes) => `已导出 ${count} 条记忆（${bytes} B）。`,
+  importDone: (r) =>
+    `已导入 ${r.imported}，更新 ${r.updated}，跳过 ${r.skipped}，拒绝 ${r.rejected}。当前共 ${r.total} 条。`,
+  fallbackLoadError: '加载长期记忆失败。',
+  fallbackPinError: '切换置顶状态失败。',
+  fallbackSaveError: '更新记忆失败。',
+  fallbackDeleteError: '删除记忆失败。',
+  fallbackExportError: '导出记忆失败。',
+  fallbackImportError: '导入记忆失败。',
+  fallbackReadFileError: '读取备份文件失败。',
+  fallbackContextLoadError: '读取上下文设置失败。',
+  fallbackContextSaveError: '保存上下文设置失败。',
 }
 
 const ZH_TW_STRINGS: ButlerV2Strings = {
@@ -316,6 +414,42 @@ const ZH_TW_STRINGS: ButlerV2Strings = {
   pathRedacted: '路徑已脫敏',
   secretsRedacted: (count) => `已脫敏 ${count} 處敏感資訊`,
   staleSwitchBadge: '偵測到回合中分頁切換',
+  kindLabel: (kind) => (kind === 'mission' ? '任務' : kind === 'conversation' ? '對話' : '事實'),
+  triggerLabel: (trigger) => (trigger === 'morning' ? '早報' : trigger === 'periodic' ? '週期' : '手動'),
+  statusLabel: (status) =>
+    status === 'done'
+      ? '已完成'
+      : status === 'running'
+        ? '執行中'
+        : status === 'cancelled'
+          ? '已取消'
+          : '失敗',
+  formatDefaultBriefing: (r) => {
+    const parts: string[] = []
+    const items = r.briefing?.items ?? []
+    const waiting = items.find((i) => i.kind === 'tasks-waiting')?.count ?? 0
+    const failed = items.find((i) => i.kind === 'tasks-failed')?.count ?? 0
+    const done = items.find((i) => i.kind === 'tasks-done')?.count ?? 0
+    if (waiting > 0) parts.push(`${waiting} 項待拍板`)
+    if (failed > 0) parts.push(`${failed} 個失敗任務`)
+    if (done > 0) parts.push(`${done} 個已完成任務`)
+    parts.push(r.openTodoCount > 0 ? `${r.openTodoCount} 項待辦` : '暫無待辦')
+    if (r.recentDocCount > 0) parts.push(`${r.recentDocCount} 份近期文件`)
+    if (r.memoryCount > 0) parts.push(`${r.memoryCount} 條記憶`)
+    return `簡報就緒：${parts.join('、')}。`
+  },
+  exportDone: (count, bytes) => `已匯出 ${count} 條記憶（${bytes} B）。`,
+  importDone: (r) =>
+    `已匯入 ${r.imported}，更新 ${r.updated}，略過 ${r.skipped}，拒絕 ${r.rejected}。目前共 ${r.total} 條。`,
+  fallbackLoadError: '載入長期記憶失敗。',
+  fallbackPinError: '切換釘選狀態失敗。',
+  fallbackSaveError: '更新記憶失敗。',
+  fallbackDeleteError: '刪除記憶失敗。',
+  fallbackExportError: '匯出記憶失敗。',
+  fallbackImportError: '匯入記憶失敗。',
+  fallbackReadFileError: '讀取備份檔案失敗。',
+  fallbackContextLoadError: '讀取上下文設定失敗。',
+  fallbackContextSaveError: '儲存上下文設定失敗。',
 }
 
 /** Resolve Butler 2.0 UI strings for the active shell language tag. */

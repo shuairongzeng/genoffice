@@ -310,12 +310,62 @@ describe('Butler 2.0 UI components', () => {
     expect(host.textContent).toContain('Path redacted')
     expect(host.textContent).toContain('2 secret(s) redacted')
 
-    // Default zh locale renders localized Chinese labels.
+    // Default zh locale renders localized Chinese labels, trigger/status badges, and briefing summary.
     await act(async () => {
-      root.render(createElement(ButlerAutopilotPanel, {}))
+      root.render(
+        createElement(ButlerAutopilotPanel, { onOpenFile: () => {} }),
+      )
     })
     await flushTimers(20)
     expect(host.textContent).toContain('立即执行')
+
+    const consoleErrSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    ;(window as { aiOffice?: Partial<HomeApi> }).aiOffice = {
+      butlerAutopilotState: vi.fn(async () => ({
+        config: DEFAULT_BUTLER_AUTOPILOT_CONFIG,
+        running: false,
+        activeRunId: null,
+        nextMorningAt: null,
+        nextPeriodicAt: null,
+        history: [
+          {
+            id: 'h-zh-dup',
+            trigger: 'manual',
+            status: 'done',
+            startedAt: 1000,
+            finishedAt: 2000,
+            summaryText: 'Briefing ready: 2 open todo(s), 1 recent doc(s), 3 stored memor(ies).',
+            todoCount: 3,
+            openTodoCount: 2,
+            recentDocCount: 1,
+            memoryCount: 3,
+            briefing: {
+              dayKey: '2026-12-30',
+              partOfDay: 'morning',
+              items: [
+                {
+                  kind: 'todos-open',
+                  count: 2,
+                  refs: [
+                    { type: 'todo', id: 'a', label: 'SameLabel' },
+                    { type: 'todo', id: 'b', label: 'SameLabel' },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      })),
+    }
+    await act(async () => {
+      root.render(createElement(ButlerAutopilotPanel, { key: 'zh-dup' }))
+    })
+    await flushTimers(50)
+    expect(host.textContent).toContain('简报就绪：2 项待办')
+    expect(host.textContent).toContain('已完成')
+    expect(host.textContent).toContain('手动')
+    expect(consoleErrSpy.mock.calls.some((args) => String(args[0]).includes('same key'))).toBe(false)
+    consoleErrSpy.mockRestore()
   })
 
   it('contains zero HTML injection sinks and zero Han comments in ButlerMemoryPanel.tsx', () => {

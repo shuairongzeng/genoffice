@@ -8566,7 +8566,20 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
     getActiveTab: () => {
       if (!tabManager) return null
       const activeId = tabManager.activeTabId()
-      const tab = tabManager.list().find((item) => item.id === activeId)
+      const eligible = tabManager
+        .list()
+        .filter(
+          (item) =>
+            item.kind !== 'home' &&
+            item.kind !== 'help' &&
+            item.kind !== 'terminal' &&
+            item.kind !== 'compare',
+        )
+      // When the user opens Butler Desk on the Home desktop tab, fall back to
+      // the most recently active eligible editor tab so context stays useful.
+      const tab =
+        eligible.find((item) => item.id === activeId) ??
+        eligible.sort((a, b) => (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0))[0]
       if (!tab) return null
       return {
         id: tab.id,

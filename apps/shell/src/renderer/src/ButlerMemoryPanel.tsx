@@ -122,7 +122,7 @@ export function ButlerMemoryPanel({
         // Ignore stale out-of-order responses from earlier search queries.
         if (seq !== listRequestSeqRef.current) return
         if (!res.ok) {
-          setNotice({ kind: 'error', text: res.error || 'Failed to load memories.' })
+          setNotice({ kind: 'error', text: res.error || s.fallbackLoadError })
           return
         }
         setMemories(res.memories)
@@ -131,14 +131,14 @@ export function ButlerMemoryPanel({
         onMemoryCountChanged?.(res.stats.total)
       } catch (err) {
         if (seq !== listRequestSeqRef.current) return
-        setNotice({ kind: 'error', text: formatError(err, 'Failed to load memories.') })
+        setNotice({ kind: 'error', text: formatError(err, s.fallbackLoadError) })
       } finally {
         if (seq === listRequestSeqRef.current) {
           setLoading(false)
         }
       }
     },
-    [kindFilter, onMemoryCountChanged, query, s.memoryApiUnavailable],
+    [kindFilter, onMemoryCountChanged, query, s.fallbackLoadError, s.memoryApiUnavailable],
   )
 
   useEffect(() => {
@@ -165,12 +165,12 @@ export function ButlerMemoryPanel({
     try {
       const res = await api.butlerMemoryUpdate({ id: entry.id, pinned: !entry.pinned })
       if (!res.ok) {
-        setNotice({ kind: 'error', text: res.error || 'Failed to toggle pin.' })
+        setNotice({ kind: 'error', text: res.error || s.fallbackPinError })
         return
       }
       await loadList()
     } catch (err) {
-      setNotice({ kind: 'error', text: formatError(err, 'Failed to toggle pin.') })
+      setNotice({ kind: 'error', text: formatError(err, s.fallbackPinError) })
     } finally {
       setSavingId(null)
     }
@@ -198,14 +198,14 @@ export function ButlerMemoryPanel({
         keywords,
       })
       if (!res.ok) {
-        setNotice({ kind: 'error', text: res.error || 'Failed to update memory.' })
+        setNotice({ kind: 'error', text: res.error || s.fallbackSaveError })
         return
       }
       setEditingId(null)
       setNotice({ kind: 'ok', text: s.memorySaved })
       await loadList()
     } catch (err) {
-      setNotice({ kind: 'error', text: formatError(err, 'Failed to update memory.') })
+      setNotice({ kind: 'error', text: formatError(err, s.fallbackSaveError) })
     } finally {
       setSavingId(null)
     }
@@ -218,7 +218,7 @@ export function ButlerMemoryPanel({
     try {
       const res = await api.butlerMemoryDelete(id)
       if (!res.ok) {
-        setNotice({ kind: 'error', text: res.error || 'Failed to delete memory.' })
+        setNotice({ kind: 'error', text: res.error || s.fallbackDeleteError })
         return
       }
       setConfirmDeleteId(null)
@@ -226,7 +226,7 @@ export function ButlerMemoryPanel({
       setNotice({ kind: 'ok', text: s.memoryDeleted })
       await loadList()
     } catch (err) {
-      setNotice({ kind: 'error', text: formatError(err, 'Failed to delete memory.') })
+      setNotice({ kind: 'error', text: formatError(err, s.fallbackDeleteError) })
     } finally {
       setSavingId(null)
     }
@@ -238,7 +238,7 @@ export function ButlerMemoryPanel({
     try {
       const res = await api.butlerMemoryExport()
       if (!res.ok || !res.json) {
-        setNotice({ kind: 'error', text: res.error || 'Export failed.' })
+        setNotice({ kind: 'error', text: res.error || s.fallbackExportError })
         return
       }
       const blob = new Blob([res.json], { type: 'application/json;charset=utf-8' })
@@ -250,9 +250,9 @@ export function ButlerMemoryPanel({
       link.click()
       document.body.removeChild(link)
       URL.revokeObjectURL(url)
-      setNotice({ kind: 'ok', text: `Exported ${res.count} (${res.byteLength} B).` })
+      setNotice({ kind: 'ok', text: s.exportDone(res.count, res.byteLength) })
     } catch (err) {
-      setNotice({ kind: 'error', text: formatError(err, 'Export failed.') })
+      setNotice({ kind: 'error', text: formatError(err, s.fallbackExportError) })
     }
   }
 
@@ -267,18 +267,18 @@ export function ButlerMemoryPanel({
         overwrite: importOverwrite,
       })
       if (!res.ok) {
-        setNotice({ kind: 'error', text: res.error || 'Import failed.' })
+        setNotice({ kind: 'error', text: res.error || s.fallbackImportError })
         return
       }
       setImportOpen(false)
       setImportJson('')
       setNotice({
         kind: res.rejected > 0 ? 'warn' : 'ok',
-        text: `Imported ${res.imported}, updated ${res.updated}, skipped ${res.skipped}, rejected ${res.rejected}. Total: ${res.total}.`,
+        text: s.importDone(res),
       })
       await loadList()
     } catch (err) {
-      setNotice({ kind: 'error', text: formatError(err, 'Import failed.') })
+      setNotice({ kind: 'error', text: formatError(err, s.fallbackImportError) })
     } finally {
       setImporting(false)
     }
@@ -295,7 +295,7 @@ export function ButlerMemoryPanel({
       setImportJson(text)
       setImportOpen(true)
     } catch (err) {
-      setNotice({ kind: 'error', text: formatError(err, 'Failed to read backup file.') })
+      setNotice({ kind: 'error', text: formatError(err, s.fallbackReadFileError) })
     }
   }
 
@@ -466,9 +466,9 @@ export function ButlerMemoryPanel({
                       value={editKind}
                       onChange={(e) => setEditKind(e.target.value as ButlerMemoryKind)}
                     >
-                      <option value="fact">fact</option>
-                      <option value="mission">mission</option>
-                      <option value="conversation">conversation</option>
+                      <option value="fact">{s.kindLabel('fact')}</option>
+                      <option value="mission">{s.kindLabel('mission')}</option>
+                      <option value="conversation">{s.kindLabel('conversation')}</option>
                     </select>
                     <input
                       className="bv2-input"
@@ -501,7 +501,7 @@ export function ButlerMemoryPanel({
                 <>
                   <div className="bv2-card-head">
                     <h3 className="bv2-card-title">{entry.title}</h3>
-                    <span className="bv2-badge">{entry.kind}</span>
+                    <span className="bv2-badge">{s.kindLabel(entry.kind)}</span>
                   </div>
                   <p className="bv2-card-summary">{entry.summary}</p>
                   <div className="bv2-card-meta">
@@ -649,7 +649,11 @@ export function ButlerAutopilotPanel({
       } else if (res.cancelled) {
         setNotice({ kind: 'warn', text: s.runCancelled })
       } else if (res.ok) {
-        setNotice({ kind: 'ok', text: res.record?.summaryText || s.runCompleted })
+        const displaySummary =
+          res.record && res.record.summaryText.startsWith('Briefing ready:')
+            ? s.formatDefaultBriefing(res.record)
+            : res.record?.summaryText || s.runCompleted
+        setNotice({ kind: 'ok', text: displaySummary })
       } else {
         setNotice({ kind: 'error', text: res.error || s.runFailed })
       }
@@ -695,13 +699,14 @@ export function ButlerAutopilotPanel({
     if (items.length === 0) return null
     return (
       <div className="bv2-card-meta">
-        {items.map((item) => {
+        {items.map((item, itemIdx) => {
           if (!item || !Array.isArray(item.refs)) return null
-          return item.refs.map((ref: ButlerBriefingRef) => {
+          return item.refs.map((ref: ButlerBriefingRef, refIdx: number) => {
             if (!ref || typeof ref.label !== 'string') return null
+            const key = `${item.kind}-${itemIdx}-${refIdx}-${ref.type === 'file' ? ref.path : ref.label}`
             return ref.type === 'file' && typeof ref.path === 'string' && onOpenFile ? (
               <button
-                key={`${item.kind}-${ref.path}`}
+                key={key}
                 type="button"
                 className="bv2-btn is-compact"
                 onClick={() => onOpenFile(ref.path)}
@@ -709,7 +714,7 @@ export function ButlerAutopilotPanel({
                 {ref.label}
               </button>
             ) : (
-              <span key={`${item.kind}-${ref.label}`} className="bv2-badge">
+              <span key={key} className="bv2-badge">
                 {ref.label}
               </span>
             )
@@ -841,39 +846,45 @@ export function ButlerAutopilotPanel({
             {s.noRunsYet}
           </p>
         ) : (
-          state.history.map((record) => (
-            <article key={record.id} className="bv2-card" data-testid={`bv2-autopilot-run-${record.id}`}>
-              <div className="bv2-card-head">
-                <span className="bv2-card-title">{record.summaryText}</span>
-                <span
-                  className={`bv2-badge ${
-                    record.status === 'done'
-                      ? 'is-ok'
-                      : record.status === 'error'
-                        ? 'is-danger'
-                        : 'is-warn'
-                  }`}
-                >
-                  {record.status}
-                </span>
-              </div>
-              <div className="bv2-card-meta">
-                <span>{record.trigger}</span>
-                <span>{formatTime(record.startedAt)}</span>
-                <span>
-                  {s.todosLabel}: {record.openTodoCount}/{record.todoCount}
-                </span>
-                <span>
-                  {s.docsLabel}: {record.recentDocCount}
-                </span>
-                <span>
-                  {s.memoriesLabel}: {record.memoryCount}
-                </span>
-              </div>
-              {record.error && <div className="bv2-notice is-error">{record.error}</div>}
-              {renderRecordRefs(record)}
-            </article>
-          ))
+          state.history.map((record) => {
+            const displaySummary =
+              record.status === 'done' && record.summaryText.startsWith('Briefing ready:')
+                ? s.formatDefaultBriefing(record)
+                : record.summaryText
+            return (
+              <article key={record.id} className="bv2-card" data-testid={`bv2-autopilot-run-${record.id}`}>
+                <div className="bv2-card-head">
+                  <span className="bv2-card-title">{displaySummary}</span>
+                  <span
+                    className={`bv2-badge ${
+                      record.status === 'done'
+                        ? 'is-ok'
+                        : record.status === 'error'
+                          ? 'is-danger'
+                          : 'is-warn'
+                    }`}
+                  >
+                    {s.statusLabel(record.status)}
+                  </span>
+                </div>
+                <div className="bv2-card-meta">
+                  <span>{s.triggerLabel(record.trigger)}</span>
+                  <span>{formatTime(record.startedAt)}</span>
+                  <span>
+                    {s.todosLabel}: {record.openTodoCount}/{record.todoCount}
+                  </span>
+                  <span>
+                    {s.docsLabel}: {record.recentDocCount}
+                  </span>
+                  <span>
+                    {s.memoriesLabel}: {record.memoryCount}
+                  </span>
+                </div>
+                {record.error && <div className="bv2-notice is-error">{record.error}</div>}
+                {renderRecordRefs(record)}
+              </article>
+            )
+          })
         )}
       </div>
     </div>
@@ -904,11 +915,11 @@ export function ButlerActiveContextPanel({
       setState(next)
       onContextEnabledChanged?.(next.config.enabled)
     } catch (err) {
-      setNotice({ kind: 'error', text: formatError(err, 'Failed to read context settings.') })
+      setNotice({ kind: 'error', text: formatError(err, s.fallbackContextLoadError) })
     } finally {
       setRefreshing(false)
     }
-  }, [onContextEnabledChanged])
+  }, [onContextEnabledChanged, s.fallbackContextLoadError])
 
   useEffect(() => {
     void refresh()
@@ -923,7 +934,7 @@ export function ButlerActiveContextPanel({
       onContextEnabledChanged?.(next.config.enabled)
       setNotice({ kind: 'ok', text: s.contextUpdated })
     } catch (err) {
-      setNotice({ kind: 'error', text: formatError(err, 'Failed to save context setting.') })
+      setNotice({ kind: 'error', text: formatError(err, s.fallbackContextSaveError) })
     }
   }
 

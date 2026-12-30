@@ -94,7 +94,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function stripControlChars(text: string): string {
-  return text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '')
+  // Strip C0 controls plus Unicode bidi override/isolate chars to prevent visual spoofing.
+  return text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, '')
 }
 
 function stripLegacyAddress(text: string): string {
