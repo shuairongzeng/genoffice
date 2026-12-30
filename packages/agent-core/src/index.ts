@@ -184,6 +184,7 @@ export type {
   AgentLoopEvents,
   AgentLoopOptions,
   AgentRunHandle,
+  AgentRunOptions,
   AgentRunResult,
   CompactionOptions,
   ToolExecutedEvent,

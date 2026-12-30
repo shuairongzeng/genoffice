@@ -45,6 +45,7 @@ import {
   AiTypingIndicator,
   AiUsageChip,
   addTokenUsage,
+  aiReplyStyleSuffix,
   copyMarkdownRich,
   useAiSlash,
   useChatRunQueue,
@@ -444,6 +445,14 @@ export function AiPanel({
   const langRef = useRef(lang)
   langRef.current = lang
   const apiRef = useRef(api)
+  /** "Selection only" (#3164): off by default; a send with a selection then carries only that selection */
+  const [selectionOnly, setSelectionOnly] = useState(false)
+  const selectionOnlyRef = useRef(selectionOnly)
+  selectionOnlyRef.current = selectionOnly
+  /** the run about to start is limited to the selection; read by the skill as its context is built */
+  const scopedRunRef = useRef(false)
+  /** the run about to start carries the region's picture */
+  const pictureSentRef = useRef(false)
   apiRef.current = api
   const onRunDoneRef = useRef(onRunDone)
   onRunDoneRef.current = onRunDone
@@ -501,6 +510,9 @@ export function AiPanel({
       readOnly: () => apiRef.current.readOnly(),
       ocrText: (idx) => apiRef.current.ocrText(idx),
       selection: () => apiRef.current.selection(),
+      selectionOnly: () => scopedRunRef.current,
+      regionPictureSent: () => pictureSentRef.current,
+      regionImage: () => apiRef.current.regionImage?.() ?? null,
       pendingSummary: () => apiRef.current.pendingSummary(),
       outline: () => apiRef.current.outline(),
       searchIndex: () => apiRef.current.searchIndex(),
@@ -593,7 +605,7 @@ export function AiPanel({
       // a do-not-retry result so it can answer without editing. The
       // file-level operations keep their own richer card (confirmFileOp).
       confirmTool: (call) => confirmTool.confirm(call),
-      systemSuffix: () => aiLangDirective(langRef.current),
+      systemSuffix: () => aiReplyStyleSuffix(() => aiLangDirective(langRef.current)),
       events: {
         onText: (text) => {
           setPhase('replying')
@@ -760,11 +772,24 @@ export function AiPanel({
       try {
         settingsRef.current = await window.pdfApi.getAiSettings()
         const settings = settingsRef.current
-        // Vision gate: text-only endpoints never collect (zero behavior change)
-        const plan = settings && endpointSupportsVision(settings) ? await collectVisionPlan() : null
+        const body = await withSkillBodies(instruction, sentSkills, sentVars)
+        // decided in the same tick the skill builds its context, from the same scope
+        const sel = apiRef.current.selection()
+        const scoped = !!sel && (sel.text.trim().length > 0 || !!sel.region)
+        scopedRunRef.current = selectionOnlyRef.current && scoped
+        // a region with no text goes as a picture when the model can see one
+        const picture = sel?.region ? (apiRef.current.regionImage?.() ?? null) : null
+        const sendPicture = picture !== null && !!settings && endpointSupportsVision(settings)
+        pictureSentRef.current = sendPicture
+        // skip document-wide vision plan during selection-only runs so unrelated pages do not leak
+        const plan =
+          !scopedRunRef.current && !sendPicture && settings && endpointSupportsVision(settings)
+            ? await collectVisionPlan()
+            : null
         visionAttachmentRef.current = plan ? pageImageAnnotation(plan) : null
         await refreshKbFiles()
-        await loop.run(await withSkillBodies(instruction, sentSkills, sentVars), plan?.images)
+        const images = sendPicture ? [{ base64: picture, mime: 'image/png' as const }] : plan?.images
+        await loop.run(body, images, scopedRunRef.current ? { isolated: true } : undefined)
       } catch (err) {
         patchLast({
           streaming: false,
@@ -921,18 +946,28 @@ export function AiPanel({
 
   // scope chip data, read per render (App re-renders on every selection change)
   const scopeSel = api.selection()
-  const hasScopeSelection = !!scopeSel && scopeSel.text.trim().length > 0
+  const hasScopeSelection = !!scopeSel && (scopeSel.text.trim().length > 0 || !!scopeSel.region)
+
+  /** the chip's words: a text selection's page and size, or the region's page */
+  const scopeLabel = (sel: NonNullable<ReturnType<PdfAppDeps['selection']>>): string => {
+    const page = sel.lastPage > sel.page ? `${sel.page}-${sel.lastPage}` : sel.page
+    if (sel.region)
+      return t('aiRegionChip', { page }) + (sel.region.picture ? t('aiRegionPicture') : '')
+    return t('aiScopeSelection', { page, words: countWords(sel.text) })
+  }
 
   const selectionScopeQuote = (): AiScopeQuoteData | undefined => {
     const sel = api.selection()
     const text = sel?.text.replace(/\s+/g, ' ').trim() ?? ''
-    if (!sel || !text) return undefined
+    if (!sel || (!text && !sel.region)) return undefined
     return {
-      label: t('aiScopeSelection', {
-        page: sel.lastPage > sel.page ? `${sel.page}-${sel.lastPage}` : sel.page,
-        words: countWords(text),
-      }),
-      text: text.length > SCOPE_TEXT_MAX ? `${text.slice(0, SCOPE_TEXT_MAX)}…` : text,
+      label:
+        selectionOnlyRef.current && !sel.region
+          ? t('aiScopeOnlyQuote', { words: countWords(text) })
+          : scopeLabel(sel),
+      ...(text
+        ? { text: text.length > SCOPE_TEXT_MAX ? `${text.slice(0, SCOPE_TEXT_MAX)}…` : text }
+        : {}),
     }
   }
 
@@ -950,8 +985,8 @@ export function AiPanel({
     },
   }
   // [name](filenav:///abs/path) citations open the cited file in its own app
-  const fileNav = createFileNav((path, text) => {
-    void window.pdfApi.openSourcePath(path, text)
+  const fileNav = createFileNav((path, text, page) => {
+    void window.pdfApi.openSourcePath(path, text, page)
   })
 
   const copyMessage = (text: string, idx: number) => {
@@ -1178,6 +1213,7 @@ export function AiPanel({
       >
         {slash.element}
         <AiComposer
+          replyStyleLang={lang}
           queueStrip={
             <AiQueueStrip
               items={msgQueue.queued}
@@ -1208,13 +1244,7 @@ export function AiPanel({
                         aria-expanded={scopePreviewOpen}
                         data-tip={t('aiScopeSelectionTip')}
                       >
-                        {t('aiScopeSelection', {
-                          page:
-                            scopeSel!.lastPage > scopeSel!.page
-                              ? `${scopeSel!.page}-${scopeSel!.lastPage}`
-                              : scopeSel!.page,
-                          words: countWords(scopeSel!.text),
-                        })}
+                        {scopeLabel(scopeSel!)}
                       </button>
                       <button
                         className="ai-scope-clear"
@@ -1236,7 +1266,17 @@ export function AiPanel({
                         </svg>
                       </button>
                     </span>
-                    {scopePreviewOpen && (
+                    <button
+                      type="button"
+                      className={`ai-scope-only-btn${selectionOnly ? ' on' : ''}`}
+                      onClick={() => setSelectionOnly((v) => !v)}
+                      aria-pressed={selectionOnly}
+                      data-tip={t(selectionOnly ? 'aiScopeOnlyOnTitle' : 'aiScopeOnlyOffTitle')}
+                    >
+                      <span className="ai-scope-only-dot" aria-hidden />
+                      <span>{t('aiScopeOnly')}</span>
+                    </button>
+                    {scopePreviewOpen && scopeSel!.text.trim() && (
                       <div className="ai-scope-preview">
                         {scopeSel!.text.length > 400
                           ? `${scopeSel!.text.slice(0, 400)}…`

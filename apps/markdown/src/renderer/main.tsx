@@ -21,7 +21,7 @@ import '@genoffice/ui/image-viewer.css'
 import 'katex/dist/katex.min.css'
 import './styles.css'
 import './markdown-themes.css'
-import { applyAiPanelPrefs, installScreenTips } from '@genoffice/ui'
+import { applyAiPanelPrefs, installScreenTips, registerAiPanelPrefsWriter } from '@genoffice/ui'
 import { applyMarkdownTheme } from './user-theme'
 
 installScreenTips()
@@ -51,6 +51,9 @@ void (async () => {
   void applyMarkdownTheme(mdTheme)
   window.markdownApi.onThemeChanged(applyTheme)
   window.markdownApi.onDocumentThemeChanged?.(applyDocumentTheme)
+  if (typeof window.markdownApi?.setAiPanelPrefs === 'function') {
+    registerAiPanelPrefsWriter((patch) => window.markdownApi!.setAiPanelPrefs!(patch))
+  }
   await window.markdownApi
     ?.getAiPanelPrefs?.()
     .then(applyAiPanelPrefs)

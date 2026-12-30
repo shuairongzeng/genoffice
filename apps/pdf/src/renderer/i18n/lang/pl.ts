@@ -458,4 +458,16 @@ export const pl = {
   drawCaret: 'Znak wstawiania',
   exportImagesJpg: 'Eksportuj jako JPG',
   exportImagesAllJpg: 'Eksportuj każdą stronę jako osobny plik JPG',
+  aiScopeOnly: 'Tylko zaznaczenie',
+  aiScopeOnlyOnTitle:
+    'Tylko zaznaczenie jest włączone: wysyłane jest tylko zaznaczenie, bez reszty dokumentu i wcześniejszych wiadomości, i tylko ono może zostać zmienione',
+  aiScopeOnlyOffTitle:
+    'Wyślij tylko zaznaczenie: bez reszty dokumentu i wcześniejszych wiadomości; zmiany pozostają w jego obrębie',
+  aiScopeOnlyQuote: 'Tylko zaznaczenie: {words} słów',
+  aiSumScopeBlocked: 'Nie zastosowano: poza zaznaczeniem',
+  aiRegionTool: 'Zaznacz obszar dla AI',
+  aiRegionToolTip:
+    'Przeciągnij prostokąt na stronie, aby przekazać jego zawartość AI; zeskanowana strona jest wysyłana jako obraz',
+  aiRegionChip: 'Obszar na stronie {page}',
+  aiRegionPicture: ' (obraz)',
 }

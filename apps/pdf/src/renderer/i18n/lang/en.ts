@@ -454,4 +454,16 @@ export const en = {
   drawCaret: 'Caret',
   exportImagesJpg: 'Export as JPG',
   exportImagesAllJpg: 'Export every page as a separate JPG',
+  aiScopeOnly: 'Selection only',
+  aiScopeOnlyOnTitle:
+    'Selection only is on: only the selection is sent, without the rest of the document or earlier messages, and only it can be changed',
+  aiScopeOnlyOffTitle:
+    'Send only the selection: no rest of the document, no earlier messages, and edits stay inside it',
+  aiScopeOnlyQuote: 'Selection only: {words} words',
+  aiSumScopeBlocked: 'Not applied: outside the selection',
+  aiRegionTool: 'Select region for AI',
+  aiRegionToolTip:
+    'Drag a rectangle on the page to give what is inside it to the AI; a scanned page is sent as a picture',
+  aiRegionChip: 'Region on page {page}',
+  aiRegionPicture: ' (picture)',
 }

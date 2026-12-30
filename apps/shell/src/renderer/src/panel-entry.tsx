@@ -768,7 +768,14 @@ export function AskPanelEntry(): React.JSX.Element | null {
              switching surfaces no longer drops the conversation. */
           mirror
           surfaceRole={embedded && !dock.collapsed ? 'docked' : 'overlay'}
-          onOpenPath={(path) => void window.aiOffice.openPath(path)}
+          onOpenPath={(path, text, page) =>
+            void window.aiOffice.openPath(
+              path,
+              text || page !== undefined
+                ? { ...(text ? { text } : {}), ...(page !== undefined ? { page } : {}) }
+                : undefined,
+            )
+          }
           /* this view has no list to switch: both CTAs raise the Home tab, where
              the list and the settings live — a section-specific handoff is a
              known simplification, not a promise */

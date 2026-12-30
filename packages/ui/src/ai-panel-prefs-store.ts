@@ -2,13 +2,52 @@ import { useEffect, useSyncExternalStore } from 'react'
 import {
   DEFAULT_AI_PANEL_PREFS,
   aiPanelZoom,
+  isAiReplyStyle,
   normalizeAiPanelPrefs,
   sameAiPanelPrefs,
+  toneDirective,
   type AiPanelPrefs,
+  type AiReplyStyle,
 } from './ai-panel-prefs'
 
 let current: AiPanelPrefs = DEFAULT_AI_PANEL_PREFS
 const listeners = new Set<() => void>()
+let prefsWriter: ((patch: Partial<AiPanelPrefs>) => Promise<unknown>) | null = null
+let replyStyleWriteSeq = 0
+
+/** Each editor registers its own bridge to the shell's app-settings.json prefs. */
+export function registerAiPanelPrefsWriter(
+  write: (patch: Partial<AiPanelPrefs>) => Promise<unknown>,
+): void {
+  prefsWriter = write
+}
+
+/**
+ * Persist a reply-style change; the shell broadcasts the update back through
+ * onAiPanelPrefsChanged. Rapid toggles update optimistically and use a sequence
+ * guard so an older in-flight reply or failure never reverts a newer choice.
+ */
+export async function setAiPanelReplyStyle(style: AiReplyStyle): Promise<void> {
+  if (!isAiReplyStyle(style)) return
+  const prev = current
+  const next = normalizeAiPanelPrefs({ ...current, replyStyle: style })
+  if (sameAiPanelPrefs(next, current)) return
+  const seq = ++replyStyleWriteSeq
+  applyAiPanelPrefs(next)
+  if (!prefsWriter) return
+  try {
+    const saved = await prefsWriter({ replyStyle: style })
+    if (seq !== replyStyleWriteSeq) return
+    if (saved !== null && typeof saved === 'object') applyAiPanelPrefs(saved)
+  } catch {
+    if (seq === replyStyleWriteSeq) applyAiPanelPrefs(prev)
+  }
+}
+
+/** Append the active reply-style directive to an app's systemSuffix (e.g. its language directive). */
+export function aiReplyStyleSuffix(base?: () => string): string {
+  return (base?.() ?? '') + toneDirective(current.replyStyle)
+}
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
@@ -25,14 +64,16 @@ export function applyAiPanelPrefs(raw: unknown): void {
   const next = normalizeAiPanelPrefs(raw)
   if (sameAiPanelPrefs(next, current)) return
   current = next
-  const html = document.documentElement
-  html.dataset.aiPanelSide = next.side
-  if (next.fontSize === 'default') {
-    delete html.dataset.aiFontSize
-    html.style.removeProperty('--ai-font-zoom')
-  } else {
-    html.dataset.aiFontSize = next.fontSize
-    html.style.setProperty('--ai-font-zoom', String(aiPanelZoom(next)))
+  if (typeof document !== 'undefined') {
+    const html = document.documentElement
+    html.dataset.aiPanelSide = next.side
+    if (next.fontSize === 'default') {
+      delete html.dataset.aiFontSize
+      html.style.removeProperty('--ai-font-zoom')
+    } else {
+      html.dataset.aiFontSize = next.fontSize
+      html.style.setProperty('--ai-font-zoom', String(aiPanelZoom(next)))
+    }
   }
   for (const listener of listeners) listener()
 }

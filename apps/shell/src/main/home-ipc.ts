@@ -180,6 +180,9 @@ export interface HomeFileIpcHost {
   /** the search deep link's reveal half (issue #56): after openDocumentPath
    * opens/focuses the file, jump to the first text match in it */
   openDocumentAtText: (path: string, text: string) => void
+  /** PDF citation deep link (#3228): after openDocumentPath opens/focuses the
+   * PDF tab, jump to the requested 1-based page */
+  openDocumentAtPage?: (path: string, page: number) => void
   rememberPendingDir: (kind: string, opts?: NewFileOpts) => void
   newDocTab: () => void
   newSheetTab: () => void | Promise<void>
@@ -1022,23 +1025,44 @@ export function registerHomeFileIpc(host: HomeFileIpcHost): void {
     void host.indexNow([path])
   })
 
-  ipcMain.handle(HOME_CHANNELS.openPath, (event, path: unknown, text: unknown) => {
-    if (typeof path !== 'string' || !path || path.length > 4096 || path.includes('\0')) return
-    // Reject ungranted UNC/device paths so compromised renderers cannot probe SMB shares.
-    const granted = typeof event.sender?.id === 'number' && sharedPathGrants().has(event.sender.id, path)
-    if (!isSafeRevealPath(path) && !granted) return
-    host.openDocumentPath(path)
-    // a search hit carries an address, not just a path (issue #56): after the
-    // open lands, reveal the matched sentence — best-effort, fire-and-forget;
-    // an app with no text reveal opens at the top exactly as before
-    if (typeof text === 'string' && text.trim() && text.length <= 500) {
-      host.openDocumentAtText(path, text)
-    }
-    // the opened file enters the index now (a first sight outside the roots
-    // would wait for the next scan); edits the app makes land through the
-    // watcher like any other change
-    void host.indexNow([path])
-  })
+  ipcMain.handle(
+    HOME_CHANNELS.openPath,
+    (event, path: unknown, textOrOpts?: unknown, extraOpts?: unknown) => {
+      if (typeof path !== 'string' || !path || path.length > 4096 || path.includes('\0')) return
+      // Reject ungranted UNC/device paths so compromised renderers cannot probe SMB shares.
+      const granted =
+        typeof event.sender?.id === 'number' && sharedPathGrants().has(event.sender.id, path)
+      if (!isSafeRevealPath(path) && !granted) return
+      const payload =
+        textOrOpts && typeof textOrOpts === 'object'
+          ? (textOrOpts as { text?: unknown; page?: unknown })
+          : undefined
+      const text = typeof textOrOpts === 'string' ? textOrOpts : payload?.text
+      const rawPage =
+        payload && 'page' in payload
+          ? payload.page
+          : extraOpts && typeof extraOpts === 'object'
+            ? (extraOpts as { page?: unknown }).page
+            : undefined
+      const requestedPage =
+        typeof rawPage === 'number' && Number.isSafeInteger(rawPage) && rawPage >= 1
+          ? rawPage
+          : undefined
+      host.openDocumentPath(path)
+      if (requestedPage !== undefined && /\.pdf$/i.test(path)) {
+        host.openDocumentAtPage?.(path, requestedPage)
+      } else if (typeof text === 'string' && text.trim() && text.length <= 500) {
+        // a search hit carries an address, not just a path (issue #56): after the
+        // open lands, reveal the matched sentence — best-effort, fire-and-forget;
+        // an app with no text reveal opens at the top exactly as before
+        host.openDocumentAtText(path, text)
+      }
+      // the opened file enters the index now (a first sight outside the roots
+      // would wait for the next scan); edits the app makes land through the
+      // watcher like any other change
+      void host.indexNow([path])
+    },
+  )
 
   ipcMain.handle(HOME_CHANNELS.browse, async (event) => {
     const win = BrowserWindow.fromWebContents(event.sender) ?? host.getShellWindow()

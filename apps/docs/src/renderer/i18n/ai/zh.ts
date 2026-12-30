@@ -202,4 +202,10 @@ export const zh = {
   aiMindMapToggleLayout: '切换布局',
   aiMindMapLayoutTopDown: '切换为从上到下布局',
   aiMindMapLayoutLeftRight: '切换为左右分栏布局',
+  aiScopeOnly: '仅选中内容',
+  aiScopeOnlyOnTitle:
+    '仅选中内容已开启：只发送选中的内容，不含文档其余部分和之前的对话，AI 也只能修改选中部分',
+  aiScopeOnlyOffTitle: '只发送选中的内容：不含文档其余部分和之前的对话，修改限定在选中部分',
+  aiScopeOnlyQuote: '仅选中内容 · {words} 字',
+  aiSumScopeBlocked: '未应用：超出选中范围',
 }

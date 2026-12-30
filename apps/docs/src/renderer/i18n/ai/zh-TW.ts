@@ -204,4 +204,10 @@ export const zhTW = {
   aiMindMapToggleLayout: '切換版面',
   aiMindMapLayoutTopDown: '切換為由上而下版面',
   aiMindMapLayoutLeftRight: '切換為左右分欄版面',
+  aiScopeOnly: '僅選取內容',
+  aiScopeOnlyOnTitle:
+    '僅選取內容已開啟：只傳送選取的內容，不含文件其餘部分和先前的對話，AI 也只能修改選取部分',
+  aiScopeOnlyOffTitle: '只傳送選取的內容：不含文件其餘部分和先前的對話，修改限定在選取部分',
+  aiScopeOnlyQuote: '僅選取內容 · {words} 字',
+  aiSumScopeBlocked: '未套用：超出選取範圍',
 } satisfies Record<keyof typeof zh, string>

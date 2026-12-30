@@ -457,4 +457,16 @@ export const nl = {
   drawCaret: 'Invoegteken',
   exportImagesJpg: 'Exporteren als JPG',
   exportImagesAllJpg: 'Elke pagina als afzonderlijk JPG-bestand exporteren',
+  aiScopeOnly: 'Alleen selectie',
+  aiScopeOnlyOnTitle:
+    'Alleen selectie staat aan: alleen de selectie wordt verzonden, zonder de rest van het document of eerdere berichten, en alleen die kan worden gewijzigd',
+  aiScopeOnlyOffTitle:
+    'Alleen de selectie verzenden: zonder de rest van het document of eerdere berichten; wijzigingen blijven binnen de selectie',
+  aiScopeOnlyQuote: 'Alleen selectie: {words} woorden',
+  aiSumScopeBlocked: 'Niet toegepast: buiten de selectie',
+  aiRegionTool: 'Gebied selecteren voor AI',
+  aiRegionToolTip:
+    'Sleep een rechthoek op de pagina om de inhoud ervan aan de AI te geven; een gescande pagina wordt als afbeelding verzonden',
+  aiRegionChip: 'Gebied op pagina {page}',
+  aiRegionPicture: ' (afbeelding)',
 }

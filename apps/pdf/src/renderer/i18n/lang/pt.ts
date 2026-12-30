@@ -459,4 +459,16 @@ export const pt = {
   drawCaret: 'Inserção',
   exportImagesJpg: 'Exportar como JPG',
   exportImagesAllJpg: 'Exportar cada página como um JPG separado',
+  aiScopeOnly: 'Só a seleção',
+  aiScopeOnlyOnTitle:
+    'Só a seleção está ativado: só a seleção é enviada, sem o resto do documento nem as mensagens anteriores, e só ela pode ser alterada',
+  aiScopeOnlyOffTitle:
+    'Enviar só a seleção: sem o resto do documento nem as mensagens anteriores; as alterações ficam dentro dela',
+  aiScopeOnlyQuote: 'Só a seleção: {words} palavras',
+  aiSumScopeBlocked: 'Não aplicado: fora da seleção',
+  aiRegionTool: 'Selecionar área para a IA',
+  aiRegionToolTip:
+    'Arraste um retângulo na página para entregar o seu conteúdo à IA; uma página digitalizada é enviada como imagem',
+  aiRegionChip: 'Área na página {page}',
+  aiRegionPicture: ' (imagem)',
 }

@@ -214,4 +214,11 @@ export const vi = {
   aiMindMapToggleLayout: 'Đổi bố cục',
   aiMindMapLayoutTopDown: 'Chuyển sang bố cục từ trên xuống dưới',
   aiMindMapLayoutLeftRight: 'Chuyển sang bố cục từ trái sang phải',
+  aiScopeOnly: 'Chỉ vùng chọn',
+  aiScopeOnlyOnTitle:
+    'Đang bật Chỉ vùng chọn: chỉ gửi vùng chọn, không gửi phần còn lại của tài liệu hay các tin nhắn trước, và chỉ vùng chọn được thay đổi',
+  aiScopeOnlyOffTitle:
+    'Chỉ gửi vùng chọn: không gửi phần còn lại của tài liệu hay các tin nhắn trước, và thay đổi nằm trong vùng chọn',
+  aiScopeOnlyQuote: 'Chỉ vùng chọn: {words} từ',
+  aiSumScopeBlocked: 'Không áp dụng: nằm ngoài vùng chọn',
 } satisfies Record<keyof typeof zh, string>

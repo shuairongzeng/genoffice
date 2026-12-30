@@ -78,7 +78,10 @@ import {
   AiTypingIndicator,
   AiUsageChip,
   addTokenUsage,
+  aiReplyStyleSuffix,
+  applyAiPanelPrefs,
   createFileNav,
+  registerAiPanelPrefsWriter,
   useDismissablePopover,
   DEFAULT_AI_PERMISSION_MODE,
   Markdown,
@@ -952,8 +955,8 @@ const AskMessageRow = memo(function AskMessageRow({
   /** always-allow the tool for the APP session (the main-side set both mounts share); the card shows the button only when the request offers it */
   onAllowSession: () => void
   onDeny: () => void
-  /** a cite link's text fragment (the matched sentence) rides along — hosts may ignore it */
-  onOpenPath: (path: string, text?: string) => void
+  /** a cite link's text fragment (matched sentence) or PDF `#page=N` rides along */
+  onOpenPath: (path: string, text?: string, page?: number) => void
   onRetry: (instruction: string) => void
   onSaveAnswer: (index: number, format: CreateDocumentFormat) => void
   onCopyAnswer: (text: string) => Promise<boolean>
@@ -1294,7 +1297,7 @@ export function KbAskPanel({
    * AgentLoops cross-read one transcript. Defaults to the home thread.
    */
   chatId?: string
-  onOpenPath: (path: string, text?: string) => void
+  onOpenPath: (path: string, text?: string, page?: number) => void
   onGoToRecents: () => void
   /** Settings › AI Model, the model chip's last row */
   onOpenModelSettings: () => void
@@ -2534,6 +2537,20 @@ export function KbAskPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the mirror's subscription is a mount-time contract
   }, [mirror])
 
+  // Share the shell's AI panel prefs (including reply style) with the editors.
+  useEffect(() => {
+    const api = typeof window !== 'undefined' ? window.aiOffice : undefined
+    if (!api) return
+    if (typeof api.setAiPanelPrefs === 'function') {
+      registerAiPanelPrefsWriter((patch) => api.setAiPanelPrefs(patch))
+    }
+    void api
+      .getAiPanelPrefs?.()
+      .then(applyAiPanelPrefs)
+      .catch(() => {})
+    return api.onAiPanelPrefsChanged?.(applyAiPanelPrefs)
+  }, [])
+
   // Subscribe to Pi Agent runtime preferences, commands, confirm prompts, status, and notices.
   useEffect(() => {
     const api = typeof window !== 'undefined' ? window.aiOffice : undefined
@@ -3739,10 +3756,11 @@ export function KbAskPanel({
           const focusOverride = turnIgnoreActiveTabContextRef.current
             ? '## Active tab focus\nThe user explicitly detached the currently active tab from this turn. Do not assume this request targets that tab unless explicitly named.'
             : ''
-          return [custom, focusOverride]
+          const base = [custom, focusOverride]
             .filter(Boolean)
             .map((part) => `\n\n${part}`)
             .join('')
+          return aiReplyStyleSuffix(() => base)
         },
         // the paranoid posture's gate: while the mode answers here, EVERY tool
         // call reaches confirmTool (the gate itself classifies reads and
@@ -4660,7 +4678,7 @@ export function KbAskPanel({
   const onOpenPathRef = useRef(onOpenPath)
   onOpenPathRef.current = onOpenPath
   const openPath = useCallback(
-    (path: string, text?: string) => onOpenPathRef.current(path, text),
+    (path: string, text?: string, page?: number) => onOpenPathRef.current(path, text, page),
     [],
   )
   const askWithRef = useRef(askWith)
@@ -5729,6 +5747,7 @@ export function KbAskPanel({
       )}
       {slash.element}
       <AiComposer
+        replyStyleLang={lang}
         value={draft}
         busy={busy}
         placeholder={t('askPlaceholder')}

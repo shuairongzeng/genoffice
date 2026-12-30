@@ -213,4 +213,11 @@ export const id = {
   aiMindMapToggleLayout: 'Ganti tata letak',
   aiMindMapLayoutTopDown: 'Beralih ke tata letak atas ke bawah',
   aiMindMapLayoutLeftRight: 'Beralih ke tata letak kiri ke kanan',
+  aiScopeOnly: 'Hanya pilihan',
+  aiScopeOnlyOnTitle:
+    'Hanya pilihan aktif: hanya pilihan yang dikirim, tanpa bagian lain dokumen atau pesan sebelumnya, dan hanya itu yang bisa diubah',
+  aiScopeOnlyOffTitle:
+    'Kirim hanya pilihan: tanpa bagian lain dokumen atau pesan sebelumnya, dan perubahan tetap di dalamnya',
+  aiScopeOnlyQuote: 'Hanya pilihan: {words} kata',
+  aiSumScopeBlocked: 'Tidak diterapkan: di luar pilihan',
 } satisfies Record<keyof typeof zh, string>

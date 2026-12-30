@@ -207,4 +207,10 @@ export const he = {
   aiMindMapToggleLayout: 'החלף פריסה',
   aiMindMapLayoutTopDown: 'החלף לפריסה מלמעלה למטה',
   aiMindMapLayoutLeftRight: 'החלף לפריסה משמאל לימין',
+  aiScopeOnly: 'הבחירה בלבד',
+  aiScopeOnlyOnTitle:
+    'הבחירה בלבד מופעלת: נשלחת רק הבחירה, בלי שאר המסמך וההודעות הקודמות, ורק אותה אפשר לשנות',
+  aiScopeOnlyOffTitle: 'שליחת הבחירה בלבד: בלי שאר המסמך וההודעות הקודמות, והשינויים נשארים בתוכה',
+  aiScopeOnlyQuote: 'הבחירה בלבד: {words} מילים',
+  aiSumScopeBlocked: 'לא הוחל: מחוץ לבחירה',
 } satisfies Record<keyof typeof zh, string>

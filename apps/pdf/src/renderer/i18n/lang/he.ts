@@ -446,4 +446,15 @@ export const he = {
   drawCaret: 'סימן הוספה',
   exportImagesJpg: 'ייצוא כ-JPG',
   exportImagesAllJpg: 'ייצוא כל עמוד כקובץ JPG נפרד',
+  aiScopeOnly: 'הבחירה בלבד',
+  aiScopeOnlyOnTitle:
+    'הבחירה בלבד מופעלת: נשלחת רק הבחירה, בלי שאר המסמך וההודעות הקודמות, ורק אותה אפשר לשנות',
+  aiScopeOnlyOffTitle:
+    'שליחת הבחירה בלבד: בלי שאר המסמך וההודעות הקודמות, והשינויים נשארים בתוכה',
+  aiScopeOnlyQuote: 'הבחירה בלבד: {words} מילים',
+  aiSumScopeBlocked: 'לא הוחל: מחוץ לבחירה',
+  aiRegionTool: 'בחירת אזור עבור AI',
+  aiRegionToolTip: 'גררו מלבן על הדף כדי למסור את תוכנו ל-AI; דף סרוק נשלח כתמונה',
+  aiRegionChip: 'אזור בדף {page}',
+  aiRegionPicture: ' (תמונה)',
 }

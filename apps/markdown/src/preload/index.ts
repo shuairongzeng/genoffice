@@ -24,7 +24,12 @@ import type {
 
 const api: MarkdownApi = {
   consumePending: () => ipcRenderer.invoke(MARKDOWN_CHANNELS.consumePending),
-  openSourcePath: (path: string, text?: string) => ipcRenderer.invoke('home:open-path', path, text),
+  openSourcePath: (path: string, text?: string, page?: number) =>
+    ipcRenderer.invoke(
+      'home:open-path',
+      path,
+      page !== undefined ? { ...(text ? { text } : {}), page } : text,
+    ),
   resolveWikiLinks: (request) => ipcRenderer.invoke(MARKDOWN_CHANNELS.resolveWikiLinks, request),
   rememberWikiFragment: (path, fragment) =>
     ipcRenderer.invoke(MARKDOWN_CHANNELS.rememberWikiFragment, path, fragment),

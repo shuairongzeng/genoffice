@@ -18,7 +18,7 @@ import '@genoffice/ui/markdown.css'
 import '@genoffice/ui/ai-panel-prefs.css'
 import '@genoffice/ui/ai-scope-quote.css'
 import './styles.css'
-import { applyAiPanelPrefs, installScreenTips } from '@genoffice/ui'
+import { applyAiPanelPrefs, installScreenTips, registerAiPanelPrefsWriter } from '@genoffice/ui'
 
 installScreenTips()
 
@@ -36,6 +36,9 @@ void (async () => {
   document.documentElement.dir = htmlDir(lang)
   applyTheme(theme)
   window.pdfApi.onThemeChanged(applyTheme)
+  if (typeof window.pdfApi?.setAiPanelPrefs === 'function') {
+    registerAiPanelPrefsWriter((patch) => window.pdfApi!.setAiPanelPrefs!(patch))
+  }
   await window.pdfApi
     ?.getAiPanelPrefs?.()
     .then(applyAiPanelPrefs)

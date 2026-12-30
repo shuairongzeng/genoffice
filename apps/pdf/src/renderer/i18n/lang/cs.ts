@@ -454,4 +454,16 @@ export const cs = {
   drawCaret: 'Stříška',
   exportImagesJpg: 'Exportovat jako JPG',
   exportImagesAllJpg: 'Exportovat každou stránku jako samostatný JPG',
+  aiScopeOnly: 'Jen výběr',
+  aiScopeOnlyOnTitle:
+    'Jen výběr je zapnutý: odešle se pouze výběr, bez zbytku dokumentu a dřívějších zpráv, a změnit lze jen jej',
+  aiScopeOnlyOffTitle:
+    'Odeslat jen výběr: bez zbytku dokumentu a dřívějších zpráv, úpravy zůstanou uvnitř',
+  aiScopeOnlyQuote: 'Jen výběr: {words} slov',
+  aiSumScopeBlocked: 'Nepoužito: mimo výběr',
+  aiRegionTool: 'Vybrat oblast pro AI',
+  aiRegionToolTip:
+    'Tažením nakreslete na stránce obdélník a předejte jeho obsah AI; naskenovaná stránka se odešle jako obrázek',
+  aiRegionChip: 'Oblast na stránce {page}',
+  aiRegionPicture: ' (obrázek)',
 }

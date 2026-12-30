@@ -4,7 +4,7 @@ import App from './App'
 import { PresentView } from './PresentView'
 import { LocaleProvider, ensureLocale } from './i18n/locale'
 import type { UiTheme } from '../shared/ipc'
-import { applyAiPanelPrefs, installScreenTips } from '@genoffice/ui'
+import { applyAiPanelPrefs, installScreenTips, registerAiPanelPrefsWriter } from '@genoffice/ui'
 import '@genoffice/ui/tokens.css'
 import '@genoffice/ui/ai-panel.css'
 import '@genoffice/ui/screentip.css'
@@ -38,6 +38,9 @@ void (async () => {
   document.documentElement.dir = htmlDir(lang)
   applyTheme(theme)
   window.htmlApi.onThemeChanged(applyTheme)
+  if (typeof window.htmlApi?.setAiPanelPrefs === 'function') {
+    registerAiPanelPrefsWriter((patch) => window.htmlApi!.setAiPanelPrefs!(patch))
+  }
   await window.htmlApi
     ?.getAiPanelPrefs?.()
     .then(applyAiPanelPrefs)

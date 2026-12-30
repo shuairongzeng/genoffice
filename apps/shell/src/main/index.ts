@@ -81,7 +81,7 @@ import {
 } from './app-settings'
 import { OPEN_DOCUMENTS_FILE, clearOpenDocuments, publishOpenDocuments } from './open-documents'
 import { startControlServer, type ControlServer } from './control-server'
-import { controlHandler, openDocumentAtText } from './control-handlers'
+import { controlHandler, gotoTabTarget, openDocumentAtText } from './control-handlers'
 import { installCliLinkBestEffort } from './cli-link'
 import { registerIntegrationsIpc } from './integrations-ipc'
 import { registerPluginsIpc } from './plugins-ipc'
@@ -753,6 +753,7 @@ function currentAiPanelPrefs(): AiPanelPrefs {
     showStreaming: saved.aiPanelShowStreaming,
     showThinking: saved.aiPanelShowThinking,
     showToolCalls: saved.aiPanelShowToolCalls,
+    replyStyle: saved.aiPanelReplyStyle,
   })
   return cachedAiPanelPrefs
 }
@@ -4940,6 +4941,16 @@ function revealDocumentAtText(filePath: string, text: string): void {
 }
 
 /**
+ * PDF citation deep link (#3228): after openDocumentPath opens/focuses the
+ * tab, jump to the requested 1-based page on either an embedded or detached tab.
+ */
+function revealDocumentAtPage(filePath: string, page: number): void {
+  const tab = tabManager?.findTabByPath(filePath) ?? findDetachedTabByPath(filePath)
+  if (!tab || tab.kind !== 'pdf') return
+  void gotoTabTarget(tab.webContents, { kind: 'page', page })
+}
+
+/**
  * Open a just-written export. Unlike File > Open, an already-open PDF tab is
  * reloaded from disk so a re-export to the same path shows the new bytes
  * instead of the previous in-memory document (which may also hold unsaved
@@ -5387,6 +5398,7 @@ function registerHomeIpc(): void {
     ensureSearchReranker,
     openDocumentPath,
     openDocumentAtText: revealDocumentAtText,
+    openDocumentAtPage: revealDocumentAtPage,
     rememberPendingDir,
     newDocTab,
     newSheetTab,
@@ -5683,6 +5695,7 @@ function registerHomeIpc(): void {
       showStreaming: 'showStreaming' in raw ? raw.showStreaming : prev.showStreaming,
       showThinking: 'showThinking' in raw ? raw.showThinking : prev.showThinking,
       showToolCalls: 'showToolCalls' in raw ? raw.showToolCalls : prev.showToolCalls,
+      replyStyle: 'replyStyle' in raw ? raw.replyStyle : prev.replyStyle,
     })
     if (sameAiPanelPrefs(next, prev)) return prev
     cachedAiPanelPrefs = next
@@ -5696,6 +5709,7 @@ function registerHomeIpc(): void {
       aiPanelShowStreaming: next.showStreaming,
       aiPanelShowThinking: next.showThinking,
       aiPanelShowToolCalls: next.showToolCalls,
+      aiPanelReplyStyle: next.replyStyle,
     })
     for (const wc of webContents.getAllWebContents()) wc.send('app:ai-panel-prefs-changed', next)
     return next

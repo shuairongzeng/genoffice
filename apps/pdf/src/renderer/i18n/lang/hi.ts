@@ -453,4 +453,16 @@ export const hi = {
   drawCaret: 'कैरेट',
   exportImagesJpg: 'JPG के रूप में निर्यात करें',
   exportImagesAllJpg: 'प्रत्येक पृष्ठ को अलग JPG के रूप में निर्यात करें',
+  aiScopeOnly: 'केवल चयन',
+  aiScopeOnlyOnTitle:
+    'केवल चयन चालू है: केवल चयन भेजा जाता है, बाकी दस्तावेज़ और पिछले संदेशों के बिना, और केवल उसे ही बदला जा सकता है',
+  aiScopeOnlyOffTitle:
+    'केवल चयन भेजें: बाकी दस्तावेज़ और पिछले संदेशों के बिना, और बदलाव उसी के भीतर रहते हैं',
+  aiScopeOnlyQuote: 'केवल चयन: {words} शब्द',
+  aiSumScopeBlocked: 'लागू नहीं हुआ: चयन के बाहर',
+  aiRegionTool: 'AI के लिए क्षेत्र चुनें',
+  aiRegionToolTip:
+    'पेज पर एक आयत खींचें ताकि उसके भीतर की सामग्री AI को मिले; स्कैन किया गया पेज चित्र के रूप में भेजा जाता है',
+  aiRegionChip: 'पेज {page} पर क्षेत्र',
+  aiRegionPicture: ' (चित्र)',
 }

@@ -1843,7 +1843,7 @@ export interface HomeApi {
   openAiModelSettings(): Promise<void>
   /** open an existing file, routing to the right module by extension; `text` is the
    * search deep link's target — the main side reveals the first match after the open */
-  openPath(path: string, opts?: { text?: string }): Promise<void>
+  openPath(path: string, opts?: { text?: string; page?: number }): Promise<void>
   /**
    * Open the in-app manual (issue #56 P0 #2): at `topic` when given (a
    * help-registry topic id), else at the default first topic. When the manual

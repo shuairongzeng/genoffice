@@ -252,6 +252,56 @@ describe('createKnowledgeBaseSkill', () => {
     expect(hashSkill.verifyResponse!(cite, [])).toBeNull()
   })
 
+  it('verifyResponse handles #page=N PDF citations and rejects invalid targets (#3228)', () => {
+    const pdfSkill = createKnowledgeBaseSkill({
+      ...makeDeps(),
+      listFiles: () => [
+        {
+          path: '/Users/me/report #2.pdf',
+          folder: 'me',
+          name: 'report #2.pdf',
+          ext: 'pdf',
+          sizeBytes: 1024,
+        },
+        {
+          path: '/Users/me/notes.docx',
+          folder: 'me',
+          name: 'notes.docx',
+          ext: 'docx',
+          sizeBytes: 512,
+        },
+      ],
+    })
+    expect(pdfSkill.systemPrompt).toContain('#page=N')
+    expect(
+      pdfSkill.verifyResponse!(`see [report](${kbCiteHref('/Users/me/report #2.pdf', 3)})`, []),
+    ).toBeNull()
+    expect(
+      pdfSkill.verifyResponse!('see [raw](filenav:///Users/me/report #2.pdf#page=4)', []),
+    ).toBeNull()
+    // Non-PDF files must not accept #page=N
+    expect(
+      pdfSkill.verifyResponse!(`see [doc](${kbCiteHref('/Users/me/notes.docx', 2)})`, []),
+    ).toContain('not knowledge-base paths')
+    // Invalid page numbers remain rejected
+    expect(pdfSkill.verifyResponse!('see [p0](filenav:///Users/me/report%20%232.pdf#page=0)', [])).toContain(
+      'not knowledge-base paths',
+    )
+    expect(pdfSkill.verifyResponse!('see [neg](filenav:///Users/me/report%20%232.pdf#page=-1)', [])).toContain(
+      'not knowledge-base paths',
+    )
+    expect(pdfSkill.verifyResponse!('see [nan](filenav:///Users/me/report%20%232.pdf#page=NaN)', [])).toContain(
+      'not knowledge-base paths',
+    )
+    // Path traversal & UNC links outside corpus are rejected
+    expect(pdfSkill.verifyResponse!('see [trav](filenav:///Users/me/../secret.pdf#page=1)', [])).toContain(
+      'not knowledge-base paths',
+    )
+    expect(pdfSkill.verifyResponse!('see [unc](filenav:////server/share/doc.pdf#page=1)', [])).toContain(
+      'not knowledge-base paths',
+    )
+  })
+
   it('verifyResponse lets answers without citations through', () => {
     const skill = createKnowledgeBaseSkill(makeDeps())
     expect(

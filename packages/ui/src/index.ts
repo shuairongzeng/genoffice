@@ -37,23 +37,32 @@ export {
   AI_CUSTOM_FONT_MIN_PX,
   AI_FONT_BASE_PX,
   AI_FONT_SIZES,
+  AI_REPLY_STYLES,
   DEFAULT_AI_PANEL_PREFS,
   aiPanelFontPx,
   clampAiCustomFontSize,
   isAiFontSize,
+  isAiReplyStyle,
   normalizeAiPanelPrefs,
+  toneDirective,
   type AiFontSize,
   type AiPanelPrefs,
   type AiPanelSide,
+  type AiReplyStyle,
 } from './ai-panel-prefs'
 export {
   applyAiPanelPrefs,
   aiPanelInitiallyOpen,
+  aiReplyStyleSuffix,
+  registerAiPanelPrefsWriter,
   rememberAiPanelOpen,
+  setAiPanelReplyStyle,
   useAiPanelPrefs,
   useAiSidebarEnabled,
   aiPanelWidthAtPointer,
 } from './ai-panel-prefs-store'
+export { ReplyStylePicker } from './reply-style'
+export { AI_REPLY_STYLE_LABELS, type AiReplyStyleLabels } from './ai-reply-style'
 export {
   AI_PANEL_WIDTH_DEFAULT,
   AI_PANEL_WIDTH_MIN,
@@ -119,7 +128,16 @@ export { AiTypingIndicator } from './AiTypingIndicator'
 export { IconSend, IconStop, IconEnter, type IconProps } from './icons'
 export { Markdown, type MarkdownNav } from './Markdown'
 export { copyMarkdownRich, markdownToHtml, markdownToPlainText } from './markdown-copy'
-export { FILE_NAV_SCHEME, createFileNav, fileNavHref, parseFileNavHref } from './file-nav'
+export {
+  FILE_NAV_SCHEME,
+  createFileNav,
+  fileNavHref,
+  parseFileNavHref,
+  parseFileNavPage,
+  parseFileNavTarget,
+  parseFileNavText,
+  type FileNavTarget,
+} from './file-nav'
 export { isSymbolFontFamily } from './symbol-fonts'
 export {
   BUILTIN_FONT_FAMILIES,

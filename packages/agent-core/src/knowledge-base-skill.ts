@@ -122,8 +122,10 @@ absolute path) — the list is not the whole corpus, search reaches all of it.
 - Cite what you used: right after a statement drawn from a file, write
   [file name](cite link) — copy the cite link exactly as the list or a search
   result gives it (it is already encoded; a link's #text fragment, when
-  present, points at the matched sentence — keep it in the citation). Cite
-  ONLY links that appear there; never invent or edit one.
+  present, points at the matched sentence — keep it in the citation). When
+  citing a specific page of a PDF whose text includes [Page N] markers, append
+  #page=N to the cite link (e.g. [report.pdf p.3](cite link#page=3)). Cite
+  ONLY links that appear there; never invent or edit the path portion.
 - Say so plainly when the knowledge base does not contain the answer.`
 
 /**
@@ -143,34 +145,49 @@ may not be indexed); say so rather than guessing or citing beyond the list.`,
   ].join('\n')
 }
 
+const PDF_PAGE_FRAGMENT_RE = /#page=([1-9]\d*)$/
+
 /**
  * Same encoding as @genoffice/ui file-nav (agent-core must not depend on the
  * renderer package): everything the inline-link grammar rejects — spaces, %,
- * CJK, parens, Windows backslashes — is percent-encoded, slashes stay.
- * A non-empty `text` appends the W3C-style text fragment, so the cite link
- * addresses the matched sentence, not just the file (issue #56): hosts that
- * forward the fragment land the reader on the match; the rest open the file
- * as they always did. Keep the fragment grammar in sync with fileNavHref in
- * @genoffice/ui's file-nav.
+ * #, CJK, parens, Windows backslashes — is percent-encoded, slashes stay.
+ * A non-empty string `textOrPage` appends a W3C-style text fragment
+ * (`#:~:text=`, issue #56); a positive safe integer appends a PDF page
+ * fragment (`#page=N`, #3228). Keep the fragment grammar in sync with
+ * fileNavHref in @genoffice/ui's file-nav.
  */
-export function kbCiteHref(path: string, text?: string): string {
+export function kbCiteHref(path: string, textOrPage?: string | number): string {
   const encoded = encodeURIComponent(path)
     .replace(/%2F/g, '/')
     .replace(/\(/g, '%28')
     .replace(/\)/g, '%29')
-  const target = text?.trim()
+  if (typeof textOrPage === 'number') {
+    const fragment =
+      Number.isSafeInteger(textOrPage) && textOrPage >= 1 ? `#page=${textOrPage}` : ''
+    return FILE_NAV_SCHEME + encoded + fragment
+  }
+  const target = textOrPage?.trim()
   if (!target) return FILE_NAV_SCHEME + encoded
   const encodedText = encodeURIComponent(target).replace(/\(/g, '%28').replace(/\)/g, '%29')
   return `${FILE_NAV_SCHEME}${encoded}#:~:text=${encodedText}`
 }
 
-/** strip a cite link's text fragment: the whitelist knows paths, not matches.
- * Splits at the fragment marker (not any '#') so a raw hand-written path
- * containing '#' keeps it — the same rule as @genoffice/ui's file-nav. */
-function kbCitePathOf(href: string): string {
+/** strip a cite link's text or valid PDF page fragment: the whitelist knows paths, not matches/pages.
+ * Splits at `#:~:text=` first and matches only a trailing positive `#page=N` so a raw hand-written
+ * path containing `#` keeps it — the same rule as @genoffice/ui's file-nav. */
+function kbCitePartsOf(href: string): { rawPath: string; hasPageFragment: boolean } {
   const rest = href.slice(FILE_NAV_SCHEME.length)
   const marker = rest.indexOf('#:~:text=')
-  return marker === -1 ? rest : rest.slice(0, marker)
+  let rawPath = marker === -1 ? rest : rest.slice(0, marker)
+  const fragMatch = PDF_PAGE_FRAGMENT_RE.exec(rawPath)
+  if (fragMatch) {
+    const parsedPage = Number.parseInt(fragMatch[1]!, 10)
+    if (Number.isSafeInteger(parsedPage) && parsedPage >= 1) {
+      rawPath = rawPath.slice(0, fragMatch.index)
+      return { rawPath, hasPageFragment: true }
+    }
+  }
+  return { rawPath, hasPageFragment: false }
 }
 
 const KB_EMPTY =
@@ -374,15 +391,17 @@ export function createKnowledgeBaseSkill(deps: KnowledgeBaseDeps): AgentSkill {
         ...(deps.alsoCitable?.() ?? []),
       ])
       const unknown = cited.filter((href) => {
-        // a cite may carry a text fragment (:~:text=…) pointing at the matched
-        // sentence — the whitelist vouches for the file, so compare the path half
-        const raw = kbCitePathOf(href)
-        let decoded = raw
+        // a cite may carry a text fragment (:~:text=…) or a PDF page fragment
+        // (#page=N) — the whitelist vouches for the file, so compare the path half
+        const { rawPath, hasPageFragment } = kbCitePartsOf(href)
+        let decoded = rawPath
         try {
-          decoded = decodeURIComponent(raw)
+          decoded = decodeURIComponent(rawPath)
         } catch {
           // keep the raw text
         }
+        // Only PDF citations may carry a `#page=N` fragment
+        if (hasPageFragment && !decoded.toLowerCase().endsWith('.pdf')) return true
         return !known.has(decoded)
       })
       if (unknown.length === 0) return null

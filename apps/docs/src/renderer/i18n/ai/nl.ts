@@ -217,4 +217,11 @@ export const nl = {
   aiMindMapToggleLayout: 'Lay-out wisselen',
   aiMindMapLayoutTopDown: 'Overschakelen naar de lay-out van boven naar beneden',
   aiMindMapLayoutLeftRight: 'Overschakelen naar de lay-out van links naar rechts',
+  aiScopeOnly: 'Alleen selectie',
+  aiScopeOnlyOnTitle:
+    'Alleen selectie staat aan: alleen de selectie wordt verzonden, zonder de rest van het document of eerdere berichten, en alleen die kan worden gewijzigd',
+  aiScopeOnlyOffTitle:
+    'Alleen de selectie verzenden: zonder de rest van het document of eerdere berichten; wijzigingen blijven binnen de selectie',
+  aiScopeOnlyQuote: 'Alleen selectie: {words} woorden',
+  aiSumScopeBlocked: 'Niet toegepast: buiten de selectie',
 } satisfies Record<keyof typeof zh, string>

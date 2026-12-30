@@ -1,6 +1,6 @@
 import ReactDOM from 'react-dom/client'
 import { htmlDir, htmlLang, type Lang } from '@genoffice/i18n'
-import { applyAiPanelPrefs, installScreenTips } from '@genoffice/ui'
+import { applyAiPanelPrefs, installScreenTips, registerAiPanelPrefsWriter } from '@genoffice/ui'
 
 import '@genoffice/ui/tokens.css'
 import '@genoffice/ui/ai-panel.css'
@@ -100,6 +100,9 @@ async function bootstrap(): Promise<void> {
   const queuedWorkbookAtBoot = await window.desktopApi?.hasQueuedWorkbook?.().catch(() => false)
   window.desktopApi?.onThemeChanged(applyTheme)
   window.desktopApi?.onDocumentThemeChanged?.(applyDocumentTheme)
+  if (typeof window.desktopApi?.setAiPanelPrefs === 'function') {
+    registerAiPanelPrefsWriter((patch) => window.desktopApi!.setAiPanelPrefs!(patch))
+  }
   await window.desktopApi
     ?.getAiPanelPrefs?.()
     .then(applyAiPanelPrefs)

@@ -4,6 +4,8 @@ import {
   createFileNav,
   fileNavHref,
   parseFileNavHref,
+  parseFileNavPage,
+  parseFileNavTarget,
   parseFileNavText,
 } from '../src/file-nav'
 
@@ -131,6 +133,61 @@ describe('createFileNav', () => {
     const openPath = vi.fn()
     createFileNav(openPath).onNavigate('docnav://block/3')
     createFileNav(openPath).onNavigate('filenav://')
+    createFileNav(openPath).onNavigate('filenav://#page=3')
     expect(openPath).not.toHaveBeenCalled()
+  })
+})
+
+describe('filenav #page=N fragments (#3228 deep links)', () => {
+  it('appends #page=N only for positive safe integers', () => {
+    expect(fileNavHref('/Users/me/report.pdf', 3)).toBe('filenav:///Users/me/report.pdf#page=3')
+    expect(fileNavHref('/Users/me/report #2.pdf', 4)).toBe(
+      'filenav:///Users/me/report%20%232.pdf#page=4',
+    )
+    expect(fileNavHref('/Users/me/report.pdf', 0)).toBe('filenav:///Users/me/report.pdf')
+    expect(fileNavHref('/Users/me/report.pdf', -2)).toBe('filenav:///Users/me/report.pdf')
+    expect(fileNavHref('/Users/me/report.pdf', Number.NaN)).toBe('filenav:///Users/me/report.pdf')
+    expect(fileNavHref('/Users/me/report.pdf', 1.5)).toBe('filenav:///Users/me/report.pdf')
+    expect(fileNavHref('/Users/me/report.pdf', Number.MAX_SAFE_INTEGER + 1)).toBe(
+      'filenav:///Users/me/report.pdf',
+    )
+  })
+
+  it('preserves literal #, %23, spaces, Unicode and Windows paths with #page=N', () => {
+    expect(parseFileNavTarget('filenav:///a/draft%20%231.pdf#page=2')).toEqual({
+      path: '/a/draft #1.pdf',
+      page: 2,
+    })
+    expect(parseFileNavTarget('filenav:///a/draft #1.pdf#page=3')).toEqual({
+      path: '/a/draft #1.pdf',
+      page: 3,
+    })
+    expect(parseFileNavTarget('filenav://C:\\docs\\a#1.pdf#page=3')).toEqual({
+      path: 'C:\\docs\\a#1.pdf',
+      page: 3,
+    })
+    expect(
+      parseFileNavTarget('filenav:///Users/\u738b\u5c0f\u660e/\u62a5\u544a #2.pdf#page=5'),
+    ).toEqual({
+      path: '/Users/\u738b\u5c0f\u660e/\u62a5\u544a #2.pdf',
+      page: 5,
+    })
+    expect(parseFileNavPage('filenav:///a/doc.pdf#page=0')).toBeNull()
+    expect(parseFileNavPage('filenav:///a/doc.pdf#page=-1')).toBeNull()
+    expect(parseFileNavPage('filenav:///a/doc.pdf#page=NaN')).toBeNull()
+    expect(parseFileNavHref('filenav://#page=3')).toBeNull()
+  })
+
+  it('does not confuse #page= inside #:~:text= with a page fragment', () => {
+    const href = fileNavHref('/Users/me/notes.pdf', 'see #page=9 in appendix')
+    expect(parseFileNavHref(href)).toBe('/Users/me/notes.pdf')
+    expect(parseFileNavPage(href)).toBeNull()
+    expect(parseFileNavText(href)).toBe('see #page=9 in appendix')
+  })
+
+  it('forwards the parsed page number as the 3rd arg of createFileNav', () => {
+    const openPath = vi.fn()
+    createFileNav(openPath).onNavigate(fileNavHref('/Users/me/handbook.pdf', 7))
+    expect(openPath).toHaveBeenCalledWith('/Users/me/handbook.pdf', undefined, 7)
   })
 })

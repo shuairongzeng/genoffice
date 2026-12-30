@@ -653,9 +653,15 @@ const homeApi: HomeApi = {
   },
   async openPath(path, opts) {
     if (typeof path !== 'string' || !path) throw new Error('Invalid path.')
-    // the text target is the search deep link's address half (issue #56): the
-    // main side reveals the first match after the file opens
-    await ipcRenderer.invoke(HOME_CHANNELS.openPath, path, opts?.text)
+    // Forward text (issue #56) and/or 1-based PDF page (#3228) deep-link targets.
+    if (opts?.page !== undefined) {
+      await ipcRenderer.invoke(HOME_CHANNELS.openPath, path, {
+        ...(opts.text ? { text: opts.text } : {}),
+        page: opts.page,
+      })
+    } else {
+      await ipcRenderer.invoke(HOME_CHANNELS.openPath, path, opts?.text)
+    }
   },
   async browse() {
     await ipcRenderer.invoke(HOME_CHANNELS.browse)

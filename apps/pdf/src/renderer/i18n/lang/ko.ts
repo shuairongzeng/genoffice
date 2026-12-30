@@ -452,4 +452,16 @@ export const ko = {
   drawCaret: '캐럿',
   exportImagesJpg: 'JPG로 내보내기',
   exportImagesAllJpg: '모든 페이지를 각각 JPG로 내보내기',
+  aiScopeOnly: '선택 영역만',
+  aiScopeOnlyOnTitle:
+    '선택 영역만 켜짐: 선택한 내용만 보내며 문서의 나머지 부분과 이전 메시지는 보내지 않고, 선택한 부분만 변경할 수 있습니다',
+  aiScopeOnlyOffTitle:
+    '선택한 내용만 보내기: 문서의 나머지 부분과 이전 메시지는 제외하고, 변경은 선택 영역 안에서만 합니다',
+  aiScopeOnlyQuote: '선택 영역만: {words}단어',
+  aiSumScopeBlocked: '적용 안 됨: 선택 영역 밖',
+  aiRegionTool: 'AI용 영역 선택',
+  aiRegionToolTip:
+    '페이지에서 사각형을 드래그해 그 안의 내용을 AI에 전달합니다. 스캔한 페이지는 이미지로 보냅니다',
+  aiRegionChip: '{page}페이지의 영역',
+  aiRegionPicture: ' (이미지)',
 }

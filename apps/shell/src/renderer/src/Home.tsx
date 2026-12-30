@@ -3981,8 +3981,13 @@ export function Home() {
       >
         <KbAskPanel
           petId={petPrefs.petId}
-          onOpenPath={(path, text) =>
-            void window.aiOffice.openPath(path, text ? { text } : undefined)
+          onOpenPath={(path, text, page) =>
+            void window.aiOffice.openPath(
+              path,
+              text || page !== undefined
+                ? { ...(text ? { text } : {}), ...(page !== undefined ? { page } : {}) }
+                : undefined,
+            )
           }
           onGoToRecents={() => changeView('recent')}
           onOpenModelSettings={() => setSettingsRequest({ section: 'aiModel' })}

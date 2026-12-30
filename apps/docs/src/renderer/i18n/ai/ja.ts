@@ -215,4 +215,11 @@ export const ja = {
   aiMindMapToggleLayout: 'レイアウトを切り替え',
   aiMindMapLayoutTopDown: '上から下のレイアウトに切り替える',
   aiMindMapLayoutLeftRight: '左右のレイアウトに切り替える',
+  aiScopeOnly: '選択範囲のみ',
+  aiScopeOnlyOnTitle:
+    '選択範囲のみ: 選択範囲だけを送信し、文書の他の部分やこれまでのメッセージは含めません。変更できるのも選択範囲だけです',
+  aiScopeOnlyOffTitle:
+    '選択範囲だけを送信: 文書の他の部分やこれまでのメッセージは含めず、変更は選択範囲内に限られます',
+  aiScopeOnlyQuote: '選択範囲のみ: {words} 語',
+  aiSumScopeBlocked: '未適用: 選択範囲外',
 } satisfies Record<keyof typeof zh, string>
