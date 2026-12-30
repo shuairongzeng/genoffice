@@ -46,6 +46,10 @@ import {
   type ButlerMicCaptureHandle,
   type ButlerSpeechState,
 } from './butler-voice'
+import {
+  createVoiceDiagnosticsRunner,
+  type VoiceDiagnosticsReport,
+} from './butler-voice-diagnostics'
 import { acceleratorFromKeyEvent, formatHotkeyParts, hotkeyPresets } from './hotkey-recorder'
 import { useI18n, type TFunc } from './locale'
 import './butler-settings.css'
@@ -245,6 +249,11 @@ export function ButlerSettingsPane({ t }: { t: TFunc }): React.JSX.Element {
   const [probedTtsModels, setProbedTtsModels] = useState<string[]>([])
   const [probedVoices, setProbedVoices] = useState<string[]>([])
 
+  const [diagRunning, setDiagRunning] = useState(false)
+  const [diagReport, setDiagReport] = useState<VoiceDiagnosticsReport | null>(null)
+  const diagAbortRef = useRef<AbortController | null>(null)
+  const diagInFlightRef = useRef(false)
+
   const [cloneState, setCloneState] = useState<ButlerVoiceCloneState | null>(null)
   const [cloneRecording, setCloneRecording] = useState(false)
   const [cloneRecordLevel, setCloneRecordLevel] = useState(0)
@@ -346,6 +355,8 @@ export function ButlerSettingsPane({ t }: { t: TFunc }): React.JSX.Element {
       offButler?.()
       offVoiceConfig?.()
       offSpeech()
+      diagAbortRef.current?.abort()
+      diagAbortRef.current = null
       clearCloneTimer()
       cloneMicHandleRef.current?.stop(false)
       cloneMicHandleRef.current = null
@@ -601,6 +612,95 @@ export function ButlerSettingsPane({ t }: { t: TFunc }): React.JSX.Element {
     },
     [commitVoiceConfig, probingTarget],
   )
+
+  const handleRunDiagnostics = useCallback(async () => {
+    if (diagInFlightRef.current) return
+    const api = typeof window !== 'undefined' ? window.aiOffice : undefined
+    if (typeof api?.butlerVoiceProbe !== 'function') return
+
+    // Flush any uncommitted endpoint/key drafts before running diagnostics.
+    const drafts = voiceDraftsRef.current
+    const pendingPatch: ButlerVoiceConfigPatch = {}
+    const nextDrafts: VoiceTextDrafts = { ...drafts }
+    for (const field of [
+      'baseUrl',
+      'apiKey',
+      'sttBaseUrl',
+      'sttApiKey',
+      'ttsBaseUrl',
+      'ttsApiKey',
+      'ttsModel',
+      'ttsVoice',
+    ] as const) {
+      if (drafts[field] !== null) {
+        ;(pendingPatch as Record<string, unknown>)[field] = drafts[field]
+        nextDrafts[field] = null
+      }
+    }
+    if (Object.keys(pendingPatch).length > 0) {
+      voiceDraftsRef.current = nextDrafts
+      setVoiceDrafts(nextDrafts)
+      commitVoiceConfig(pendingPatch)
+    }
+
+    diagInFlightRef.current = true
+    setDiagRunning(true)
+    const abortCtrl = new AbortController()
+    diagAbortRef.current = abortCtrl
+
+    let tempAudioCtx: AudioContext | null = null
+    const runner = createVoiceDiagnosticsRunner({
+      probe: (req) => api.butlerVoiceProbe!(req),
+      startTts:
+        typeof api.butlerVoiceTtsStart === 'function'
+          ? (req) => api.butlerVoiceTtsStart!(req)
+          : undefined,
+      stopTts:
+        typeof api.butlerVoiceTtsStop === 'function'
+          ? (id) => api.butlerVoiceTtsStop!(id)
+          : undefined,
+      onTtsEvent:
+        typeof api.onButlerVoiceTtsEvent === 'function'
+          ? (handler) => api.onButlerVoiceTtsEvent!(handler)
+          : undefined,
+      decodeAudioData: async (data) => {
+        const Ctor = (
+          window as unknown as {
+            AudioContext?: typeof AudioContext
+            webkitAudioContext?: typeof AudioContext
+          }
+        ).AudioContext ??
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+        if (!Ctor) throw new Error('AudioContext unavailable')
+        tempAudioCtx = new Ctor()
+        try {
+          return await tempAudioCtx.decodeAudioData(data)
+        } finally {
+          void tempAudioCtx.close().catch(() => {})
+          tempAudioCtx = null
+        }
+      },
+      listSystemVoices: () => listVoices(),
+    })
+
+    try {
+      const report = await runner.run(voiceConfigRef.current, { signal: abortCtrl.signal })
+      if (aliveRef.current) {
+        setDiagReport(report)
+      }
+    } finally {
+      if (tempAudioCtx) {
+        void (tempAudioCtx as AudioContext).close().catch(() => {})
+      }
+      if (diagAbortRef.current === abortCtrl) {
+        diagAbortRef.current = null
+      }
+      diagInFlightRef.current = false
+      if (aliveRef.current) {
+        setDiagRunning(false)
+      }
+    }
+  }, [commitVoiceConfig])
 
   const applyVoicePreset = useCallback(
     (presetId: ButlerVoicePresetId) => {
@@ -1812,6 +1912,83 @@ export function ButlerSettingsPane({ t }: { t: TFunc }): React.JSX.Element {
             />
           </div>
         )}
+
+        <div className="butler-voice-diag-card" data-testid="butler-voice-diag-panel">
+          <div className="butler-voice-diag-header">
+            <span className="butler-voice-diag-title">{t('setButlerVoiceDiagTitle')}</span>
+            <div className="butler-voice-diag-actions">
+              {diagReport?.ttfaMs !== null && diagReport?.ttfaMs !== undefined && (
+                <span className="butler-voice-diag-ttfa">
+                  {t('setButlerVoiceDiagTtfa', { ms: diagReport.ttfaMs })}
+                </span>
+              )}
+              <button
+                type="button"
+                className="set-btn"
+                data-testid="butler-voice-diag-run-btn"
+                disabled={diagRunning}
+                onClick={() => void handleRunDiagnostics()}
+              >
+                {diagRunning ? t('setButlerVoiceDiagRunning') : t('setButlerVoiceDiagRun')}
+              </button>
+            </div>
+          </div>
+
+          {diagReport && (
+            <ul className="butler-voice-diag-list" data-testid="butler-voice-diag-list">
+              {diagReport.checks.map((item) => {
+                const labelKey =
+                  item.id === 'stt'
+                    ? 'setButlerVoiceDiagStt'
+                    : item.id === 'tts'
+                      ? 'setButlerVoiceDiagTts'
+                      : item.id === 'decode'
+                        ? 'setButlerVoiceDiagDecode'
+                        : 'setButlerVoiceDiagFallback'
+                const badgeKey =
+                  item.status === 'pass'
+                    ? 'setButlerVoiceDiagPass'
+                    : item.status === 'warn'
+                      ? 'setButlerVoiceDiagWarn'
+                      : item.status === 'fail'
+                        ? 'setButlerVoiceDiagFail'
+                        : 'setButlerVoiceDiagSkip'
+                const metaParts: string[] = []
+                if (item.httpStatus !== undefined) metaParts.push(`HTTP ${item.httpStatus}`)
+                if (item.latencyMs !== null) metaParts.push(`${item.latencyMs}ms`)
+                if (item.contentType) metaParts.push(item.contentType)
+                const detailText =
+                  item.id === 'fallback' &&
+                  (voiceConfig.fallbackToSystem || voiceConfig.provider === 'system')
+                    ? diagReport.systemVoiceCount > 0 || item.status !== 'fail'
+                      ? t('setButlerVoiceDiagFallbackReady', { count: diagReport.systemVoiceCount })
+                      : t('setButlerVoiceDiagFallbackMissing')
+                    : item.detail
+                return (
+                  <li
+                    key={item.id}
+                    className="butler-voice-diag-item"
+                    data-testid={`butler-voice-diag-item-${item.id}`}
+                    data-status={item.status}
+                  >
+                    <div className="butler-voice-diag-item-main">
+                      <span className={`butler-voice-diag-badge is-${item.status}`}>
+                        {t(badgeKey)}
+                      </span>
+                      <span className="butler-voice-diag-label">{t(labelKey)}</span>
+                      <span className="butler-voice-diag-detail" title={detailText}>
+                        {detailText}
+                      </span>
+                    </div>
+                    {metaParts.length > 0 && (
+                      <span className="butler-voice-diag-meta">{metaParts.join(' · ')}</span>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
 
         <div className="set-field">
           <div className="set-field-text">

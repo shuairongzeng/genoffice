@@ -834,4 +834,61 @@ describe('registerButlerIpc voice & wake channels', () => {
     expect(showHud).toHaveBeenCalledTimes(1)
     expect(submit).toHaveBeenCalledWith('打开设置')
   })
+
+  it('bounds concurrent prefetch TTS runs to 2 and redacts API keys in probe/TTS errors', async () => {
+    const aborts: string[] = []
+    const fetchMock = vi.fn((input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/models')) {
+        return Promise.resolve(
+          new Response('unauthorized Bearer sk-super-secret-1234567890', {
+            status: 401,
+            headers: { 'Content-Type': 'text/plain' },
+          }),
+        )
+      }
+      const body = JSON.parse(String(init?.body)) as { input: string }
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          aborts.push(body.input)
+          reject(new DOMException('Aborted', 'AbortError'))
+        })
+      })
+    })
+
+    const svc = createButlerVoiceService({
+      settingsPath: () => settingsPath,
+      cloneStorePath: () => clonePath,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    })
+
+    writeButlerVoiceConfig(settingsPath, {
+      provider: 'openai',
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: 'sk-super-secret-1234567890',
+    })
+
+    const probeRes = await svc.probe({ target: 'stt' })
+    expect(probeRes.ok).toBe(false)
+    expect(probeRes.httpStatus).toBe(401)
+    expect(probeRes.contentType).toBe('text/plain')
+    expect(probeRes.error).not.toContain('sk-super-secret-1234567890')
+    expect(probeRes.error).toContain('[REDACTED]')
+
+    await svc.startTts({ requestId: 'p-1', text: 's1', allowConcurrent: true }, () => {})
+    await new Promise((r) => setTimeout(r, 10))
+    await svc.startTts({ requestId: 'p-2', text: 's2', allowConcurrent: true }, () => {})
+    await new Promise((r) => setTimeout(r, 10))
+    expect(aborts).toEqual([])
+
+    // Starting a 3rd concurrent run evicts the oldest (p-1).
+    await svc.startTts({ requestId: 'p-3', text: 's3', allowConcurrent: true }, () => {})
+    await new Promise((r) => setTimeout(r, 10))
+    expect(aborts).toEqual(['s1'])
+
+    // stopTts() with no id aborts all remaining active runs (p-2 and p-3).
+    svc.stopTts()
+    await new Promise((r) => setTimeout(r, 10))
+    expect(aborts.sort()).toEqual(['s1', 's2', 's3'])
+  })
 })

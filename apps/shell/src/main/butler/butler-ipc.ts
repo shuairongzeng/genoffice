@@ -166,6 +166,9 @@ function parseTtsStartRequest(raw: unknown): ButlerTtsStartRequest {
   if (raw.instructions !== undefined && typeof raw.instructions !== 'string') {
     throw new Error('Invalid butler voice TTS instructions')
   }
+  if (raw.allowConcurrent !== undefined && typeof raw.allowConcurrent !== 'boolean') {
+    throw new Error('Invalid butler voice TTS allowConcurrent')
+  }
   if (raw.configOverride !== undefined && !isPlainObject(raw.configOverride)) {
     throw new Error('Invalid butler voice TTS configOverride')
   }
@@ -175,6 +178,7 @@ function parseTtsStartRequest(raw: unknown): ButlerTtsStartRequest {
     ...(raw.voice !== undefined ? { voice: raw.voice } : {}),
     ...(raw.speed !== undefined ? { speed: raw.speed } : {}),
     ...(raw.instructions !== undefined ? { instructions: raw.instructions } : {}),
+    ...(raw.allowConcurrent !== undefined ? { allowConcurrent: raw.allowConcurrent } : {}),
     ...(raw.configOverride !== undefined
       ? { configOverride: raw.configOverride as ButlerVoiceConfigPatch }
       : {}),

@@ -17,17 +17,18 @@ import {
 import type { HomeApi } from '../../shared/home-api'
 import {
   AdaptiveVadDetector,
+  BargeInDetector,
   TARGET_AUDIO_SAMPLE_RATE,
-  createStreamingRawPcm16Parser,
-  createStreamingWavParser,
-  detectAudioStreamMode,
   downsampleTo24kMono,
   encodePcm16ToWav,
   sanitizeSpeechText,
-  splitSpeechSentences,
-  type DetectedAudioStreamMode,
-  type StreamingWavParser,
 } from './butler-audio-dsp'
+import {
+  ButlerStreamingTtsQueue,
+  type ButlerTtsStreamMetrics,
+} from './butler-voice-stream'
+
+export type { ButlerTtsStreamMetrics } from './butler-voice-stream'
 
 export interface ButlerVoiceCandidate {
   readonly name: string
@@ -46,7 +47,19 @@ export interface ButlerSmartSpeakOptions {
   readonly langTag: string
   readonly sourceId?: string
   readonly enqueue?: boolean
+  readonly prefetchConcurrency?: 1 | 2
   readonly configOverride?: Partial<ButlerVoiceConfig>
+}
+
+export type ButlerBargeInReason = 'speech' | 'escape' | 'hangup' | 'manual'
+
+export interface ButlerMicBargeInOptions {
+  readonly enabled: boolean
+  readonly echoCooldownMs?: number
+  readonly retriggerCooldownMs?: number
+  readonly minRmsThreshold?: number
+  readonly consecutiveFrames?: number
+  readonly onBargeIn?: (reason: ButlerBargeInReason) => void
 }
 
 export interface ButlerMicCaptureOptions {
@@ -55,10 +68,23 @@ export interface ButlerMicCaptureOptions {
   readonly continuous?: boolean
   readonly bandpassHumanVoice?: boolean
   readonly shouldSuppress?: () => boolean
+  readonly bargeIn?: ButlerMicBargeInOptions
   readonly onVoiceActivity?: (speaking: boolean) => void
   readonly onLevel?: (level: number) => void
   readonly onSpeechSegment: (wavBytes: Uint8Array) => void
   readonly onError?: (err: string) => void
+}
+
+export interface ButlerVoiceDebugState {
+  readonly speaking: boolean
+  readonly queueBusy: boolean
+  readonly queueLength: number
+  readonly activeSourceCount: number
+  readonly activeStreamRequests: number
+  readonly activeMicHandles: number
+  readonly hasPlaybackContext: boolean
+  readonly echoGuardActive: boolean
+  readonly activeSpeechToken: number
 }
 
 export interface ButlerMicCaptureHandle {
@@ -190,11 +216,14 @@ let sharedPlaybackCtx: AudioContext | null = null
 let activeSpeechToken = 0
 let activeRequestId: string | null = null
 let activeAbortCallback: (() => void) | null = null
+let activeStreamQueue: ButlerStreamingTtsQueue | null = null
+let lastTtsMetrics: ButlerTtsStreamMetrics | null = null
+let activeMicHandleCount = 0
 const activeAudioSources = new Set<AudioBufferSourceNode>()
 let currentSpeechState: ButlerSpeechState = { speaking: false, sourceId: null }
 let echoGuardUntilMs = 0
-let requestCounter = 0
 const speechListeners = new Set<(state: ButlerSpeechState) => void>()
+const bargeInListeners = new Set<(reason: ButlerBargeInReason) => void>()
 interface QueuedSpeechItem {
   readonly clean: string
   readonly opts: ButlerSmartSpeakOptions
@@ -276,6 +305,36 @@ export function subscribeButlerSpeechState(
   }
 }
 
+/** Subscribe to barge-in interruptions triggered by speech, Escape, hangup, or manual stop. */
+export function subscribeButlerBargeIn(
+  listener: (reason: ButlerBargeInReason) => void,
+): () => void {
+  bargeInListeners.add(listener)
+  return () => {
+    bargeInListeners.delete(listener)
+  }
+}
+
+/** Return telemetry metrics (including real TTFA) from the latest streaming TTS utterance. */
+export function getLastButlerTtsMetrics(): ButlerTtsStreamMetrics | null {
+  return lastTtsMetrics
+}
+
+/** Inspect active audio/timer/handle counts for leak diagnostics and tests. */
+export function getButlerVoiceDebugState(): ButlerVoiceDebugState {
+  return {
+    speaking: currentSpeechState.speaking,
+    queueBusy: isButlerSpeechQueueBusy(),
+    queueLength: pendingSpeechQueue.length,
+    activeSourceCount: activeAudioSources.size,
+    activeStreamRequests: activeStreamQueue?.getActiveCount() ?? 0,
+    activeMicHandles: activeMicHandleCount,
+    hasPlaybackContext: sharedPlaybackCtx !== null && sharedPlaybackCtx.state !== 'closed',
+    echoGuardActive: Date.now() < echoGuardUntilMs,
+    activeSpeechToken,
+  }
+}
+
 /** True while TTS is actively speaking or within the post-playback Echo-Guard tail. */
 export function isButlerSpeakingOrEchoGuard(): boolean {
   return currentSpeechState.speaking || Date.now() < echoGuardUntilMs
@@ -310,10 +369,22 @@ function drainSpeechQueue(): void {
   }
 }
 
-function stopSpeechInternal(options: { applyEchoGuard: boolean; notifyArbitration: boolean }): void {
+function stopSpeechInternal(options: {
+  applyEchoGuard: boolean
+  clearEchoGuard?: boolean
+  notifyArbitration: boolean
+}): void {
   activeSpeechToken += 1
   activeQueueToken = 0
   drainSpeechQueue()
+
+  if (activeStreamQueue) {
+    try {
+      activeStreamQueue.cancel()
+    } catch {
+      // Ignore stream queue cancel errors.
+    }
+  }
 
   const reqId = activeRequestId
   activeRequestId = null
@@ -346,7 +417,9 @@ function stopSpeechInternal(options: { applyEchoGuard: boolean; notifyArbitratio
   }
 
   const wasSpeaking = currentSpeechState.speaking
-  if (wasSpeaking && options.applyEchoGuard) {
+  if (options.clearEchoGuard) {
+    echoGuardUntilMs = 0
+  } else if (wasSpeaking && options.applyEchoGuard) {
     echoGuardUntilMs = Math.max(echoGuardUntilMs, Date.now() + BARGE_IN_ECHO_GUARD_MS)
   }
   setSpeechState({ speaking: false, sourceId: null })
@@ -361,13 +434,47 @@ function stopSpeechInternal(options: { applyEchoGuard: boolean; notifyArbitratio
 }
 
 /**
+ * Interrupt active TTS immediately for user barge-in (speech spike, Escape,
+ * hangup, or manual stop). Clears the echo-guard window on speech barge-in so
+ * microphone frames immediately flow into STT without clipping opening syllables.
+ */
+export function bargeInButlerSpeech(reason: ButlerBargeInReason = 'speech'): boolean {
+  ensureGlobalTtsStopSubscription()
+  const wasBusy =
+    currentSpeechState.speaking ||
+    pendingSpeechQueue.length > 0 ||
+    (activeStreamQueue?.getActiveCount() ?? 0) > 0 ||
+    activeRequestId !== null
+  stopSpeechInternal({
+    applyEchoGuard: reason !== 'speech',
+    clearEchoGuard: reason === 'speech',
+    notifyArbitration: true,
+  })
+  try {
+    void getAiOfficeApi()?.butlerVoiceTtsStop?.()
+  } catch {
+    // Best-effort cross-window stop.
+  }
+  if (wasBusy) {
+    for (const listener of [...bargeInListeners]) {
+      try {
+        listener(reason)
+      } catch {
+        // Never let a subscriber error break barge-in recovery.
+      }
+    }
+  }
+  return wasBusy
+}
+
+/**
  * Stop any active streaming or system TTS playback immediately and clear speech
  * state while applying a brief Echo-Guard tail when interrupting active speech.
  * Also notifies main when stopping playback initiated by another renderer window.
  */
 export function stopButlerSpeech(): void {
   ensureGlobalTtsStopSubscription()
-  const hadActiveReq = activeRequestId !== null
+  const hadActiveReq = activeRequestId !== null || (activeStreamQueue?.getActiveCount() ?? 0) > 0
   stopSpeechInternal({ applyEchoGuard: true, notifyArbitration: true })
   if (!hadActiveReq) {
     try {
@@ -442,29 +549,6 @@ function speakWithSystemAsync(
   })
 }
 
-async function waitForAudioDrain(
-  audioCtx: AudioContext | null,
-  endTimeSec: number,
-  token: number,
-): Promise<void> {
-  if (!audioCtx || token !== activeSpeechToken) return
-  const remainingSec = endTimeSec - audioCtx.currentTime
-  if (remainingSec <= 0.01) return
-
-  await new Promise<void>((resolve) => {
-    let settled = false
-    const finish = (): void => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      if (activeAbortCallback === finish) activeAbortCallback = null
-      resolve()
-    }
-    activeAbortCallback = finish
-    const timer = setTimeout(finish, Math.ceil(remainingSec * 1000) + 20)
-  })
-}
-
 async function playSingleUtterance(
   clean: string,
   opts: ButlerSmartSpeakOptions,
@@ -484,6 +568,7 @@ async function playSingleUtterance(
     typeof api?.onButlerVoiceTtsEvent === 'function'
 
   if (!canUseRemoteTts) {
+    const startAt = Date.now()
     await speakWithSystemAsync(
       clean,
       {
@@ -493,276 +578,72 @@ async function playSingleUtterance(
       },
       myToken,
     )
+    lastTtsMetrics = {
+      generation: myToken,
+      startAtMs: startAt,
+      firstChunkAtMs: null,
+      firstAudioAtMs: Date.now(),
+      completedAtMs: myToken === activeSpeechToken ? Date.now() : null,
+      ttfaMs: Math.max(0, Date.now() - startAt),
+      firstChunkLatencyMs: null,
+      sentenceCount: 1,
+      prefetchedCount: 0,
+      remoteSentencesSucceeded: 0,
+      fallbackTriggered: false,
+      aborted: myToken !== activeSpeechToken,
+      mode: 'system',
+      sentences: [clean],
+    }
     return myToken === activeSpeechToken
   }
 
-  const sentences = splitSpeechSentences(clean)
-  if (sentences.length === 0) return myToken === activeSpeechToken
-
   const rate = clampVoiceRate(opts.prefs.voiceRate)
-  const audioCtx = getOrCreatePlaybackAudioContext()
-  let nextStartTime = audioCtx ? audioCtx.currentTime + 0.02 : 0
-  let scheduledAnyAudio = false
-
-  const scheduleBuffer = (audioBuffer: AudioBuffer): boolean => {
-    if (!audioCtx || audioBuffer.duration <= 0) return false
-    try {
-      const source = audioCtx.createBufferSource()
-      source.buffer = audioBuffer
-      source.connect(audioCtx.destination)
+  const queue = new ButlerStreamingTtsQueue({
+    startTts: (req) => api!.butlerVoiceTtsStart!(req),
+    stopTts: (requestId) => api!.butlerVoiceTtsStop?.(requestId),
+    onTtsEvent: (handler) => api!.onButlerVoiceTtsEvent!(handler),
+    getAudioContext: () => getOrCreatePlaybackAudioContext(),
+    speakSystemFallback: (text, isCurrentGen) => {
+      if (!isCurrentGen() || myToken !== activeSpeechToken) return Promise.resolve()
+      return speakWithSystemAsync(
+        text,
+        {
+          rate: opts.prefs.voiceRate,
+          voiceName: opts.prefs.voiceName,
+          langTag: opts.langTag,
+        },
+        myToken,
+      )
+    },
+    onAudioSourceCreated: (source) => {
       activeAudioSources.add(source)
-      source.onended = () => {
-        activeAudioSources.delete(source)
-      }
+    },
+    onAudioSourceEnded: (source) => {
+      activeAudioSources.delete(source)
+    },
+    onMetrics: (metrics) => {
+      lastTtsMetrics = metrics
+    },
+  })
+  activeStreamQueue?.cancel()
+  activeStreamQueue = queue
 
-      const startAt = Math.max(audioCtx.currentTime + 0.005, nextStartTime)
-      source.start(startAt)
-      nextStartTime = startAt + audioBuffer.duration
-      scheduledAnyAudio = true
-      return true
-    } catch {
-      return false
-    }
+  const result = await queue.run({
+    text: clean,
+    voice: effectiveConfig.ttsVoice,
+    speed: rate,
+    instructions: effectiveConfig.ttsInstructions || undefined,
+    ttsFormat: effectiveConfig.ttsFormat,
+    configOverride: opts.configOverride,
+    fallbackToSystem: effectiveConfig.fallbackToSystem,
+    prefetchConcurrency: opts.prefetchConcurrency ?? 2,
+    isStale: () => myToken !== activeSpeechToken,
+  })
+
+  if (activeStreamQueue === queue) {
+    activeStreamQueue = null
   }
-
-  const schedulePcmSamples = (samples: Float32Array, sampleRate: number): boolean => {
-    if (!audioCtx || samples.length === 0) return false
-    try {
-      const audioBuffer = audioCtx.createBuffer(1, samples.length, sampleRate)
-      audioBuffer.getChannelData(0).set(samples)
-      return scheduleBuffer(audioBuffer)
-    } catch {
-      return false
-    }
-  }
-
-  const mergeByteChunks = (chunks: readonly Uint8Array[]): Uint8Array => {
-    let total = 0
-    for (const c of chunks) total += c.byteLength
-    const merged = new Uint8Array(total)
-    let offset = 0
-    for (const c of chunks) {
-      merged.set(c, offset)
-      offset += c.byteLength
-    }
-    return merged
-  }
-
-  for (let idx = 0; idx < sentences.length; idx += 1) {
-    if (myToken !== activeSpeechToken) return false
-
-    const sentence = sentences[idx]!
-    const reqId = `butler-tts-${Date.now()}-${++requestCounter}`
-    activeRequestId = reqId
-
-    let sentenceScheduledAudio = false
-
-    const streamResult = await new Promise<{
-      ok: boolean
-      fallbackSystem: boolean
-    }>((resolve) => {
-      let settled = false
-      let unsub: (() => void) | null = null
-      let detectedMode: DetectedAudioStreamMode | null = null
-      let parser: StreamingWavParser | null = null
-      let streamContentType: string | undefined
-      let streamFormat: string | undefined = effectiveConfig.ttsFormat
-      const probeChunks: Uint8Array[] = []
-      let probeLength = 0
-      const encodedChunks: Uint8Array[] = []
-
-      const finish = (outcome: { ok: boolean; fallbackSystem: boolean }): void => {
-        if (settled) return
-        settled = true
-        if (activeAbortCallback === abortHandler) activeAbortCallback = null
-        if (activeRequestId === reqId) activeRequestId = null
-        try {
-          unsub?.()
-        } catch {
-          // Ignore unsubscribe failures.
-        }
-        resolve(outcome)
-      }
-
-      const abortHandler = (): void => {
-        finish({ ok: false, fallbackSystem: false })
-      }
-      activeAbortCallback = abortHandler
-
-      const commitMode = (initialBytes: Uint8Array): void => {
-        detectedMode = detectAudioStreamMode(initialBytes, streamContentType, streamFormat)
-        if (detectedMode === 'wav-pcm16') {
-          parser = createStreamingWavParser()
-          const decoded = parser.push(initialBytes)
-          if (decoded && schedulePcmSamples(decoded.samples, decoded.sampleRate)) {
-            sentenceScheduledAudio = true
-          }
-        } else if (detectedMode === 'pcm16-raw') {
-          parser = createStreamingRawPcm16Parser(TARGET_AUDIO_SAMPLE_RATE)
-          const decoded = parser.push(initialBytes)
-          if (decoded && schedulePcmSamples(decoded.samples, decoded.sampleRate)) {
-            sentenceScheduledAudio = true
-          }
-        } else {
-          encodedChunks.push(initialBytes)
-        }
-      }
-
-      unsub = api!.onButlerVoiceTtsEvent!((event) => {
-        if (event.requestId !== reqId) return
-        if (myToken !== activeSpeechToken) {
-          finish({ ok: false, fallbackSystem: false })
-          return
-        }
-
-        if (event.type === 'chunk' && event.chunk) {
-          if (event.contentType) streamContentType = event.contentType
-          if (event.format) streamFormat = event.format
-
-          if (detectedMode === null) {
-            probeChunks.push(event.chunk)
-            probeLength += event.chunk.byteLength
-
-            const mergedHead = probeChunks.length === 1 ? event.chunk : mergeByteChunks(probeChunks)
-            const mayBeWav =
-              mergedHead.length >= 4
-                ? mergedHead[0] === 0x52 &&
-                  mergedHead[1] === 0x49 &&
-                  mergedHead[2] === 0x46 &&
-                  mergedHead[3] === 0x46
-                : streamFormat === 'wav' || (streamContentType ?? '').toLowerCase().includes('wav')
-
-            if (!mayBeWav && probeLength >= 4) {
-              probeChunks.length = 0
-              probeLength = 0
-              commitMode(mergedHead)
-            } else if (probeLength >= 44) {
-              probeChunks.length = 0
-              probeLength = 0
-              commitMode(mergedHead)
-            }
-            return
-          }
-
-          if (detectedMode === 'encoded') {
-            encodedChunks.push(event.chunk)
-            return
-          }
-
-          const decoded = parser?.push(event.chunk)
-          if (decoded && schedulePcmSamples(decoded.samples, decoded.sampleRate)) {
-            sentenceScheduledAudio = true
-          }
-          return
-        }
-
-        if (event.type === 'done') {
-          if (detectedMode === null && probeLength > 0) {
-            const remainingHead = mergeByteChunks(probeChunks)
-            probeChunks.length = 0
-            probeLength = 0
-            commitMode(remainingHead)
-          }
-
-          if (detectedMode === 'encoded' && encodedChunks.length > 0) {
-            const fullEncoded = mergeByteChunks(encodedChunks)
-            encodedChunks.length = 0
-            if (audioCtx && typeof audioCtx.decodeAudioData === 'function') {
-              void audioCtx
-                .decodeAudioData(fullEncoded.slice().buffer)
-                .then((audioBuffer) => {
-                  if (myToken !== activeSpeechToken) {
-                    finish({ ok: false, fallbackSystem: false })
-                    return
-                  }
-                  if (scheduleBuffer(audioBuffer)) {
-                    sentenceScheduledAudio = true
-                  }
-                  finish({ ok: true, fallbackSystem: false })
-                })
-                .catch(() => {
-                  finish({ ok: false, fallbackSystem: effectiveConfig.fallbackToSystem })
-                })
-              return
-            }
-            finish({ ok: false, fallbackSystem: effectiveConfig.fallbackToSystem })
-            return
-          }
-
-          finish({ ok: true, fallbackSystem: false })
-          return
-        }
-
-        if (event.type === 'error') {
-          finish({
-            ok: false,
-            fallbackSystem: event.fallbackSystem === true || effectiveConfig.fallbackToSystem,
-          })
-        }
-      })
-
-      void api!
-        .butlerVoiceTtsStart!({
-          requestId: reqId,
-          text: sentence,
-          voice: effectiveConfig.ttsVoice,
-          speed: rate,
-          instructions: effectiveConfig.ttsInstructions || undefined,
-          configOverride: opts.configOverride,
-        })
-        .then((startRes) => {
-          if (myToken !== activeSpeechToken) {
-            void api?.butlerVoiceTtsStop?.(reqId)
-            finish({ ok: false, fallbackSystem: false })
-            return
-          }
-          if (!startRes.ok) {
-            finish({
-              ok: false,
-              fallbackSystem: startRes.fallbackSystem === true || effectiveConfig.fallbackToSystem,
-            })
-          }
-        })
-        .catch(() => {
-          finish({
-            ok: false,
-            fallbackSystem: effectiveConfig.fallbackToSystem,
-          })
-        })
-    })
-
-    if (myToken !== activeSpeechToken) return false
-
-    if (!streamResult.ok) {
-      if (streamResult.fallbackSystem && effectiveConfig.fallbackToSystem) {
-        if (scheduledAnyAudio && audioCtx) {
-          await waitForAudioDrain(audioCtx, nextStartTime, myToken)
-        }
-        if (myToken !== activeSpeechToken) return false
-        const remainingText = sentenceScheduledAudio
-          ? sentences.slice(idx + 1).join(' ')
-          : sentences.slice(idx).join(' ')
-        if (remainingText.trim()) {
-          await speakWithSystemAsync(
-            remainingText,
-            {
-              rate: opts.prefs.voiceRate,
-              voiceName: opts.prefs.voiceName,
-              langTag: opts.langTag,
-            },
-            myToken,
-          )
-        }
-        return myToken === activeSpeechToken
-      }
-      break
-    }
-  }
-
-  if (myToken === activeSpeechToken && scheduledAnyAudio && audioCtx) {
-    await waitForAudioDrain(audioCtx, nextStartTime, myToken)
-  }
-  return myToken === activeSpeechToken
+  return result.completed && myToken === activeSpeechToken
 }
 
 async function runSpeechQueueLoop(myToken: number): Promise<void> {
@@ -911,6 +792,7 @@ export function startButlerMicCapture(opts: ButlerMicCaptureOptions): ButlerMicC
   }
 
   let stopped = false
+  let cleaned = false
   let stream: MediaStream | null = null
   let captureCtx: AudioContext | null = null
   let sourceNode: MediaStreamAudioSourceNode | null = null
@@ -919,9 +801,23 @@ export function startButlerMicCapture(opts: ButlerMicCaptureOptions): ButlerMicC
   let processorNode: ScriptProcessorNode | null = null
   let silentGainNode: GainNode | null = null
   let vad: AdaptiveVadDetector | null = null
+  let wasSuppressed = false
+  const bargeInDetector = opts.bargeIn?.enabled
+    ? new BargeInDetector({
+        echoCooldownMs: opts.bargeIn.echoCooldownMs,
+        retriggerCooldownMs: opts.bargeIn.retriggerCooldownMs,
+        minRmsThreshold: opts.bargeIn.minRmsThreshold,
+        consecutiveFrames: opts.bargeIn.consecutiveFrames,
+      })
+    : null
+  activeMicHandleCount += 1
 
   const cleanup = (): void => {
+    if (cleaned) return
+    cleaned = true
     stopped = true
+    activeMicHandleCount = Math.max(0, activeMicHandleCount - 1)
+    bargeInDetector?.reset()
     if (processorNode) {
       try {
         processorNode.onaudioprocess = null
@@ -1026,14 +922,40 @@ export function startButlerMicCapture(opts: ButlerMicCaptureOptions): ButlerMicC
 
       processorNode.onaudioprocess = (event: AudioProcessingEvent) => {
         if (stopped || !vad) return
-        if (opts.shouldSuppress?.()) {
-          vad.pauseAndClear()
-          opts.onLevel?.(0)
-          opts.onVoiceActivity?.(false)
-          return
-        }
         const channelData = event.inputBuffer.getChannelData(0)
         const pcm24k = downsampleTo24kMono(channelData, inputSampleRate)
+        const suppressed = opts.shouldSuppress?.() === true
+
+        if (suppressed) {
+          if (!wasSuppressed) {
+            wasSuppressed = true
+            bargeInDetector?.notifyTtsStart(Date.now())
+          }
+          if (bargeInDetector) {
+            const evalRes = bargeInDetector.evaluate(pcm24k, Date.now())
+            if (evalRes.triggered) {
+              wasSuppressed = false
+              bargeInDetector.notifyTtsStop()
+              bargeInButlerSpeech('speech')
+              opts.bargeIn?.onBargeIn?.('speech')
+              // Fall through immediately so the opening syllable enters VAD unclipped.
+            } else {
+              vad.pauseAndClear()
+              opts.onLevel?.(0)
+              opts.onVoiceActivity?.(false)
+              return
+            }
+          } else {
+            vad.pauseAndClear()
+            opts.onLevel?.(0)
+            opts.onVoiceActivity?.(false)
+            return
+          }
+        } else if (wasSuppressed) {
+          wasSuppressed = false
+          bargeInDetector?.notifyTtsStop()
+        }
+
         const res = vad.pushFrame(pcm24k)
         opts.onVoiceActivity?.(res.speaking)
         opts.onLevel?.(Math.min(1, Math.max(0, res.rms * 5)))

@@ -39,6 +39,7 @@ const PROBE_TIMEOUT_MS = 5000
 const STT_TIMEOUT_MS = 20000
 const TTS_FIRST_BYTE_TIMEOUT_MS = 15000
 const TTS_TOTAL_TIMEOUT_MS = 45000
+const MAX_CONCURRENT_TTS_RUNS = 2
 
 interface CloneAudioRecord {
   readonly audioBase64: string
@@ -219,10 +220,25 @@ function readCloneRecord(cloneStorePath: string): CloneAudioRecord | null {
   }
 }
 
-function formatError(err: unknown): string {
-  if (err instanceof Error && err.message.trim().length > 0) return err.message
+function redactApiKeyText(input: string, apiKey?: string): string {
+  if (!input) return ''
+  let out = input
+  const trimmed = apiKey?.trim() ?? ''
+  if (trimmed.length >= 4) {
+    out = out.split(trimmed).join('[REDACTED]')
+  }
+  out = out.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1[REDACTED]')
+  out = out.replace(/\b(sk|gsk|pk|key)-[A-Za-z0-9_-]{8,}\b/gi, '$1-[REDACTED]')
+  out = out.replace(/([?&](?:api[_-]?key|key|token|access_token|secret)=)[^&\s]+/gi, '$1[REDACTED]')
+  return out
+}
+
+function formatError(err: unknown, apiKey?: string): string {
+  if (err instanceof Error && err.message.trim().length > 0) {
+    return redactApiKeyText(err.message, apiKey)
+  }
   const text = String(err ?? '').trim()
-  return text || 'Unknown error'
+  return redactApiKeyText(text || 'Unknown error', apiKey)
 }
 
 function normalizeHttpBaseUrl(rawUrl: string): string | null {
@@ -365,10 +381,10 @@ function extractWavBytesFromSttRequest(req: ButlerSttTranscribeRequest): Uint8Ar
   return null
 }
 
-async function readErrorBodySnippet(resp: Response): Promise<string> {
+async function readErrorBodySnippet(resp: Response, apiKey?: string): Promise<string> {
   try {
     const text = (await resp.text()).replace(/\s+/g, ' ').trim()
-    return text ? text.slice(0, 200) : ''
+    return text ? redactApiKeyText(text.slice(0, 200), apiKey) : ''
   } catch {
     return ''
   }
@@ -387,15 +403,24 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
   const sttQueue: QueuedSttJob[] = []
   let sttRunning = false
   let activeSttController: AbortController | null = null
-  let activeTts: ActiveTtsRun | null = null
+  const activeTtsRuns = new Map<string, ActiveTtsRun>()
 
   const stopActiveTts = (requestId?: string): void => {
-    if (!activeTts) return
-    if (requestId !== undefined && activeTts.requestId !== requestId) return
-    const target = activeTts
-    activeTts = null
-    target.abortReason = 'caller'
-    target.controller.abort()
+    if (activeTtsRuns.size === 0) return
+    if (requestId !== undefined) {
+      const target = activeTtsRuns.get(requestId)
+      if (!target) return
+      activeTtsRuns.delete(requestId)
+      target.abortReason = 'caller'
+      target.controller.abort()
+      return
+    }
+    const targets = [...activeTtsRuns.values()]
+    activeTtsRuns.clear()
+    for (const target of targets) {
+      target.abortReason = 'caller'
+      target.controller.abort()
+    }
   }
 
   const executeStt = async (req: ButlerSttTranscribeRequest): Promise<ButlerSttTranscribeResult> => {
@@ -446,7 +471,7 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
       const latencyMs = Math.max(0, Math.round(nowFn() - startedAt))
 
       if (!resp.ok) {
-        const detail = await readErrorBodySnippet(resp)
+        const detail = await readErrorBodySnippet(resp, sttEndpoint.apiKey)
         return {
           ok: false,
           text: '',
@@ -502,7 +527,9 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
         ok: false,
         text: '',
         latencyMs,
-        error: controller.signal.aborted ? 'STT request timed out or aborted' : formatError(err),
+        error: controller.signal.aborted
+          ? 'STT request timed out or aborted'
+          : formatError(err, sttEndpoint.apiKey),
       }
     } finally {
       clearTimeout(timer)
@@ -539,7 +566,7 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
   ): Promise<void> => {
     // Yield one microtask so `startTts` returns its initial result before emitting chunks.
     await Promise.resolve()
-    if (disposed || isTtsCallerAborted(run) || activeTts !== run) {
+    if (disposed || isTtsCallerAborted(run) || activeTtsRuns.get(run.requestId) !== run) {
       return
     }
 
@@ -569,7 +596,7 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
       if (disposed || isTtsCallerAborted(run)) return
 
       if (!resp.ok) {
-        const detail = await readErrorBodySnippet(resp)
+        const detail = await readErrorBodySnippet(resp, apiKey)
         throw new Error(detail ? `HTTP ${resp.status}: ${detail}` : `HTTP ${resp.status}`)
       }
 
@@ -623,7 +650,7 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
           ? 'TTS first-byte timeout'
           : run.abortReason === 'total-timeout'
             ? 'TTS total stream timeout'
-            : formatError(err)
+            : formatError(err, apiKey)
       emitEvent({
         requestId: run.requestId,
         type: 'error',
@@ -633,8 +660,8 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
     } finally {
       clearTimeout(firstByteTimer)
       clearTimeout(totalTimer)
-      if (activeTts === run) {
-        activeTts = null
+      if (activeTtsRuns.get(run.requestId) === run) {
+        activeTtsRuns.delete(run.requestId)
       }
     }
   }
@@ -782,11 +809,12 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
             voices: fallbackVoices,
             error: controller.signal.aborted
               ? 'Connection timed out'
-              : formatError(modelsSettled.reason),
+              : formatError(modelsSettled.reason, apiKey),
           }
         }
 
         const modelsResp = modelsSettled.value
+        const modelsContentType = modelsResp.headers.get('content-type')?.trim() || undefined
         if (!modelsResp.ok) {
           if (
             provider === 'openai' &&
@@ -795,16 +823,20 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
             return {
               ok: true,
               latencyMs,
+              httpStatus: modelsResp.status,
+              ...(modelsContentType ? { contentType: modelsContentType } : {}),
               sttModels: [],
               ttsModels: [],
               voices: [],
               note: 'models_endpoint_unsupported',
             }
           }
-          const detail = await readErrorBodySnippet(modelsResp)
+          const detail = await readErrorBodySnippet(modelsResp, apiKey)
           return {
             ok: false,
             latencyMs,
+            httpStatus: modelsResp.status,
+            ...(modelsContentType ? { contentType: modelsContentType } : {}),
             sttModels: [],
             ttsModels: [],
             voices: fallbackVoices,
@@ -833,6 +865,8 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
         return {
           ok: true,
           latencyMs,
+          httpStatus: modelsResp.status,
+          ...(modelsContentType ? { contentType: modelsContentType } : {}),
           sttModels,
           ttsModels,
           voices,
@@ -844,7 +878,9 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
           sttModels: [],
           ttsModels: [],
           voices: fallbackVoices,
-          error: controller.signal.aborted ? 'Connection timed out' : formatError(err),
+          error: controller.signal.aborted
+            ? 'Connection timed out'
+            : formatError(err, apiKey),
         }
       } finally {
         clearTimeout(timer)
@@ -903,8 +939,20 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
         return { ok: false, requestId: '', error: 'Missing requestId' }
       }
 
-      // Abort any active TTS stream immediately before validating or starting the new one.
-      stopActiveTts()
+      // Default legacy behavior aborts all existing TTS streams immediately.
+      // Prefetch requests opt in to bounded concurrent synthesis (max 2).
+      if (req.allowConcurrent === true) {
+        if (activeTtsRuns.has(requestId)) {
+          stopActiveTts(requestId)
+        }
+        while (activeTtsRuns.size >= MAX_CONCURRENT_TTS_RUNS) {
+          const oldestKey = activeTtsRuns.keys().next().value
+          if (!oldestKey) break
+          stopActiveTts(oldestKey)
+        }
+      } else {
+        stopActiveTts()
+      }
 
       if (disposed) {
         return { ok: false, requestId, error: 'Voice service is disposed' }
@@ -974,7 +1022,7 @@ export function createButlerVoiceService(deps: ButlerVoiceServiceDeps): ButlerVo
         controller: new AbortController(),
         abortReason: null,
       }
-      activeTts = run
+      activeTtsRuns.set(requestId, run)
       void pumpTtsStream(
         run,
         baseUrl,

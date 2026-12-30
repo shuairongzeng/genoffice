@@ -1801,6 +1801,14 @@ export function ButlerDeskView({
         continuous: false,
         silenceMs: voiceConfigRef.current.vadSilenceMs,
         shouldSuppress: () => isButlerSpeakingOrEchoGuard() || arbitrationRef.current.ttsSpeaking,
+        bargeIn: {
+          enabled: true,
+          onBargeIn: () => {
+            manualEntrySpeakRef.current = false
+            deskAwaitingReplyRef.current = false
+            clearDeskSpeechStartTimer()
+          },
+        },
         onVoiceActivity: (speaking) => {
           if (!aliveRef.current || !micListeningRef.current) return
           if (speaking) {
@@ -2235,8 +2243,31 @@ export function ButlerDeskView({
     [steerDrafts, steeringTaskIds],
   )
 
+  const handleDeskKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing) return
+      if (deskConvoActiveRef.current || micListeningRef.current) {
+        e.preventDefault()
+        handleHangupDeskLive()
+        return
+      }
+      if (isAnySpeaking) {
+        e.preventDefault()
+        manualEntrySpeakRef.current = false
+        deskAwaitingReplyRef.current = false
+        stopButlerSpeech()
+      }
+    },
+    [handleHangupDeskLive, isAnySpeaking],
+  )
+
   return (
-    <div className="butler-desk" ref={rootRef} data-testid="butler-desk-view">
+    <div
+      className="butler-desk"
+      ref={rootRef}
+      data-testid="butler-desk-view"
+      onKeyDown={handleDeskKeyDown}
+    >
       <header className="butler-desk-header">
         <div className="butler-desk-header-brand">
           <ReactorGlyph busy={snapshot.chiefBusy} />
