@@ -208,6 +208,7 @@ export const ko: Dict = {
   newSlide: 'AI Slides',
   newMarkdown: 'AI Markdown',
   newHtml: 'AI HTML',
+  newWhiteboard: 'AI Whiteboard',
   newPdf: 'AI PDF',
   openLocal: '로컬 파일 열기',
   dropToOpenTitle: '놓아서 파일 열기',

@@ -206,6 +206,7 @@ export const cs: Dict = {
   newSlide: 'AI Slides',
   newMarkdown: 'AI Markdown',
   newHtml: 'AI HTML',
+  newWhiteboard: 'AI Whiteboard',
   newPdf: 'AI PDF',
   openLocal: 'Otevřít místní soubor',
   dropToOpenTitle: 'Přetažením otevřete',

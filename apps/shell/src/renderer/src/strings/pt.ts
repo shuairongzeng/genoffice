@@ -208,6 +208,7 @@ export const pt: Dict = {
   newSlide: 'AI Slides',
   newMarkdown: 'AI Markdown',
   newHtml: 'AI HTML',
+  newWhiteboard: 'AI Whiteboard',
   newPdf: 'AI PDF',
   openLocal: 'Abrir arquivo local',
   dropToOpenTitle: 'Solte para abrir',

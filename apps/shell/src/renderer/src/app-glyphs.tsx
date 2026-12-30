@@ -312,6 +312,21 @@ export function MarkdownGlyph() {
   )
 }
 
+export function WhiteboardGlyph() {
+  return (
+    <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <rect x="4.5" y="6" width="23" height="16.5" rx="2.5" stroke="currentColor" strokeWidth="2.3" />
+      <path
+        d="M11.5 26.5l2.2-4m6.8 4-2.2-4M9.5 11.5h4.5v4.5H9.5zM18.5 17.5l4-5.5"
+        stroke="currentColor"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
 export function HtmlGlyph() {
   return (
     <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">

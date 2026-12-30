@@ -22,6 +22,8 @@ import menuMdIcon1x from './assets/menu-md.png?asset'
 import menuMdIcon2x from './assets/menu-md@2x.png?asset'
 import menuHtmlIcon1x from './assets/menu-html.png?asset'
 import menuHtmlIcon2x from './assets/menu-html@2x.png?asset'
+import menuWhiteboardIcon1x from './assets/menu-whiteboard.png?asset'
+import menuWhiteboardIcon2x from './assets/menu-whiteboard@2x.png?asset'
 import menuHomeIcon1x from './assets/menu-home.png?asset'
 import menuHomeIcon2x from './assets/menu-home@2x.png?asset'
 import type { TabKind } from '../shared/tabs-api'
@@ -52,6 +54,7 @@ export type MenuStringKey =
   | 'menuNewSlide'
   | 'menuNewMarkdown'
   | 'menuNewHtml'
+  | 'menuNewWhiteboard'
   | 'menuNewPdf'
   | 'menuOpen'
 
@@ -69,6 +72,7 @@ export interface MenuHost {
   newSlideTab: () => void
   newMarkdownTab: () => void
   newHtmlTab: () => void
+  newWhiteboardTab?: () => void
   newPdfTab: () => void | Promise<void>
 }
 
@@ -88,6 +92,7 @@ export interface MenuIconSet {
   pdf: NativeImage
   md: NativeImage
   html: NativeImage
+  whiteboard: NativeImage
   home: NativeImage
 }
 let menuIconCache: MenuIconSet | null = null
@@ -99,6 +104,7 @@ export function menuIcons(): MenuIconSet {
     pdf: loadMenuIcon(menuPdfIcon1x, menuPdfIcon2x),
     md: loadMenuIcon(menuMdIcon1x, menuMdIcon2x),
     html: loadMenuIcon(menuHtmlIcon1x, menuHtmlIcon2x),
+    whiteboard: loadMenuIcon(menuWhiteboardIcon1x, menuWhiteboardIcon2x),
     home: loadMenuIcon(menuHomeIcon1x, menuHomeIcon2x),
   }
   return menuIconCache
@@ -112,6 +118,7 @@ export const TAB_MENU_ICON: Record<TabKind, keyof MenuIconSet> = {
   pdf: 'pdf',
   markdown: 'md',
   html: 'html',
+  whiteboard: 'whiteboard',
   media: 'home',
   // no dedicated menu icon yet — the web tile is the closest brand
   browser: 'html',

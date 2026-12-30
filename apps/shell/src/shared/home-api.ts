@@ -734,7 +734,7 @@ export type DesktopLayoutSave = Pick<DesktopLayout, 'positions'> & {
 }
 
 /** the editor kinds a tab can be pinned to the desktop as a live widget */
-export type DesktopPinKind = 'docs' | 'sheets' | 'slides' | 'pdf' | 'markdown' | 'html'
+export type DesktopPinKind = 'docs' | 'sheets' | 'slides' | 'pdf' | 'markdown' | 'html' | 'whiteboard'
 
 /** a pinned desktop widget as the renderer sees it: the live window's identity and screen rect */
 export interface DesktopPinInfo {
@@ -804,6 +804,7 @@ export const HOME_TAB_KINDS: readonly TabKind[] = [
   'pdf',
   'markdown',
   'html',
+  'whiteboard',
   'media',
   'browser',
   'help',
@@ -1874,6 +1875,8 @@ export interface HomeApi {
   newMarkdown(opts?: NewFileOpts): Promise<void>
   /** open a blank html editor tab */
   newHtml(opts?: NewFileOpts): Promise<void>
+  /** open a blank whiteboard editor tab */
+  newWhiteboard(opts?: NewFileOpts): Promise<void>
   /** open a browser tab (the desktop's Web tile and the palette's open-browser action) */
   newBrowser(): Promise<void>
   /** open or focus the persistent desktop media player window */
@@ -2481,6 +2484,7 @@ export const HOME_CHANNELS = {
   newSlide: 'home:new-slide',
   newMarkdown: 'home:new-markdown',
   newHtml: 'home:new-html',
+  newWhiteboard: 'home:new-whiteboard',
   newBrowser: 'home:new-browser',
   openMediaPlayer: 'home:open-media-player',
   desktopMediaOpen: 'home:desktop-media-open',

@@ -18,6 +18,7 @@ export type AppTile =
   | 'pdf'
   | 'markdown'
   | 'html'
+  | 'whiteboard'
   | 'browser'
   | 'ask'
   | 'templates'
@@ -199,6 +200,7 @@ const APP_ENTRIES: readonly DesktopAppEntry[] = [
   { id: 'app:slides', tile: 'slides', titleKey: 'appSlides' },
   { id: 'app:pdf', tile: 'pdf', titleKey: 'appPdf' },
   { id: 'app:markdown', tile: 'markdown', titleKey: 'appMarkdown' },
+  { id: 'app:whiteboard', tile: 'whiteboard', titleKey: 'appWhiteboard' },
   // the Web tile opens the *browser* app, not the html editor: the browser
   // app browses the live web in tabs; the html app edits .html files (still
   // reachable from the New menu and by opening a file)
@@ -227,6 +229,7 @@ const APP_OPEN_VERBS: Readonly<Record<string, (host: DesktopAppOpenHost) => () =
   'app:slides': (host) => () => void host.api.newSlide?.(),
   'app:pdf': (host) => () => void host.api.newPdf?.(),
   'app:markdown': (host) => () => void host.api.newMarkdown?.(),
+  'app:whiteboard': (host) => () => void host.api.newWhiteboard?.(),
   'app:browser': (host) => () => void host.api.newBrowser?.(),
   'app:ask': (host) => host.onOpenAsk,
   'app:butler': (host) => () => host.onOpenButler?.(),
@@ -457,7 +460,7 @@ function createWidgetsProvider(): DesktopItemProvider {
  * openExternal handler re-validates anyway, so this only picks the channel.
  */
 const OPENABLE_DOC_RE =
-  /\.(docx|doc|odt|ott|xlsx|xlsm|xls|csv|tsv|ods|ots|pptx|ppt|odp|otp|pdf|md|markdown|txt|json|log|yaml|yml|xml|ini|toml|py|ts|tsx|js|jsx|css|sql|sh|bat|html|htm|png|jpg|jpeg|webp|gif|svg|bmp|ico|avif|mp3|wav|m4a|aac|ogg|flac|opus|mp4|webm|mov|m4v|mkv)$/i
+  /\.(docx|doc|odt|ott|xlsx|xlsm|xls|csv|tsv|ods|ots|pptx|ppt|odp|otp|pdf|md|markdown|txt|json|log|yaml|yml|xml|ini|toml|py|ts|tsx|js|jsx|css|sql|sh|bat|html|htm|board|whiteboard|vsdx|vsdm|png|jpg|jpeg|webp|gif|svg|bmp|ico|avif|mp3|wav|m4a|aac|ogg|flac|opus|mp4|webm|mov|m4v|mkv)$/i
 
 /** whether the suite opens this path in a tab rather than deferring to the OS */
 export function isOpenableDocument(path: string): boolean {

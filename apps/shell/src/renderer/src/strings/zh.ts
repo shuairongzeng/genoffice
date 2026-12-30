@@ -198,6 +198,7 @@ export const zh = {
   newSlide: 'AI Slides',
   newMarkdown: 'AI Markdown',
   newHtml: 'AI HTML',
+  newWhiteboard: 'AI Whiteboard',
   newPdf: 'AI PDF',
   openLocal: '打开本地文件',
   dropToOpenTitle: '松开以打开文件',

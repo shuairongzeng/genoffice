@@ -197,6 +197,7 @@ export const zhTW: Dict = {
   newSlide: 'AI Slides',
   newMarkdown: 'AI Markdown',
   newHtml: 'AI HTML',
+  newWhiteboard: 'AI Whiteboard',
   newPdf: 'AI PDF',
   openLocal: '開啟本機檔案',
   dropToOpenTitle: '放開以開啟檔案',

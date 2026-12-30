@@ -206,6 +206,7 @@ export const ar: Dict = {
   newSlide: 'AI Slides',
   newMarkdown: 'AI Markdown',
   newHtml: 'AI HTML',
+  newWhiteboard: 'AI Whiteboard',
   newPdf: 'AI PDF',
   openLocal: 'فتح ملف محلي',
   dropToOpenTitle: 'أفلت للفتح',

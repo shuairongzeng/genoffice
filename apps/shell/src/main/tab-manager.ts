@@ -63,6 +63,7 @@ const HOSTED_AI_SLOT_KINDS: ReadonlySet<TabKind> = new Set([
   'pdf',
   'markdown',
   'html',
+  'whiteboard',
 ])
 
 /** a tab lifted out of the strip with its live view: what "Open in New Window",
@@ -1332,6 +1333,10 @@ export class TabManager {
     return this.openDocumentTab('html', openPath)
   }
 
+  openWhiteboardTab(openPath?: string): string {
+    return this.openDocumentTab('whiteboard', openPath)
+  }
+
   /** open a browser tab (the chrome view loads; its page view starts hidden
    *  until the shell's activation sync anchors it beside the chrome) */
   openBrowserTab(): string {
@@ -1754,6 +1759,11 @@ export class TabManager {
   /** html tabs whose renderer reports unsaved edits (shell-close guard) */
   dirtyHtmlTabs(): Array<{ id: string; webContents: WebContents }> {
     return this.dirtyTabsOfKind('html')
+  }
+
+  /** whiteboard tabs whose main-process board has unsaved edits (shell-close guard) */
+  dirtyWhiteboardTabs(): Array<{ id: string; webContents: WebContents }> {
+    return this.dirtyTabsOfKind('whiteboard')
   }
 
   /** slides tabs whose main-process session has unsaved edits (shell-close guard) */

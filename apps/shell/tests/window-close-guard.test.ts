@@ -16,6 +16,7 @@ const requestSlidesClose = vi.fn(() => Promise.resolve(true))
 const requestPdfClose = vi.fn(() => Promise.resolve(true))
 const requestMarkdownClose = vi.fn(() => Promise.resolve(true))
 const requestHtmlClose = vi.fn(() => Promise.resolve(true))
+const requestWhiteboardClose = vi.fn(() => Promise.resolve(true))
 
 vi.mock('../../docs/src/main/docs-main', () => ({
   // buildDocsMenu/createDocsView/markDocsNewBlank/queueDocsAiContent are
@@ -75,6 +76,12 @@ vi.mock('../../html/src/main/html-main', () => ({
   htmlSaveToPath: vi.fn(async () => undefined),
   htmlIsDirty: vi.fn(() => false),
   requestHtmlClose: (...args: unknown[]) => requestHtmlClose(...(args as [])),
+}))
+
+vi.mock('../../whiteboard/src/main/whiteboard-main', () => ({
+  createWhiteboardView: vi.fn(),
+  whiteboardIsDirty: vi.fn(() => false),
+  requestWhiteboardClose: (...args: unknown[]) => requestWhiteboardClose(...(args as [])),
 }))
 
 interface TabStub {

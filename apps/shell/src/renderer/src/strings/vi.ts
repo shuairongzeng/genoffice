@@ -204,6 +204,7 @@ export const vi: Dict = {
   newSlide: 'Bản trình bày AI',
   newMarkdown: 'AI Markdown',
   newHtml: 'AI HTML',
+  newWhiteboard: 'AI Whiteboard',
   newPdf: 'AI PDF',
   openLocal: 'Mở tệp cục bộ',
   dropToOpenTitle: 'Thả để mở',

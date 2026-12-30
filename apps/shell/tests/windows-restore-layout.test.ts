@@ -277,6 +277,12 @@ vi.mock('../../html/src/main/html-main', () => ({
   requestHtmlClose: (...args: unknown[]) => requestHtmlClose(...(args as [])),
 }))
 
+vi.mock('../../whiteboard/src/main/whiteboard-main', () => ({
+  createWhiteboardView: vi.fn(() => makeView()),
+  whiteboardIsDirty: vi.fn(() => false),
+  requestWhiteboardClose: vi.fn(() => Promise.resolve(true)),
+}))
+
 import { TabManager } from '../src/main/tab-manager'
 import { createDetachedEditorWindow } from '../src/main/detached-windows'
 

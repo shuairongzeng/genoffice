@@ -479,6 +479,7 @@ const DEFAULT_SIZE: Record<string, { width: number; height: number }> = {
   pdf: { width: 1200, height: 900 },
   markdown: { width: 1200, height: 850 },
   html: { width: 1200, height: 850 },
+  whiteboard: { width: 1200, height: 850 },
 }
 
 /** where the pointer sits inside a freshly torn-off window's title bar */

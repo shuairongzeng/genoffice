@@ -170,6 +170,22 @@ vi.mock('../../../html/src/main/html-main', () => ({
   setHtmlProvisionalTitleHook: () => {},
 }))
 
+vi.mock('../../../whiteboard/src/main/whiteboard-main', () => ({
+  applyWhiteboardOps: () => Promise.resolve({ applied: 0, rejected: [] }),
+  backUpWhiteboards: () => Promise.resolve(),
+  configureWhiteboard: () => {},
+  createWhiteboardView: () => ({}),
+  discardWhiteboardRecovery: () => Promise.resolve(),
+  legacyVisioMessage: () => '',
+  registerWhiteboardIpc: () => {},
+  requestWhiteboardClose: () => Promise.resolve(true),
+  requestWhiteboardSave: () => {},
+  saveWhiteboardTo: () => Promise.resolve(),
+  whiteboardFileRenamed: () => {},
+  whiteboardIsDirty: () => false,
+  whiteboardPage: () => Promise.resolve({}),
+}))
+
 vi.mock('../../../browser/src/main/browser-main', () => ({
   browserNavigate: () => {},
   configureBrowserRuntime: () => {},
@@ -675,6 +691,7 @@ describe('office preview and error boundaries', () => {
         newSlideTab: () => {},
         newMarkdownTab: () => {},
         newHtmlTab: () => {},
+        newWhiteboardTab: () => {},
         newBrowserTab: () => {},
         newPdfTab: () => {},
         afterFileMoved: () => {},

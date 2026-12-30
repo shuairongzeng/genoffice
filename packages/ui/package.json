@@ -30,7 +30,17 @@
     "./ai-model-picker.css": "./src/ai-model-picker.css",
     "./ai-skills.css": "./src/ai-skills.css",
     "./ai-slash.css": "./src/ai-slash.css",
-    "./scrollbar.css": "./src/scrollbar.css"
+    "./scrollbar.css": "./src/scrollbar.css",
+    "./dark-page-color": "./src/dark-page-color.ts",
+    "./ribbon-metrics": "./src/ribbon-metrics.ts",
+    "./fluent-icon": "./src/fluent-icon.tsx",
+    "./word-glyph": "./src/word-glyph.tsx",
+    "./word-glyph.css": "./src/word-glyph.css",
+    "./chrome-icons": "./src/chrome-icons.tsx",
+    "./shared-glyphs": "./src/shared-glyphs.tsx",
+    "./office-glyphs": "./src/office-glyphs/index.tsx",
+    "./dialog-base.css": "./src/dialog-base.css",
+    "./dialog.css": "./src/dialog.css"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

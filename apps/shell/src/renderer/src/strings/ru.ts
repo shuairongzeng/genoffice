@@ -209,6 +209,7 @@ export const ru: Dict = {
   newSlide: 'AI Slides',
   newMarkdown: 'AI Markdown',
   newHtml: 'AI HTML',
+  newWhiteboard: 'AI Whiteboard',
   newPdf: 'AI PDF',
   openLocal: 'Открыть локальный файл',
   dropToOpenTitle: 'Отпустите, чтобы открыть',

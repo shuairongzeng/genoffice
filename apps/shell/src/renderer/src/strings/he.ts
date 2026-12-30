@@ -202,6 +202,7 @@ export const he: Dict = {
   newSlide: 'AI Slides',
   newMarkdown: 'AI Markdown',
   newHtml: 'AI HTML',
+  newWhiteboard: 'AI Whiteboard',
   newPdf: 'AI PDF',
   openLocal: 'פתיחת קובץ מקומי',
   dropToOpenTitle: 'שחרר כדי לפתוח',
