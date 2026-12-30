@@ -130,6 +130,10 @@ describe('mcp tool table', () => {
       'desktop_todo_add',
       'desktop_todo_list',
       'desktop_windows_list',
+      'desktop_workflow_list',
+      'desktop_workflow_presets',
+      'desktop_workflow_run',
+      'desktop_workflow_validate',
       'open',
       'selection',
     ])
@@ -138,7 +142,9 @@ describe('mcp tool table', () => {
   it('derives the desktop_* tools from the same table the in-app desktop tool uses', () => {
     // one source (DESKTOP_ACTIONS in control-protocol.ts) feeds both MCP
     // surfaces; the standalone tools must cover every action it describes
-    const desktop = TOOLS.filter((t) => t.name.startsWith('desktop_'))
+    const desktop = TOOLS.filter(
+      (t) => t.name.startsWith('desktop_') && !t.name.startsWith('desktop_workflow_'),
+    )
     expect(desktop.map((t) => t.name).sort()).toEqual(DESKTOP_ACTIONS.map((a) => a.tool).sort())
     const tools = new Map(resolveTools(registry).map((t) => [t.name, t]))
     const arrange = tools.get('desktop_arrange')!

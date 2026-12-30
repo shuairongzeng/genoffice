@@ -530,7 +530,58 @@ export const TOOLS: ToolSpec[] = [
     positionals: [{ key: 'file', description: 'path of the document open in GenOffice' }],
   },
   ...desktopTools(),
+  ...workflowTools(),
 ]
+
+/**
+ * Local-only declarative workflow tools (`desktop_workflow_*`).
+ * Marked `localOnly: true` so they are NEVER registered over unauthenticated
+ * HTTP MCP mode.
+ */
+function workflowTools(): ToolSpec[] {
+  return [
+    {
+      name: 'desktop_workflow_list',
+      command: 'workflow',
+      verb: 'list',
+      localOnly: true,
+      readOnly: true,
+      description: 'List built-in desktop workflow recipes.',
+    },
+    {
+      name: 'desktop_workflow_presets',
+      command: 'workflow',
+      verb: 'presets',
+      localOnly: true,
+      readOnly: true,
+      description: 'List Desktop OS window layout presets.',
+    },
+    {
+      name: 'desktop_workflow_validate',
+      command: 'workflow',
+      verb: 'validate',
+      localOnly: true,
+      readOnly: true,
+      description: 'Validate a workflow recipe JSON file.',
+      options: [{ key: 'file', required: true }, 'root'],
+    },
+    {
+      name: 'desktop_workflow_run',
+      command: 'workflow',
+      verb: 'run',
+      localOnly: true,
+      description: 'Run or dry-run a desktop workflow recipe.',
+      positionals: [
+        {
+          key: 'recipe',
+          description: 'recipe id',
+          optional: true,
+        },
+      ],
+      options: ['file', 'root', 'input-dir', 'out-dir', 'out-file', 'preset', 'dry-run'],
+    },
+  ]
+}
 
 /**
  * The `desktop_*` tools derive from the protocol's DESKTOP_ACTIONS table —

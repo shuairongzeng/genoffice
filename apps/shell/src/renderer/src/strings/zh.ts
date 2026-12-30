@@ -1382,6 +1382,21 @@ export const zh = {
   butlerMissionStatusPlanning: '规划拆解中',
   butlerMissionStatusSynthesizing: '汇总报告中',
   butlerSystemSteeredTask: '已向「{title}」传达纠偏指示：{instruction}',
+  butlerMcpFeedTitle: "外部 MCP 实时活动",
+  butlerMcpFeedEmpty: "暂无外部 MCP 工具调用记录。",
+  butlerMcpGateOff: "审批：关",
+  butlerMcpGateMutating: "审批：写操作",
+  butlerMcpClear: "清空",
+  butlerMcpApprove: "允许执行",
+  butlerMcpDeny: "拒绝",
+  butlerMcpShowArgs: "查看脱敏参数",
+  butlerMcpHideArgs: "收起参数",
+  butlerMcpStatusPending: "待审批",
+  butlerMcpStatusRunning: "执行中",
+  butlerMcpStatusOk: "成功",
+  butlerMcpStatusError: "失败",
+  butlerMcpStatusDenied: "已拒绝",
+  butlerMcpStatusTimeout: "已超时",
 }
 
 export type Dict = typeof zh

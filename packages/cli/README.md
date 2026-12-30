@@ -58,6 +58,10 @@ genoffice desktop get-state --json       # the running app's Home desktop: wallp
 genoffice desktop set-wallpaper teal-deep --json   # "default", a builtin name, or an absolute image path (imported)
 genoffice desktop todo add "sign the contract" --json   # prepend to the Home todo widget; `desktop todo list` reads it
 genoffice desktop windows list --json    # the open windows/editor tabs (kind, title, path, active, dirty)
+genoffice workflow list --json           # list built-in declarative workflow recipes
+genoffice workflow presets --json        # list desktop window layout presets
+genoffice workflow validate --file recipe.json --root ./workspace --json   # validate schema, DAG cycles, depth, and path traversal
+genoffice workflow run batch-doc-sanitize --root ./workspace --input-dir inputs --out-dir sanitized --out-file sanitized/manifest.json --preset split-left-right [--dry-run] --json   # run or dry-run a recipe with deterministic outputs
 genoffice skill list   # coding agents found on this machine and the skill version each has
 genoffice skill install --dir ./skills --force   # copy the bundled skill into a skills directory
 genoffice install-cli   # put genoffice on the PATH

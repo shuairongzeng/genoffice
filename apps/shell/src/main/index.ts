@@ -295,11 +295,16 @@ import {
 import * as browserModule from '../../../browser/src/main/browser-main'
 import {
   applyMcpSettings,
+  clearMcpAudit,
   clearMcpLogs,
   configureMcpRuntime,
+  denyAllMcpApprovals,
+  getMcpAuditSnapshot,
   getMcpRecentLogs,
   mcpLogFilePath,
   mcpStatus,
+  resolveMcpApproval,
+  setMcpApprovalMode,
   revealMcpLogFile,
   startMcpFromSettings,
   stopMcpSync,
@@ -5751,6 +5756,32 @@ function registerHomeIpc(): void {
     if (logPath) shell.showItemInFolder(logPath)
   })
 
+  ipcMain.handle(HOME_CHANNELS.getMcpAuditSnapshot, () => getMcpAuditSnapshot())
+
+  ipcMain.handle(HOME_CHANNELS.clearMcpAudit, () => clearMcpAudit())
+
+  ipcMain.handle(HOME_CHANNELS.setMcpApprovalMode, (_event, mode: unknown) =>
+    setMcpApprovalMode(mode === 'mutating' ? 'mutating' : 'off'),
+  )
+
+  ipcMain.handle(HOME_CHANNELS.resolveMcpApproval, (_event, payload: unknown) => {
+    if (!payload || typeof payload !== 'object') {
+      return { ok: false, approvalId: '', reason: 'invalid_decision' as const }
+    }
+    const { approvalId, decision } = payload as { approvalId?: unknown; decision?: unknown }
+    if (typeof approvalId !== 'string' || !approvalId.trim()) {
+      return { ok: false, approvalId: '', reason: 'not_found' as const }
+    }
+    if (decision !== 'approve' && decision !== 'deny') {
+      return { ok: false, approvalId, reason: 'invalid_decision' as const }
+    }
+    return resolveMcpApproval(approvalId, decision, 'user')
+  })
+
+  ipcMain.handle(HOME_CHANNELS.denyAllMcpApprovals, (_event, reason: unknown) =>
+    denyAllMcpApprovals(reason === 'cancel' ? 'cancel' : 'escape'),
+  )
+
   ipcMain.handle(HOME_CHANNELS.getAnalyticsEnabled, (): boolean => analyticsEnabled())
 
   ipcMain.handle(HOME_CHANNELS.setAnalyticsEnabled, (_event, enabled: unknown): boolean => {
@@ -9121,6 +9152,12 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
       },
     }),
     logFilePath: join(app.getPath('userData'), 'mcp-log.txt'),
+    auditFilePath: join(app.getPath('userData'), 'mcp-audit.json'),
+    onAuditChanged: (snapshot) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send(HOME_CHANNELS.mcpAuditChanged, snapshot)
+      }
+    },
   })
   installUiScale()
   installGrantBridgeAndRelease()

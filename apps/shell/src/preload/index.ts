@@ -9,6 +9,7 @@ import {
 import type { AiSettings, CodexModelCatalog } from '@genoffice/ai-provider/browser'
 import { installDropOpenBridge } from '@genoffice/electron-utils/drop-open'
 import type { UpdateUiState } from '../shared/update-api'
+import { normalizeMcpAuditSnapshot, type McpApprovalResolveResult } from '../shared/mcp-audit-api'
 import { normalizeAiPanelPrefs } from '@genoffice/ui/ai-panel-prefs'
 import { normalizeAiPermissionMode } from '@genoffice/ui/ai-permission-mode'
 import type {
@@ -1755,6 +1756,35 @@ const homeApi: HomeApi = {
   },
   async openMcpLogFile() {
     await ipcRenderer.invoke(HOME_CHANNELS.openMcpLogFile)
+  },
+  async getMcpAuditSnapshot() {
+    const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.getMcpAuditSnapshot)
+    return normalizeMcpAuditSnapshot(result)
+  },
+  async clearMcpAudit() {
+    const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.clearMcpAudit)
+    return normalizeMcpAuditSnapshot(result)
+  },
+  async setMcpApprovalMode(mode) {
+    const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.setMcpApprovalMode, mode)
+    return normalizeMcpAuditSnapshot(result)
+  },
+  async resolveMcpApproval(approvalId, decision) {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.resolveMcpApproval, {
+      approvalId,
+      decision,
+    })) as McpApprovalResolveResult
+  },
+  async denyAllMcpApprovals(reason) {
+    const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.denyAllMcpApprovals, reason)
+    return typeof result === 'number' ? result : 0
+  },
+  onMcpAuditChanged(handler) {
+    const listener = (_event: IpcRendererEvent, snapshot: unknown) => {
+      handler(normalizeMcpAuditSnapshot(snapshot))
+    }
+    ipcRenderer.on(HOME_CHANNELS.mcpAuditChanged, listener)
+    return () => ipcRenderer.removeListener(HOME_CHANNELS.mcpAuditChanged, listener)
   },
   async getAnalyticsEnabled() {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.getAnalyticsEnabled)

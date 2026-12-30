@@ -1,5 +1,13 @@
 import { McpServerService, DEFAULT_MCP_PORT, type McpToolDefinition } from './mcp-server'
 import { McpLogger } from './mcp-logger'
+import { McpAuditLog } from './mcp-audit-log'
+import type {
+  McpApprovalDecision,
+  McpApprovalMode,
+  McpApprovalResolveResult,
+  McpAuditSnapshot,
+} from '../../shared/mcp-audit-api'
+import { EMPTY_MCP_AUDIT_SNAPSHOT } from '../../shared/mcp-audit-api'
 import type { CliRunner } from './cli-runner'
 import { createDocumentTools, documentDriver, type DocsControl } from './tools/document-tools'
 import { createPdfTools } from './tools/pdf-tools'
@@ -58,6 +66,10 @@ export interface McpRuntimeDeps {
   resolveTarget?: TargetResolver
   /** where the MCP log file lives (userData); logging is unavailable without it */
   logFilePath?: string
+  /** where redacted MCP audit snapshots persist atomically with 0o600 */
+  auditFilePath?: string
+  /** fired whenever the live audit stream or pending approvals change */
+  onAuditChanged?: (snapshot: McpAuditSnapshot) => void
 }
 
 export interface McpSettings {
@@ -83,6 +95,7 @@ export interface McpStatus {
 let deps: McpRuntimeDeps | null = null
 let service: McpServerService | null = null
 let logger: McpLogger | null = null
+let auditLog: McpAuditLog | null = null
 let currentSettings: McpSettings = {
   enabled: false,
   port: DEFAULT_MCP_PORT,
@@ -93,6 +106,36 @@ let currentSettings: McpSettings = {
 export function configureMcpRuntime(runtimeDeps: McpRuntimeDeps): void {
   deps = runtimeDeps
   logger = runtimeDeps.logFilePath ? new McpLogger(runtimeDeps.logFilePath) : null
+  auditLog = new McpAuditLog({
+    persistPath: runtimeDeps.auditFilePath,
+    onChange: runtimeDeps.onAuditChanged,
+  })
+}
+
+export function getMcpAuditSnapshot(): McpAuditSnapshot {
+  return auditLog?.snapshot() ?? EMPTY_MCP_AUDIT_SNAPSHOT
+}
+
+export function clearMcpAudit(): McpAuditSnapshot {
+  return auditLog?.clear() ?? EMPTY_MCP_AUDIT_SNAPSHOT
+}
+
+export function setMcpApprovalMode(mode: McpApprovalMode): McpAuditSnapshot {
+  if (!auditLog) return EMPTY_MCP_AUDIT_SNAPSHOT
+  return auditLog.setApprovalMode(mode)
+}
+
+export function resolveMcpApproval(
+  approvalId: string,
+  decision: McpApprovalDecision,
+  resolvedBy = 'user',
+): McpApprovalResolveResult {
+  if (!auditLog) return { ok: false, approvalId, reason: 'not_found' }
+  return auditLog.resolveApproval(approvalId, decision, resolvedBy)
+}
+
+export function denyAllMcpApprovals(reason: 'escape' | 'cancel' | 'shutdown' = 'escape'): number {
+  return auditLog?.denyAllPending(reason) ?? 0
 }
 
 /** drops a line into the log ring + file when logging is on; no-op otherwise */
@@ -206,6 +249,7 @@ function ensureService(): McpServerService {
       toolsFactory: buildTools,
       logger: mcpLogger,
       version: deps.version,
+      auditLog: auditLog ?? undefined,
     })
   }
   return service
