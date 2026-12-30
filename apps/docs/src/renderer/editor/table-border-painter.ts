@@ -187,7 +187,14 @@ export const TableBorderPainterExtension = Extension.create<object, TableBorderP
         // is loaded, so a later click in a table places the caret
         view: (editorView) => {
           const onWindowKeyDown = (event: KeyboardEvent) => {
-            if (!storage.active || event.key !== 'Escape') return
+            if (
+              !storage.active ||
+              event.key !== 'Escape' ||
+              event.defaultPrevented ||
+              editorView.isDestroyed
+            ) {
+              return
+            }
             painting = false
             stroke = null
             switchBorderPainter(storage, editorView, false)

@@ -239,6 +239,11 @@ describe('Border Painter', () => {
     ])
     const afterPaint = editor.state.doc
     expect(afterPaint.eq(before)).toBe(false)
+    // defaultPrevented Escape (claimed by a nested dialog/menu) must leave Border Painter active
+    const claimed = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    claimed.preventDefault()
+    window.dispatchEvent(claimed)
+    expect(painter.active).toBe(true)
     // Escape on window (simulating focus on a ribbon button) exits cleanly
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     expect(painter.active).toBe(false)
