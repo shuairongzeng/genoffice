@@ -241,6 +241,8 @@ function assertModuleTreesPresent() {
     '../pdf/out',
     '../markdown/out',
     '../html/out',
+    '../browser/out',
+    '../whiteboard/out',
     '../../packages/cli/dist/genoffice.cjs',
     '../../packages/cli/dist/node_modules/jsdom',
     'out/pi-runtime/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js',
@@ -643,6 +645,48 @@ const FILE_ASSOCIATIONS = [
     icon: 'html',
     mimeType: 'text/html',
   },
+  {
+    ext: 'board',
+    name: 'AI Whiteboard Document',
+    role: 'Editor',
+    icon: 'whiteboard',
+    mimeType: 'application/x-genoffice-whiteboard',
+  },
+  {
+    ext: 'whiteboard',
+    name: 'AI Whiteboard Document',
+    role: 'Editor',
+    icon: 'whiteboard',
+    mimeType: 'application/x-genoffice-whiteboard',
+  },
+  {
+    ext: 'vsdx',
+    name: 'Visio Drawing',
+    role: 'Viewer',
+    icon: 'whiteboard',
+    mimeType: 'application/vnd.ms-visio.drawing',
+  },
+  {
+    ext: 'vsdm',
+    name: 'Visio Macro-Enabled Drawing',
+    role: 'Viewer',
+    icon: 'whiteboard',
+    mimeType: 'application/vnd.ms-visio.drawing.macroEnabled.12',
+  },
+  {
+    ext: 'drawio',
+    name: 'Draw.io Diagram',
+    role: 'Viewer',
+    icon: 'whiteboard',
+    mimeType: 'application/vnd.jgraph.mxfile',
+  },
+  {
+    ext: 'dio',
+    name: 'Draw.io Diagram',
+    role: 'Viewer',
+    icon: 'whiteboard',
+    mimeType: 'application/vnd.jgraph.mxfile',
+  },
   { ext: 'png', name: 'PNG Image', role: 'Viewer', icon: 'icon', mimeType: 'image/png' },
   { ext: 'jpg', name: 'JPEG Image', role: 'Viewer', icon: 'icon', mimeType: 'image/jpeg' },
   { ext: 'jpeg', name: 'JPEG Image', role: 'Viewer', icon: 'icon', mimeType: 'image/jpeg' },
@@ -732,6 +776,10 @@ const config = {
     {
       from: '../browser/out',
       to: 'modules/browser',
+    },
+    {
+      from: '../whiteboard/out',
+      to: 'modules/whiteboard',
     },
     // PDF text editing engines: the bundled main resolves these under
     // Resources/wasm when node_modules is absent (apps/pdf/src/main/wasm-path.ts)

@@ -186,6 +186,12 @@ vi.mock('../../html/src/main/html-main', () => ({
   requestHtmlClose: vi.fn(() => Promise.resolve(true)),
 }))
 
+vi.mock('../../whiteboard/src/main/whiteboard-main', () => ({
+  createWhiteboardView: vi.fn(),
+  whiteboardIsDirty: vi.fn(() => false),
+  requestWhiteboardClose: vi.fn(() => Promise.resolve(true)),
+}))
+
 // the browser module's own placement engine is apps/browser's page-host
 // tests; here only its shell-facing sync matters: the page view must follow
 // the chrome view into this window, and out again before the window dies

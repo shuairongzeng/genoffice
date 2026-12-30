@@ -206,6 +206,7 @@ export const ms: Dict = {
   newSlide: 'AI Slides',
   newMarkdown: 'AI Markdown',
   newHtml: 'AI HTML',
+  newWhiteboard: 'AI Whiteboard',
   newPdf: 'AI PDF',
   openLocal: 'Buka Fail Setempat',
   dropToOpenTitle: 'Lepaskan untuk membuka',

@@ -209,6 +209,7 @@ export const ja: Dict = {
   newSlide: 'AI Slides',
   newMarkdown: 'AI Markdown',
   newHtml: 'AI HTML',
+  newWhiteboard: 'AI Whiteboard',
   newPdf: 'AI PDF',
   openLocal: 'ローカルファイルを開く',
   dropToOpenTitle: 'ドロップして開く',

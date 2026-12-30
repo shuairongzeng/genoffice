@@ -206,6 +206,7 @@ export const hi: Dict = {
   newSlide: 'AI Slides',
   newMarkdown: 'AI Markdown',
   newHtml: 'AI HTML',
+  newWhiteboard: 'AI Whiteboard',
   newPdf: 'AI PDF',
   openLocal: 'स्थानीय फ़ाइल खोलें',
   dropToOpenTitle: 'खोलने के लिए छोड़ें',

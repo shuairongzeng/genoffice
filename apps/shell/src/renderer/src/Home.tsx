@@ -2454,6 +2454,12 @@ export function Home() {
       action: () => window.aiOffice.newHtml(newFileOpts),
     },
     {
+      ext: 'board',
+      title: t('newWhiteboard'),
+      sub: '.board',
+      action: () => window.aiOffice.newWhiteboard(newFileOpts),
+    },
+    {
       ext: 'pdf',
       title: t('newPdf'),
       sub: '.pdf',

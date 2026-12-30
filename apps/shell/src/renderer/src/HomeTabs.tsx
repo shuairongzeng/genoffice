@@ -202,6 +202,22 @@ function MarkdownIcon() {
   )
 }
 
+function WhiteboardIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 240 240" fill="none" aria-hidden="true">
+      <rect width="240" height="240" rx="48" fill="#238CFD" />
+      <rect x="48" y="56" width="144" height="108" rx="16" stroke="#fff" strokeWidth="14" />
+      <path
+        d="M90 192l15-28m45 28-15-28M82 92h34v34H82zm58 46 28-36"
+        stroke="#fff"
+        strokeWidth="13"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
 function HtmlIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 240 240" fill="none" aria-hidden="true">
@@ -477,6 +493,7 @@ export const KIND_ICON: Record<TabSummary['kind'], ReactElement> = {
   pdf: <PdfIcon />,
   markdown: <MarkdownIcon />,
   html: <HtmlIcon />,
+  whiteboard: <WhiteboardIcon />,
   media: <MediaIcon />,
   browser: <BrowserIcon />,
   help: <HelpIcon />,

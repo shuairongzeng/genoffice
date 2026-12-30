@@ -204,6 +204,7 @@ export const th: Dict = {
   newSlide: 'AI Slides',
   newMarkdown: 'AI Markdown',
   newHtml: 'AI HTML',
+  newWhiteboard: 'AI Whiteboard',
   newPdf: 'AI PDF',
   openLocal: 'เปิดไฟล์ในเครื่อง',
   dropToOpenTitle: 'วางเพื่อเปิดไฟล์',

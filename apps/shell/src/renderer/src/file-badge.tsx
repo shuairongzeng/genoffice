@@ -4,6 +4,7 @@ import iconPptx from './assets/file-pptx.svg'
 import iconPdf from './assets/file-pdf.svg'
 import iconMd from './assets/file-md.svg'
 import iconHtml from './assets/file-html.svg'
+import iconWhiteboard from './assets/file-whiteboard.svg'
 
 const FILE_ICONS: Record<string, string> = {
   docx: iconDocx,
@@ -21,6 +22,12 @@ const FILE_ICONS: Record<string, string> = {
   markdown: iconMd,
   html: iconHtml,
   htm: iconHtml,
+  board: iconWhiteboard,
+  whiteboard: iconWhiteboard,
+  vsdx: iconWhiteboard,
+  vsdm: iconWhiteboard,
+  drawio: iconWhiteboard,
+  dio: iconWhiteboard,
 }
 
 const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'bmp', 'ico', 'avif'])

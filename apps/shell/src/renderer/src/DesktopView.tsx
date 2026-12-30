@@ -69,6 +69,7 @@ import {
   SparkGlyph,
   TemplatesGlyph,
   TerminalGlyph,
+  WhiteboardGlyph,
 } from './app-glyphs'
 import {
   defaultDesktopProviders,
@@ -3009,6 +3010,7 @@ export function DesktopView({
         {icon.tile === 'pdf' && <PdfGlyph />}
         {icon.tile === 'markdown' && <MarkdownGlyph />}
         {icon.tile === 'html' && <HtmlGlyph />}
+        {icon.tile === 'whiteboard' && <WhiteboardGlyph />}
         {icon.tile === 'browser' && <BrowserGlyph />}
         {icon.tile === 'ask' && <SparkGlyph />}
         {icon.tile === 'templates' && <TemplatesGlyph />}

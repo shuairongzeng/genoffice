@@ -75,6 +75,12 @@ export const TREE_FILE_EXTENSIONS: ReadonlySet<string> = new Set([
   'bat',
   'html',
   'htm',
+  'board',
+  'whiteboard',
+  'vsdx',
+  'vsdm',
+  'drawio',
+  'dio',
   ...MEDIA_EXTS,
 ])
 

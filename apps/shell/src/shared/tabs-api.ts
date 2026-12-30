@@ -6,6 +6,7 @@ export type TabKind =
   | 'pdf'
   | 'markdown'
   | 'html'
+  | 'whiteboard'
   | 'media'
   | 'browser'
   | 'help'

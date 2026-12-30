@@ -154,6 +154,12 @@ vi.mock('../../../html/src/main/html-main', () => ({
   requestHtmlClose: vi.fn(() => Promise.resolve(true)),
 }))
 
+vi.mock('../../../whiteboard/src/main/whiteboard-main', () => ({
+  createWhiteboardView: vi.fn(() => createFakeViewImpl()),
+  whiteboardIsDirty: vi.fn(() => false),
+  requestWhiteboardClose: vi.fn(() => Promise.resolve(true)),
+}))
+
 const createBrowserView = vi.fn(() => createFakeViewImpl())
 const syncBrowserPageView = vi.fn()
 vi.mock('../../../browser/src/main/browser-main', () => ({

@@ -205,6 +205,16 @@ vi.mock('../../html/src/main/html-main', () => ({
   requestHtmlClose: (...args: unknown[]) => requestHtmlClose(...(args as [])),
 }))
 
+const createWhiteboardView = vi.fn(() => makeFakeView())
+const whiteboardIsDirty = vi.fn(() => false)
+const requestWhiteboardClose = vi.fn(() => Promise.resolve(true))
+
+vi.mock('../../whiteboard/src/main/whiteboard-main', () => ({
+  createWhiteboardView: (...args: unknown[]) => createWhiteboardView(...(args as [])),
+  whiteboardIsDirty: (...args: unknown[]) => whiteboardIsDirty(...(args as [])),
+  requestWhiteboardClose: (...args: unknown[]) => requestWhiteboardClose(...(args as [])),
+}))
+
 // the browser module's real createBrowserView would register IPC handlers and
 // build the tab's two views; the manager only needs the chrome view it hands
 // back (the page view's own placement engine is page-host.test.ts — here the
@@ -1487,6 +1497,15 @@ describe('file path bookkeeping', () => {
       open: () => {
         manager.openHtmlTab('/tmp/one.html')
         return lastCreatedView(createHtmlView)
+      },
+    },
+    {
+      kind: 'whiteboard',
+      file: '/tmp/one.board',
+      renamed: '/tmp/two.board',
+      open: () => {
+        manager.openWhiteboardTab('/tmp/one.board')
+        return lastCreatedView(createWhiteboardView)
       },
     },
     {

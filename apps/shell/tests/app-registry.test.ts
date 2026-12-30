@@ -111,6 +111,16 @@ vi.mock('../../html/src/main/html-main', () => ({
   requestHtmlClose: (...args: unknown[]) => requestHtmlClose(...(args as [])),
 }))
 
+const createWhiteboardView = vi.fn(() => ({ webContents: { id: 10 } }))
+const whiteboardIsDirty = vi.fn(() => false)
+const requestWhiteboardClose = vi.fn(() => Promise.resolve(true))
+
+vi.mock('../../whiteboard/src/main/whiteboard-main', () => ({
+  createWhiteboardView: (...args: unknown[]) => createWhiteboardView(...(args as [])),
+  whiteboardIsDirty: (...args: unknown[]) => whiteboardIsDirty(...(args as [])),
+  requestWhiteboardClose: (...args: unknown[]) => requestWhiteboardClose(...(args as [])),
+}))
+
 const browserNavigateMock = vi.fn()
 const createBrowserView = vi.fn(() => ({ webContents: { id: 8 } }))
 const requestBrowserClose = vi.fn(() => Promise.resolve(true))
@@ -187,6 +197,7 @@ const DOC_TAB_KINDS: DocumentTabKind[] = [
   'pdf',
   'markdown',
   'html',
+  'whiteboard',
   'media',
   'browser',
 ]
@@ -220,8 +231,8 @@ describe('the descriptor table itself', () => {
         seen.set(ext, app.id)
       }
     }
-    // 31 document/text extensions + 9 code extensions + 21 media extensions = 61
-    expect(seen.size).toBe(61)
+    // 31 document/text extensions + 9 code extensions + 21 media extensions + 6 whiteboard/visio/drawio extensions = 67
+    expect(seen.size).toBe(67)
   })
 
   it('every descriptor carries the faces the shell dispatches through', () => {
@@ -318,6 +329,7 @@ describe('per-family close guard dispatch', () => {
       pdf: requestPdfClose,
       markdown: requestMarkdownClose,
       html: requestHtmlClose,
+      whiteboard: requestWhiteboardClose,
       media: requestMediaClose,
       browser: requestBrowserClose,
     }

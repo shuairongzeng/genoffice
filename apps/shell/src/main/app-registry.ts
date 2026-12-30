@@ -53,6 +53,11 @@ import {
   requestHtmlClose,
 } from '../../../html/src/main/html-main'
 import {
+  createWhiteboardView,
+  requestWhiteboardClose,
+  whiteboardIsDirty,
+} from '../../../whiteboard/src/main/whiteboard-main'
+import {
   createBrowserView,
   requestBrowserClose,
   syncBrowserPageView,
@@ -122,6 +127,7 @@ export type UntitledTitleKey =
   | 'untitledDeck'
   | 'untitledMarkdown'
   | 'untitledHtml'
+  | 'untitledWhiteboard'
   | 'untitledPdf'
   | 'untitledMedia'
   | 'untitledBrowser'
@@ -352,6 +358,15 @@ export const documentApps: readonly AppDescriptor[] = [
       discard: htmlDiscardPendingAssets,
       discardNeedsFilePath: true,
     },
+  },
+  {
+    id: 'whiteboard',
+    extensions: ['board', 'whiteboard', 'vsdx', 'vsdm', 'drawio', 'dio'],
+    untitledTitle: 'AI Whiteboard',
+    untitledTitleKey: 'untitledWhiteboard',
+    createView: createWhiteboardView,
+    isDirty: (wc) => whiteboardIsDirty(wc.id),
+    requestClose: requestWhiteboardClose,
   },
   {
     id: 'media',
@@ -641,6 +656,21 @@ export {
   setHtmlPresentHooks,
   setHtmlProvisionalTitleHook,
 } from '../../../html/src/main/html-main'
+
+export {
+  applyWhiteboardOps,
+  backUpWhiteboards,
+  configureWhiteboard,
+  discardWhiteboardRecovery,
+  legacyVisioMessage,
+  registerWhiteboardIpc,
+  requestWhiteboardClose,
+  requestWhiteboardSave,
+  saveWhiteboardTo,
+  whiteboardFileRenamed,
+  whiteboardIsDirty,
+  whiteboardPage,
+} from '../../../whiteboard/src/main/whiteboard-main'
 
 export {
   browserNavigate,

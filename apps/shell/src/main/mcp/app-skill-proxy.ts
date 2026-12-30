@@ -97,6 +97,7 @@ const KIND_LABEL: Record<DocumentTabKind, string> = {
   pdf: 'PDF',
   markdown: 'markdown',
   html: 'html',
+  whiteboard: 'whiteboard',
   media: 'media',
   // the browser never appears in the proxy's documents (agentDocument: false);
   // the label only keeps the Record exhaustive

@@ -96,6 +96,16 @@ describe('defaultDesktopProviders', () => {
     expect(newHtml).not.toHaveBeenCalled()
   })
 
+  it('includes the Whiteboard desktop tile wired to newWhiteboard', () => {
+    const newWhiteboard = vi.fn()
+    const items = mergeDesktopItems(defaultDesktopProviders(), ctx({ api: { newWhiteboard } }))
+    const tile = items.find((item) => item.id === 'app:whiteboard')
+    expect(tile?.tile).toBe('whiteboard')
+    expect(tile?.title).toBe(strings.appWhiteboard)
+    tile?.open()
+    expect(newWhiteboard).toHaveBeenCalledTimes(1)
+  })
+
   it('includes the Media Player desktop tile wired to openMediaPlayer', () => {
     const openMediaPlayer = vi.fn()
     const items = mergeDesktopItems(defaultDesktopProviders(), ctx({ api: { openMediaPlayer } }))
@@ -203,6 +213,7 @@ describe('mergeDesktopItems', () => {
       'Slides',
       'PDF',
       'Markdown',
+      'Whiteboard',
       'Web Page',
       'AI Chat',
       'AI Butler',

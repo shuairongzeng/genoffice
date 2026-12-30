@@ -675,6 +675,9 @@ const homeApi: HomeApi = {
   async newHtml(opts) {
     await ipcRenderer.invoke(HOME_CHANNELS.newHtml, opts)
   },
+  async newWhiteboard(opts) {
+    await ipcRenderer.invoke(HOME_CHANNELS.newWhiteboard, opts)
+  },
   async newBrowser() {
     await ipcRenderer.invoke(HOME_CHANNELS.newBrowser)
   },

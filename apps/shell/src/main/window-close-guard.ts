@@ -15,6 +15,7 @@ const CLOSE_PROMPT_ORDER: readonly DocumentTabKind[] = [
   'pdf',
   'markdown',
   'html',
+  'whiteboard',
   'slides',
   'docs',
 ]

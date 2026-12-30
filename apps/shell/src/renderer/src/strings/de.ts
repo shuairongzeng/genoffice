@@ -214,6 +214,7 @@ export const de: Dict = {
   newSlide: 'AI Slides',
   newMarkdown: 'AI Markdown',
   newHtml: 'AI HTML',
+  newWhiteboard: 'AI Whiteboard',
   newPdf: 'AI PDF',
   openLocal: 'Lokale Datei öffnen',
   dropToOpenTitle: 'Zum Öffnen ablegen',

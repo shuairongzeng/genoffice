@@ -331,6 +331,7 @@ function tabIcon(kind: TabKind): PaletteRow['icon'] {
     slides: 'pptx',
     markdown: 'md',
     html: 'html',
+    whiteboard: 'board',
     pdf: 'pdf',
     media: 'png',
   }

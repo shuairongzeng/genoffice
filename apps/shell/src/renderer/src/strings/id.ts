@@ -210,6 +210,7 @@ export const id: Dict = {
   newSlide: 'AI Slides',
   newMarkdown: 'AI Markdown',
   newHtml: 'AI HTML',
+  newWhiteboard: 'AI Whiteboard',
   newPdf: 'AI PDF',
   openLocal: 'Buka File Lokal',
   dropToOpenTitle: 'Lepaskan untuk membuka',

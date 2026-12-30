@@ -54,6 +54,11 @@ vi.mock('../../html/src/main/html-main', () => ({
   htmlSaveToPath: () => Promise.resolve(),
   requestHtmlClose: () => Promise.resolve(true),
 }))
+vi.mock('../../whiteboard/src/main/whiteboard-main', () => ({
+  createWhiteboardView: () => ({}),
+  whiteboardIsDirty: () => false,
+  requestWhiteboardClose: () => Promise.resolve(true),
+}))
 vi.mock('../src/main/media-main', () => ({
   MEDIA_EXTS: [
     'png',
@@ -190,6 +195,18 @@ describe('renameStaysInApp', () => {
     expect(renameStaysInApp('/x/legacy.doc', 'legacy.pdf')).toBe(false)
     expect(renameStaysInApp('/x/a.xlsx', 'a.csv')).toBe(true)
     expect(renameStaysInApp('/x/a.png', 'a.png')).toBe(true)
+    expect(appForPath('/x/map.board')).toBe('whiteboard')
+    expect(appForPath('/x/map.whiteboard')).toBe('whiteboard')
+    expect(appForPath('/x/diagram.vsdx')).toBe('whiteboard')
+    expect(appForPath('/x/diagram.vsdm')).toBe('whiteboard')
+    expect(appForPath('/x/flow.drawio')).toBe('whiteboard')
+    expect(appForPath('/x/flow.dio')).toBe('whiteboard')
+    expect(renameStaysInApp('/x/map.board', 'map.whiteboard')).toBe(true)
+    expect(renameStaysInApp('/x/diagram.vsdx', 'diagram.vsdm')).toBe(true)
+    expect(renameStaysInApp('/x/diagram.vsdx', 'diagram.drawio')).toBe(true)
+    expect(renameStaysInApp('/x/flow.drawio', 'flow.board')).toBe(false)
+    expect(renameStaysInApp('/x/diagram.vsdx', 'diagram.board')).toBe(false)
+    expect(renameStaysInApp('/x/map.board', 'map.vsdx')).toBe(false)
   })
 
   it('stays put when the file was never openable to begin with', () => {
