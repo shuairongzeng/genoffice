@@ -21,8 +21,13 @@ import type { AiPetPrefs, AiPetPrefsPatch } from './ai-pet-prefs'
 import type { ButlerPrefs, ButlerPrefsPatch, ButlerWorkerThinkingEffort } from './butler-prefs'
 import type {
   ButlerActionResult,
+  ButlerActiveContextConfigPatch,
+  ButlerActiveContextState,
   ButlerApproveMissionPlanRequest,
   ButlerArchiveResult,
+  ButlerAutopilotConfigPatch,
+  ButlerAutopilotRunResult,
+  ButlerAutopilotState,
   ButlerDelegateResult,
   ButlerDeskSnapshot,
   ButlerDesktopActionRequest,
@@ -34,6 +39,13 @@ import type {
   ButlerDesktopTodoResult,
   ButlerHudState,
   ButlerMediaCommand,
+  ButlerMemoryExportResult,
+  ButlerMemoryImportRequest,
+  ButlerMemoryImportResult,
+  ButlerMemoryListQuery,
+  ButlerMemoryListResult,
+  ButlerMemoryMutationResult,
+  ButlerMemoryUpdateRequest,
   ButlerMicArbitrationPatch,
   ButlerMicArbitrationState,
   ButlerMissionListFilter,
@@ -113,14 +125,35 @@ export type {
 } from './butler-prefs'
 export type {
   ButlerArtifactRef,
+  ButlerActiveContextConfig,
+  ButlerActiveContextConfigPatch,
+  ButlerActiveContextSnapshot,
+  ButlerActiveContextState,
   ButlerApproveMissionPlanRequest,
+  ButlerArchiveResult,
+  ButlerAutopilotConfig,
+  ButlerAutopilotConfigPatch,
+  ButlerAutopilotIntervalMinutes,
+  ButlerAutopilotRunRecord,
+  ButlerAutopilotRunResult,
+  ButlerAutopilotRunStatus,
+  ButlerAutopilotState,
+  ButlerAutopilotTrigger,
   ButlerBriefing,
   ButlerBriefingItem,
   ButlerBriefingKind,
   ButlerBriefingRef,
   ButlerActionResult,
-  ButlerArchiveResult,
   ButlerConversationEntry,
+  ButlerMemoryExportEnvelope,
+  ButlerMemoryExportResult,
+  ButlerMemoryImportRequest,
+  ButlerMemoryImportResult,
+  ButlerMemoryListQuery,
+  ButlerMemoryListResult,
+  ButlerMemoryMutationResult,
+  ButlerMemoryStats,
+  ButlerMemoryUpdateRequest,
   ButlerDecisionItem,
   ButlerDecisionKind,
   ButlerDecisionOption,
@@ -1478,6 +1511,30 @@ export interface HomeApi {
   reportButlerVoiceArbitration?(patch: ButlerMicArbitrationPatch): void
   /** Subscribe to synchronized mic/TTS arbitration snapshots (`home:butler-voice-arbitration`). */
   onButlerVoiceArbitration?(handler: (state: ButlerMicArbitrationState) => void): () => void
+  /** List, filter, and search persisted Butler long-term memories (`home:butler-memory-list`). */
+  butlerMemoryList?(query?: ButlerMemoryListQuery): Promise<ButlerMemoryListResult>
+  /** Edit or pin/unpin a persisted Butler memory entry (`home:butler-memory-update`). */
+  butlerMemoryUpdate?(req: ButlerMemoryUpdateRequest): Promise<ButlerMemoryMutationResult>
+  /** Delete one persisted Butler memory entry by id (`home:butler-memory-delete`). */
+  butlerMemoryDelete?(id: string): Promise<ButlerMemoryMutationResult>
+  /** Export all persisted Butler memories as a versioned JSON backup (`home:butler-memory-export`). */
+  butlerMemoryExport?(): Promise<ButlerMemoryExportResult>
+  /** Validate, deduplicate, and import a JSON memory backup (`home:butler-memory-import`). */
+  butlerMemoryImport?(req: ButlerMemoryImportRequest): Promise<ButlerMemoryImportResult>
+  /** Read Butler Autopilot / Daily Briefing scheduler state and run history (`home:butler-autopilot-state`). */
+  butlerAutopilotState?(): Promise<ButlerAutopilotState>
+  /** Persist partial Butler Autopilot schedule settings (`home:butler-autopilot-save`). */
+  butlerAutopilotSave?(patch: ButlerAutopilotConfigPatch): Promise<ButlerAutopilotState>
+  /** Trigger an immediate idempotent Autopilot briefing run (`home:butler-autopilot-run-now`). */
+  butlerAutopilotRunNow?(): Promise<ButlerAutopilotRunResult>
+  /** Cancel an active in-flight Autopilot run (`home:butler-autopilot-cancel`). */
+  butlerAutopilotCancel?(): Promise<{ ok: boolean; cancelled: boolean; state: ButlerAutopilotState }>
+  /** Subscribe to live Butler Autopilot state updates (`home:butler-autopilot-updated`). */
+  onButlerAutopilotUpdated?(handler: (state: ButlerAutopilotState) => void): () => void
+  /** Read opt-in Active Document Context Bridge settings and redacted preview (`home:butler-active-context-get`). */
+  butlerActiveContextGet?(): Promise<ButlerActiveContextState>
+  /** Persist partial Active Document Context Bridge settings (`home:butler-active-context-set`). */
+  butlerActiveContextSet?(patch: ButlerActiveContextConfigPatch): Promise<ButlerActiveContextState>
   /**
    * Publish one of the Home loop's run events (or a message-list snapshot)
    * over `home:ask-run-event`: main relays it to every OTHER renderer, so a
@@ -2663,6 +2720,19 @@ export const HOME_CHANNELS = {
   butlerVoiceWakeSummon: 'home:butler-voice-wake-summon',
   butlerVoiceWakePrompt: 'home:butler-voice-wake-prompt',
   butlerVoiceArbitration: 'home:butler-voice-arbitration',
+  /** Butler 2.0: long-term memory manager, autopilot briefing scheduler, and active context bridge */
+  butlerMemoryList: 'home:butler-memory-list',
+  butlerMemoryUpdate: 'home:butler-memory-update',
+  butlerMemoryDelete: 'home:butler-memory-delete',
+  butlerMemoryExport: 'home:butler-memory-export',
+  butlerMemoryImport: 'home:butler-memory-import',
+  butlerAutopilotState: 'home:butler-autopilot-state',
+  butlerAutopilotSave: 'home:butler-autopilot-save',
+  butlerAutopilotRunNow: 'home:butler-autopilot-run-now',
+  butlerAutopilotCancel: 'home:butler-autopilot-cancel',
+  butlerAutopilotUpdated: 'home:butler-autopilot-updated',
+  butlerActiveContextGet: 'home:butler-active-context-get',
+  butlerActiveContextSet: 'home:butler-active-context-set',
   /** renderer → main: the doc-mode dock overlay's hot-edge transitions —
    *  `enter` from the strip summons the dock (or cancels a pending hide),
    *  `leave` from the revealed dock arms the grace timer */
