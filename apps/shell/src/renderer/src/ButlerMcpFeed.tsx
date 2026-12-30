@@ -171,13 +171,7 @@ export function ButlerMcpFeed(): React.JSX.Element {
       <div className="butler-cockpit-panel-head">
         <h2 className="butler-cockpit-panel-title">
           <span>{t('butlerMcpFeedTitle')}</span>
-          {actionError && (
-        <div className="butler-desk-error-banner" role="alert">
-          <span>{actionError}</span>
-        </div>
-      )}
-
-      {pendingApprovals.length > 0 && (
+          {pendingApprovals.length > 0 && (
             <span className="butler-cockpit-count-badge">{pendingApprovals.length}</span>
           )}
         </h2>

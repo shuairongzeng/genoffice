@@ -159,5 +159,17 @@ describe('ButlerMcpFeed', () => {
       await Promise.resolve()
     })
     expect(resolveMock).toHaveBeenCalledWith('apr-123', 'deny')
+
+    // Rejected IPC call surfaces exactly one alert banner outside <h2>.
+    setModeMock.mockRejectedValueOnce(new Error('IPC denied'))
+    const toggle = host.querySelector('[data-testid="butler-mcp-gate-toggle"]') as HTMLButtonElement
+    await act(async () => {
+      toggle.click()
+      await Promise.resolve()
+    })
+    const alerts = host.querySelectorAll('[role="alert"]')
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0]?.closest('h2')).toBeNull()
+    expect(alerts[0]?.textContent).toContain('IPC denied')
   })
 })

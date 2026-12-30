@@ -546,8 +546,7 @@ function workflowTools(): ToolSpec[] {
       verb: 'list',
       localOnly: true,
       readOnly: true,
-      description:
-        'List built-in declarative desktop workflow recipes (batch document sanitize, window layout presets, open-documents summary export).',
+      description: 'List built-in desktop workflow recipes.',
     },
     {
       name: 'desktop_workflow_presets',
@@ -555,7 +554,7 @@ function workflowTools(): ToolSpec[] {
       verb: 'presets',
       localOnly: true,
       readOnly: true,
-      description: 'List validated Desktop OS window layout and icon arrangement presets.',
+      description: 'List Desktop OS window layout presets.',
     },
     {
       name: 'desktop_workflow_validate',
@@ -563,8 +562,7 @@ function workflowTools(): ToolSpec[] {
       verb: 'validate',
       localOnly: true,
       readOnly: true,
-      description:
-        'Validate a workflow recipe JSON file for schema, depth, prototype-pollution keys, dependency cycles, and path traversal.',
+      description: 'Validate a workflow recipe JSON file.',
       options: [{ key: 'file', required: true }, 'root'],
     },
     {
@@ -572,12 +570,11 @@ function workflowTools(): ToolSpec[] {
       command: 'workflow',
       verb: 'run',
       localOnly: true,
-      description:
-        'Run a declarative desktop workflow recipe (built-in id or --file JSON) with strict path confinement, lock release, and .part cleanup. Supports dry_run.',
+      description: 'Run or dry-run a desktop workflow recipe.',
       positionals: [
         {
           key: 'recipe',
-          description: 'built-in recipe id (omit when passing file)',
+          description: 'recipe id',
           optional: true,
         },
       ],
