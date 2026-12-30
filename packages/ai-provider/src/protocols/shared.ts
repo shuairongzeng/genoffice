@@ -18,7 +18,15 @@ export function endpointUrl(baseUrl: string, path: string, search?: string): str
   const suffix = path.replace(/^\/+/, '')
   url.pathname = suffix ? `${base}/${suffix}` : base
   url.hash = ''
-  if (search !== undefined) url.search = search
+  if (search !== undefined) {
+    const extra = new URLSearchParams(search)
+    for (const key of new Set(extra.keys())) {
+      url.searchParams.delete(key)
+    }
+    for (const [key, value] of extra) {
+      url.searchParams.append(key, value)
+    }
+  }
   return url.toString()
 }
 
@@ -116,8 +124,10 @@ export async function* sseLines(
       const { done, value } = await reader.read()
       if (done) break
       onBytes?.()
+      let hasNewline = false
       for (const byte of value) {
         if (byte === 0x0a) {
+          hasNewline = true
           lineBytes = 0
           continue
         }
@@ -129,6 +139,8 @@ export async function* sseLines(
         }
       }
       buffer += decoder.decode(value, { stream: true })
+      // The retained prefix has no LF. Avoid rescanning it on every partial chunk.
+      if (!hasNewline) continue
       const lines = buffer.split('\n')
       buffer = lines.pop() ?? ''
       for (const line of lines) yield line
@@ -260,7 +272,8 @@ export interface StreamCallbacks {
   onStopReason?: (reason: string) => void
   /** tokens the provider billed for this turn; fires once at stream end when the provider reports usage at all */
   onUsage?: (usage: AiTokenUsage) => void
-  /** bytes arrived on the wire (fires per network chunk, including SSE pings; used for keepalive) */
+  /** the request is alive: bytes arrived on the wire (per network chunk, including SSE pings), or
+   * the watchdog is still inside a configured budget longer than the default; used for keepalive */
   onActivity?: () => void
   /** Stable renderer transport id for providers with native sessions. */
   sessionId?: string
@@ -289,17 +302,29 @@ export function openAiUsage(
   return inputTokens !== undefined || outputTokens !== undefined ? usage : undefined
 }
 
+/** `, "key":` right after a quote: the string ended and the next member starts. */
+const KEY_BOUNDARY = /^\s*,\s*"[^"\\\n]{1,64}"\s*:/
+
 /**
  * Models occasionally emit unescaped " inside string values (e.g. English quotes in Chinese copy).
  * Single-pass scan: a " inside a string whose next non-whitespace char is not structural gets escaped.
+ *
+ * A low-9 opening quote („, U+201E: Hungarian, German, Czech, Polish…) is often closed with a plain
+ * " (`„Minta Kft", a…`, `a „hónap terméke": …`). While such a quote is open, the next " is its
+ * closer and is escaped even when a comma or colon follows it. `lowQuotes: false` turns that off, for
+ * the rare value that opens „ and never closes it.
  */
-function repairUnescapedQuotes(json: string): string {
+function repairUnescapedQuotes(json: string, lowQuotes = true): string {
   let out = ''
   let inStr = false
+  let lowQuoteOpen = false
   for (let i = 0; i < json.length; i++) {
     const c = json[i]!
     if (!inStr) {
-      if (c === '"') inStr = true
+      if (c === '"') {
+        inStr = true
+        lowQuoteOpen = false
+      }
       out += c
       continue
     }
@@ -307,7 +332,17 @@ function repairUnescapedQuotes(json: string): string {
       out += c + (json[++i] ?? '')
       continue
     }
+    if (c === '\u201E') lowQuoteOpen = lowQuotes
+    else if (c === '\u201D' || c === '\u201C') lowQuoteOpen = false
     if (c === '"') {
+      // A " that starts the next key (`", "key":`) is never a low-9 closer: escaping it would
+      // swallow the key into this value and parse as wrong data instead of failing.
+      if (lowQuoteOpen && !KEY_BOUNDARY.test(json.slice(i + 1, i + 80))) {
+        lowQuoteOpen = false
+        out += '\\"'
+        continue
+      }
+      lowQuoteOpen = false
       let j = i + 1
       while (j < json.length && ' \n\r\t'.includes(json[j]!)) j++
       const next = json[j]
@@ -402,6 +437,22 @@ export function throwIfCreditsNotice(bodyText: string): void {
   if (notice) throw new AiCreditsError(notice)
 }
 
+/** A swallowed member boundary inside a string: `…", "key": …`. */
+const SWALLOWED_MEMBER = /",\s*"[\w.-]{1,64}"\s*:/
+
+/**
+ * A repair that parsed but merged two members into one, or turned value text into a key, is
+ * wrong data; failing lets the loop ask the model again instead.
+ */
+function looksMisrepaired(value: unknown): boolean {
+  if (typeof value === 'string') return SWALLOWED_MEMBER.test(value)
+  if (Array.isArray(value)) return value.some(looksMisrepaired)
+  if (value && typeof value === 'object') {
+    return Object.entries(value).some(([k, v]) => /[",]/.test(k) || looksMisrepaired(v))
+  }
+  return false
+}
+
 /** Don't throw on parse failure (it would kill the whole stream); return error so the loop feeds it back for retry */
 export function parseToolInput(json: string): { input: Record<string, unknown>; error?: string } {
   if (!json.trim()) return { input: {} }
@@ -409,9 +460,19 @@ export function parseToolInput(json: string): { input: Record<string, unknown>; 
   try {
     parsed = JSON.parse(json)
   } catch (e) {
-    try {
-      parsed = JSON.parse(repairUnescapedQuotes(json))
-    } catch {
+    parsed = undefined
+    for (const lowQuotes of [true, false]) {
+      try {
+        const repaired: unknown = JSON.parse(repairUnescapedQuotes(json, lowQuotes))
+        if (!looksMisrepaired(repaired)) {
+          parsed = repaired
+          break
+        }
+      } catch {
+        // try the next repair
+      }
+    }
+    if (parsed === undefined) {
       const msg = e instanceof Error ? e.message : String(e)
       return { input: {}, error: `${msg}; raw: ${json.slice(0, 500)}` }
     }
@@ -421,6 +482,9 @@ export function parseToolInput(json: string): { input: Record<string, unknown>; 
   }
   return { input: parsed }
 }
+
+/** Prefix tagging OpenAI Responses encrypted reasoning stored in `AgentToolCall.signature`. */
+export const OPENAI_REASONING_SIGNATURE_PREFIX = 'oai-rs:'
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)

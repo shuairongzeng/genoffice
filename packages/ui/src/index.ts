@@ -210,3 +210,4 @@ export { suggestFileName, type SuggestFileNameOptions } from './ai-naming-client
 export { shortFileError } from './file-error'
 export { useScrollWindow } from './scroll-window'
 export { createImeEnterGuard, useImeEnterGuard, type ImeEnterGuard } from './ime-enter'
+export { IS_MAC_PLATFORM, isCommandKey } from './command-key'

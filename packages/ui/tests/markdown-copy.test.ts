@@ -80,4 +80,11 @@ describe('copyMarkdownRich', () => {
     }
     expect(written).toEqual(['hi'])
   })
+
+  it('copies display math blocks as plain source and HTML-escaped fallback', () => {
+    const src = '$$\n\\frac{a}{b} < c\n$$'
+    expect(markdownToPlainText(src)).toBe('$$\n\\frac{a}{b} < c\n$$')
+    expect(markdownToHtml(src)).toBe('<p>$$<br>\\frac{a}{b} &lt; c<br>$$</p>')
+    expect(markdownToPlainText(src)).toBe(markdownToPlainText(src))
+  })
 })

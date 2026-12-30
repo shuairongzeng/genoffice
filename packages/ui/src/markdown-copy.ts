@@ -92,6 +92,8 @@ function blockPlainText(b: MdBlock): string {
     }
     case 'img':
       return b.alt
+    case 'math':
+      return b.source.join('\n')
   }
 }
 
@@ -116,6 +118,8 @@ function blockHtml(b: MdBlock): string {
     }
     case 'img':
       return b.alt ? `<p>${escapeHtml(b.alt)}</p>` : ''
+    case 'math':
+      return `<p>${b.source.map(escapeHtml).join('<br>')}</p>`
   }
 }
 

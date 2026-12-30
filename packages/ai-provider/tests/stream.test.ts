@@ -840,6 +840,66 @@ describe('streamForProvider: gemini', () => {
     ])
   })
 
+  it('ignores OpenAI Responses signatures on history function calls instead of forwarding them as thoughtSignature', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        okResponse(
+          sseStream([
+            'data: {"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}]}',
+          ]),
+        ),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+    const history: AgentMessage[] = [
+      { role: 'user', text: 'weather' },
+      {
+        role: 'assistant',
+        text: '',
+        toolCalls: [
+          {
+            id: 'call_1',
+            name: 'get_weather',
+            input: { city: 'Paris' },
+            signature: 'oai-rs:{"id":"rs_1","encrypted":"ENC"}',
+          },
+          {
+            id: 'call_2',
+            name: 'get_weather',
+            input: { city: 'Lyon' },
+            signature: 'oai-rs:{"id":"rs_2","encrypted":"ENC2"}',
+          },
+        ],
+      },
+      {
+        role: 'tool',
+        results: [
+          { id: 'call_1', name: 'get_weather', output: 'Sunny' },
+          { id: 'call_2', name: 'get_weather', output: 'Rainy' },
+        ],
+      },
+      {
+        role: 'assistant',
+        text: '',
+        toolCalls: [{ id: 'call_3', name: 'write_document', input: {}, signature: 'c2ln' }],
+      },
+      { role: 'tool', results: [{ id: 'call_3', name: 'write_document', output: 'ok' }] },
+    ]
+    const { cb } = collector()
+    await streamForProvider('gemini', { apiKey: 'k', model: 'm' }, 'sys', history, [], 100, cb)
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string)
+    expect(body.contents[1].parts).toEqual([
+      {
+        functionCall: { name: 'get_weather', args: { city: 'Paris' } },
+        thoughtSignature: 'skip_thought_signature_validator',
+      },
+      { functionCall: { name: 'get_weather', args: { city: 'Lyon' } } },
+    ])
+    expect(body.contents[3].parts).toEqual([
+      { functionCall: { name: 'write_document', args: {} }, thoughtSignature: 'c2ln' },
+    ])
+  })
+
   it('aborts when a turn starts more tool calls than the count cap', async () => {
     const calls = Array.from(
       { length: 101 },
@@ -1831,5 +1891,50 @@ describe('parseToolInput', () => {
     }
     expect(parseToolInput('{"a":1}')).toEqual({ input: { a: 1 } })
     expect(parseToolInput('')).toEqual({ input: {} })
+  })
+  it('fails instead of returning merged members when a quote repair is ambiguous', () => {
+    // A repair that swallows `", "k1":` into a value would be wrong data; an error lets the model retry
+    const raw = '{"k0":"y"z",","k1":"„Minta", aalma"}'
+    const r = parseToolInput(raw)
+    expect(r.error).toBeDefined()
+    expect(r.input).toEqual({})
+  })
+  it('keeps a plain-quoted value intact after a low-9 quote closed in the previous member', () => {
+    expect(parseToolInput('{"a":"„x","b":"y "q" z"}')).toEqual({ input: { a: '„x', b: 'y "q" z' } })
+  })
+  it('repairs a low-9 opening quote closed with a plain " before a comma or colon', () => {
+    // Shape measured from glm-5.3-flash writing Hungarian copy: „…" with an ASCII closer
+    const raw =
+      '{"title":"Az „Minta Papír Kft", a piacvezető","brief":"Kiemelt doboz: a „hónap terméke": füzet"}'
+    expect(() => JSON.parse(raw)).toThrow()
+    const r = parseToolInput(raw)
+    expect(r.error).toBeUndefined()
+    expect(r.input).toEqual({
+      title: 'Az „Minta Papír Kft", a piacvezető',
+      brief: 'Kiemelt doboz: a „hónap terméke": füzet',
+    })
+  })
+
+  it('still repairs a value whose low-9 quote never closes', () => {
+    const r = parseToolInput('{"a":"„nyitva","b":"x "y" z"}')
+    expect(r.error).toBeUndefined()
+    expect(r.input).toEqual({ a: '„nyitva', b: 'x "y" z' })
+  })
+
+  it('rejects malformed or truncated low-9 quote payloads and stays idempotent across calls', () => {
+    const swallowed = '{"title":"Az „Minta", "next":"value"}'
+    const first = parseToolInput(swallowed)
+    const second = parseToolInput(swallowed)
+    expect(second).toEqual(first)
+    expect(first.input).toEqual({ title: 'Az „Minta', next: 'value' })
+
+    const truncated = '{"title":"Az „Minta Kft'
+    const truncRes = parseToolInput(truncated)
+    expect(truncRes.error).toBeTruthy()
+    expect(truncRes.input).toEqual({})
+
+    const malformed = '{"a":"„open", "b":}'
+    expect(parseToolInput(malformed).error).toBeTruthy()
+    expect(parseToolInput(malformed).input).toEqual({})
   })
 })

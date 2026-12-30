@@ -90,6 +90,25 @@ describe('sseLines', () => {
     expect(lines).toEqual(['data: a', 'data: b', ''])
   })
 
+  it('joins fragments across UTF-8 boundaries and reports each chunk before a line completes', async () => {
+    const encoder = new TextEncoder()
+    const prefix = encoder.encode('data: \u4e2d')
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const byte of prefix) controller.enqueue(Uint8Array.of(byte))
+        controller.enqueue(encoder.encode('!\n\ndata: tail'))
+        controller.close()
+      },
+    })
+    let chunks = 0
+    const lines: string[] = []
+    for await (const line of sseLines(body, () => chunks++)) {
+      lines.push(line)
+    }
+    expect(lines).toEqual(['data: \u4e2d!', '', 'data: tail'])
+    expect(chunks).toBe(prefix.length + 1)
+  })
+
   it('flushes a truncated multibyte tail instead of dropping it silently', async () => {
     const head = new TextEncoder().encode('data: \u4e2d')
     // A stream cut inside the next char (E4… with no completion bytes coming):
@@ -163,5 +182,35 @@ describe('sseLines', () => {
     await expect(async () => {
       for await (const _line of sseLines(body)) void _line
     }).rejects.toThrow(/buffer limit/)
+  })
+
+  it('cancels and releases the reader when abandoned mid-UTF-8 partial line without newline', async () => {
+    let cancelled = false
+    const encoder = new TextEncoder()
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        // Yield one complete line followed by the first 2 bytes of U+4E2D with no LF
+        controller.enqueue(encoder.encode('data: ok\n'))
+        controller.enqueue(new Uint8Array([0xe4, 0xb8]))
+      },
+      cancel() {
+        cancelled = true
+      },
+    })
+    const gen = sseLines(body)
+    const first = await gen.next()
+    expect(first.value).toBe('data: ok')
+    await gen.return(undefined)
+    expect(cancelled).toBe(true)
+    expect(() => body.getReader()).not.toThrow()
+  })
+
+  it('handles repeated empty streams cleanly', async () => {
+    for (let i = 0; i < 2; i++) {
+      const body = new ReadableStream<Uint8Array>({ start: (c) => c.close() })
+      const lines: string[] = []
+      for await (const line of sseLines(body)) lines.push(line)
+      expect(lines).toEqual([])
+    }
   })
 })

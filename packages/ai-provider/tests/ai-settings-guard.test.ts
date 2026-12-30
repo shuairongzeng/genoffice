@@ -8,7 +8,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { sanitizeAiSettings, sanitizeCliPath, validCliPath } from '../src/ai-settings-guard'
@@ -149,15 +149,13 @@ describe('sanitizeAiSettings', () => {
   })
 
   it('keeps Windows-style paths with spaces and non-ASCII (reviewer case: C:\\Users\\Ana María\\codex.exe)', () => {
-    // the reviewer's string names a real file only on POSIX, where every
-    // character is legal in a name; win32 forbids ':' in a component, so
-    // there the same shape (backslash separators via join(), dot, space, í)
-    // is exercised with a name win32 can create
-    const name =
-      process.platform === 'win32' ? 'Ana María codex.exe' : 'C:\\Users\\Ana María\\codex.exe'
+    // On Windows the temp path already has a drive. On POSIX keep the
+    // backslashes and drive prefix as part of the literal file name.
     const dir = mkdtempSync(join(tmpdir(), 'genoffice-ai-guard-'))
     tempDirs.push(dir)
-    const cliPath = join(dir, name)
+    const name = 'Users\\Ana María\\codex.exe'
+    const cliPath = join(dir, process.platform === 'win32' ? name : 'C:\\' + name)
+    mkdirSync(dirname(cliPath), { recursive: true })
     writeFileSync(cliPath, 'bin\n')
     expect(validCliPath(cliPath)).toBe(true)
   })

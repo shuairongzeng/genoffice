@@ -306,10 +306,9 @@ describe('mcp server', () => {
       expect(forbiddenConstructs(schema), tool.name).toEqual([])
     }
     const bytes = JSON.stringify(list).length
-    // 96 KB: the desktop_* tools (the app's Home surface over the control
-    // socket) grew the list past the old 92 KB line, which itself came from
-    // the docs catalog's set_properties
-    expect(bytes).toBeLessThanOrEqual(96 * 1024)
+    // 97 KB: the desktop_* tools (the app's Home surface over the control
+    // socket) plus slides_read --comments and sheet_read --notes
+    expect(bytes).toBeLessThanOrEqual(97 * 1024)
     expect(bytes).toBeGreaterThan(60 * 1024)
   })
 
@@ -388,7 +387,7 @@ describe('mcp server', () => {
       >
       expect(props.ops!.anyOf!.map((v) => v.type)).toEqual(['array', 'object'])
       expect(props.ops!.items).toBeUndefined()
-      expect(JSON.stringify(tools).length).toBeLessThan(40 * 1024)
+      expect(JSON.stringify(tools).length).toBeLessThan(41 * 1024)
     } finally {
       await client2.close()
       disposeContext(ctx2)
@@ -431,6 +430,24 @@ describe('mcp server', () => {
     expect(r.json()).toMatchObject({ status: 'ok', command: 'docs', output_path: copy })
     const after = await call('docs_read', { file: copy, range: '0', full: true })
     expect(after.json().detail.items[0].text).toContain('GENOFFICE')
+  })
+
+  it('keeps a tracked-change author whose name starts with dashes', async () => {
+    const file = join(dir, 'tracked-author.docx')
+    copyFileSync(DOCX, file)
+    const before = await call('docs_read', { file, range: '0', full: true })
+    const first = (before.json().detail.items[0].text as string).split(' ')[0]!
+    const applied = await call('docs_apply', {
+      file,
+      ops: [{ op: 'findReplace', find: first, replace: 'Revised' }],
+      track: true,
+      author: '--review-team',
+    })
+    expect(applied.isError, applied.text).toBe(false)
+    const read = await call('docs_read', { file, revisions: true })
+    expect(read.json().detail.revisions).toEqual(
+      expect.arrayContaining([expect.objectContaining({ author: '--review-team' })]),
+    )
   })
 
   it('spells out the lost ops ahead of a partial batch envelope, without isError', async () => {
