@@ -65,12 +65,10 @@ vi.mock('@genoffice/electron-utils', async () => ({
   rendererUrl: () => 'app://whiteboard/',
 }))
 
-import {
-  configureWhiteboard,
-  createWhiteboardView,
-  registerWhiteboardIpc,
-  whiteboardPage,
-} from '../src/main/whiteboard-main'
+let configureWhiteboard: typeof import('../src/main/whiteboard-main').configureWhiteboard
+let createWhiteboardView: typeof import('../src/main/whiteboard-main').createWhiteboardView
+let registerWhiteboardIpc: typeof import('../src/main/whiteboard-main').registerWhiteboardIpc
+let whiteboardPage: typeof import('../src/main/whiteboard-main').whiteboardPage
 import type { Board } from '../src/shared/board'
 import { pageWith } from './one-page'
 
@@ -98,6 +96,18 @@ const box = (id: string) => ({
 })
 
 beforeAll(async () => {
+  // Isolate module state so --no-isolate runs cannot leak another test file's electron mock.
+  vi.resetModules()
+  vi.doMock('electron', () => electron.module)
+  vi.doMock('@genoffice/electron-utils', async () => ({
+    ...(await import('../../../packages/electron-utils/src/safe-external-url')),
+    atomicWriteFile: async () => {},
+    recoveryCopyDiskNewer: () => false,
+    rendererUrl: () => 'app://whiteboard/',
+  }))
+  electron.handlers.clear()
+  ;({ configureWhiteboard, createWhiteboardView, registerWhiteboardIpc, whiteboardPage } =
+    await import('../src/main/whiteboard-main'))
   const dir = await mkdtemp(join(tmpdir(), 'whiteboard-clipboard-'))
   configureWhiteboard({
     preloadPath: '',

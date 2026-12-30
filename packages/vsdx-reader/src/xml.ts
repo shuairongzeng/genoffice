@@ -80,7 +80,11 @@ function convert(raw: Raw): XmlNode | null {
 
 export function parseXml(bytes: Uint8Array, partName: string): XmlNode {
   const source = decodeBytes(bytes)
-  if (/<!(?:DOCTYPE|ENTITY)\b/i.test(source)) {
+  // Ignore comments and CDATA when rejecting DTD/ENTITY declarations so harmless text passes.
+  const withoutCommentsAndCdata = source
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '')
+  if (/<!(?:DOCTYPE|ENTITY)\b/i.test(withoutCommentsAndCdata)) {
     throw new VsdxError('invalid-xml', `${partName} declares a DOCTYPE or ENTITY, which is not allowed`)
   }
   let parsed: unknown

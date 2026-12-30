@@ -1,5 +1,5 @@
 import { basename, extname } from 'node:path'
-import { VISIO_RE } from '../../../whiteboard/src/shared/visio'
+import { isImportedDiagramPath } from '../../../whiteboard/src/shared/visio'
 import { appForPath, documentApps } from './app-registry'
 import type { DocumentTabKind } from '../shared/tabs-api'
 
@@ -27,15 +27,17 @@ export { DOCX_RE, XLSX_RE, PPTX_RE, PDF_RE, HTML_RE, WHITEBOARD_RE, MEDIA_RE, TE
 /** the app that owns files with this path's extension; the registry is the source of truth */
 export { appForPath }
 
-// an imported Visio drawing is not the tab's own file, so its extension stays out of the title
+// an imported Visio or draw.io drawing is not the tab's own file, so its extension stays out of the title
 export function fileTitle(path: string): string {
-  return VISIO_RE.test(path) ? basename(path, extname(path)) : basename(path)
+  return isImportedDiagramPath(path) ? basename(path, extname(path)) : basename(path)
 }
 
 /** A legal name in an extension no app routes to would turn an openable file into an unopenable one. */
 export function renameStaysInApp(from: string, newName: string): boolean {
   const current = appForPath(from)
   if (!current) return true
-  // a Visio drawing under a board's name (or the reverse) is routed but cannot be read
-  return appForPath(newName) === current && VISIO_RE.test(from) === VISIO_RE.test(newName)
+  // an imported drawing under a board's name (or the reverse) is routed but cannot be read
+  return (
+    appForPath(newName) === current && isImportedDiagramPath(from) === isImportedDiagramPath(newName)
+  )
 }

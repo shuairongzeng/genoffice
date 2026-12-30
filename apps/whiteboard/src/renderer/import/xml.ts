@@ -60,7 +60,11 @@ const ATTR = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
 
 /** The root element of a well-formed document; no namespaces, DTD or entity declarations. */
 export function parseXml(source: string): XmlNode | undefined {
-  if (/<!(?:DOCTYPE|ENTITY)\b/i.test(source)) return undefined
+  // Ignore comments and CDATA when rejecting DTD/ENTITY declarations so harmless text passes.
+  const withoutCommentsAndCdata = source
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '')
+  if (/<!(?:DOCTYPE|ENTITY)\b/i.test(withoutCommentsAndCdata)) return undefined
   const top: XmlNode = { name: '', attrs: {}, children: [], text: '' }
   const open = [top]
   for (const token of source.matchAll(TOKEN)) {
@@ -84,5 +88,5 @@ export function parseXml(source: string): XmlNode | undefined {
       }
     }
   }
-  return open.length === 1 ? top.children[0] : undefined
+  return open.length === 1 && top.children.length === 1 ? top.children[0] : undefined
 }

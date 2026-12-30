@@ -361,7 +361,7 @@ export const documentApps: readonly AppDescriptor[] = [
   },
   {
     id: 'whiteboard',
-    extensions: ['board', 'whiteboard', 'vsdx', 'vsdm'],
+    extensions: ['board', 'whiteboard', 'vsdx', 'vsdm', 'drawio', 'dio'],
     untitledTitle: 'AI Whiteboard',
     untitledTitleKey: 'untitledWhiteboard',
     createView: createWhiteboardView,

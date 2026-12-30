@@ -1,3 +1,4 @@
+import { deflateRawSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { boardSchema, type ArrowShape, type Shape } from '../src/shared/board'
 import { followConnectors } from '../src/renderer/connectors'
@@ -18,6 +19,22 @@ describe('whiteboard adversarial XML, connectors, and stress', () => {
       parseXml('<!DOCTYPE mxfile [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><mxfile>&xxe;</mxfile>'),
     ).toBeUndefined()
     expect(parseXml('<!ENTITY bomb "aaaa"><mxfile/>')).toBeUndefined()
+  })
+
+  it('rejects multiple root elements and allows harmless DOCTYPE/ENTITY text inside comments or CDATA', () => {
+    expect(parseXml('<mxfile id="1"/><extra id="2"/>')).toBeUndefined()
+    expect(parseXml('<!-- <!DOCTYPE foo> --><mxfile id="1"/>')?.name).toBe('mxfile')
+    const cdataDoc = parseXml('<mxfile><![CDATA[<!ENTITY x "1">]]></mxfile>')
+    expect(cdataDoc?.name).toBe('mxfile')
+    expect(cdataDoc?.text).toContain('<!ENTITY x "1">')
+  })
+
+  it('rejects compressed draw.io inflate bombs beyond max unpacked bytes', async () => {
+    const huge = `<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${'<!--pad-->'.repeat(2_000_000)}</root></mxGraphModel>`
+    const packed = deflateRawSync(Buffer.from(encodeURIComponent(huge), 'utf8')).toString('base64')
+    const xml = `<mxfile><diagram>${packed}</diagram></mxfile>`
+    const shapes = await drawioShapes(xml, makeId())
+    expect(shapes).toBeUndefined()
   })
 
   it('blocks prototype-pollution attribute names in XML parser', () => {

@@ -15,6 +15,10 @@ describe('vsdx-reader adversarial hardening', () => {
     expect(() =>
       parseXml(encoder.encode('<!ENTITY e "boom"><root/>'), 'page.xml'),
     ).toThrow(VsdxError)
+    // Harmless DOCTYPE/ENTITY mentions inside comments or CDATA must still parse.
+    expect(
+      parseXml(encoder.encode('<!-- <!DOCTYPE foo> --><root><Note><![CDATA[<!ENTITY x "1">]]></Note></root>'), 'page.xml').name,
+    ).toBe('root')
   })
 
   it('rejects prototype-pollution attribute keys on parsed XML nodes', () => {

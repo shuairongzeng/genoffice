@@ -79,6 +79,8 @@ export const TREE_FILE_EXTENSIONS: ReadonlySet<string> = new Set([
   'whiteboard',
   'vsdx',
   'vsdm',
+  'drawio',
+  'dio',
   ...MEDIA_EXTS,
 ])
 

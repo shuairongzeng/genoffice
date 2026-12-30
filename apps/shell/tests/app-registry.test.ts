@@ -231,8 +231,8 @@ describe('the descriptor table itself', () => {
         seen.set(ext, app.id)
       }
     }
-    // 31 document/text extensions + 9 code extensions + 21 media extensions + 4 whiteboard/visio extensions = 65
-    expect(seen.size).toBe(65)
+    // 31 document/text extensions + 9 code extensions + 21 media extensions + 6 whiteboard/visio/drawio extensions = 67
+    expect(seen.size).toBe(67)
   })
 
   it('every descriptor carries the faces the shell dispatches through', () => {

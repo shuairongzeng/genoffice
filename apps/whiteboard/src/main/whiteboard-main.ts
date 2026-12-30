@@ -42,7 +42,13 @@ import {
 import { readBoard } from '../shared/read-board'
 import { externalOpsResult, type ExternalOpsResult } from '../shared/external-ops'
 import { PICTURE_ASPECTS } from '../shared/picture'
-import { MAX_VISIO_BYTES, VISIO_RE, type VisioNote } from '../shared/visio'
+import {
+  DRAWIO_RE,
+  MAX_VISIO_BYTES,
+  isImportedDiagramPath,
+  type VisioNote,
+} from '../shared/visio'
+import { MAX_DIAGRAM_BYTES, importDiagram } from '../renderer/import/import-diagram'
 import { parseBoardPicture, type BoardPicture } from './board-picture'
 import { boardToVisio } from './board-to-visio'
 import { generatedPictureDataUrl } from './generated-picture'
@@ -352,6 +358,17 @@ function fitted(
 
 const PICTURES = { encodePicture: photograph, fitPicture: fitted }
 
+async function importDrawio(session: Session, path: string): Promise<void> {
+  const { bytes } = await readWhole(path, MAX_DIAGRAM_BYTES, 'errFileSize')
+  const source = new TextDecoder('utf-8').decode(bytes)
+  const shapes = await importDiagram(source, { x: 80, y: 80 }, randomUUID)
+  if (!shapes?.length) throw new Error(tm('errVisioInvalid'))
+  const title = basename(path, extname(path))
+  const board = blankBoard(title, randomUUID)
+  board.pages[0] = { ...board.pages[0], shapes }
+  session.board = board
+}
+
 async function importVisio(session: Session, path: string): Promise<void> {
   const { bytes } = await readWhole(path, MAX_VISIO_BYTES, 'errVisioTooLarge')
   const drawing = await readVsdx(bytes, {
@@ -424,7 +441,7 @@ export function createWhiteboardView(path?: string, folder?: string): WebContent
   })
   const wc = view.webContents
   const initial = blankBoard(tm('untitledBoard'), randomUUID)
-  const imported = !!path && VISIO_RE.test(path)
+  const imported = !!path && isImportedDiagramPath(path)
   const session: Session = {
     wc,
     path: imported ? undefined : path,
@@ -436,7 +453,11 @@ export function createWhiteboardView(path?: string, folder?: string): WebContent
     loaded: Promise.resolve(),
   }
   if (path) {
-    session.loaded = imported ? importVisio(session, path) : loadFile(session, path)
+    session.loaded = DRAWIO_RE.test(path)
+      ? importDrawio(session, path)
+      : imported
+        ? importVisio(session, path)
+        : loadFile(session, path)
     // Keep failures for load IPC even if reading finishes before the renderer mounts.
     void session.loaded.then(
       () => (session.ready = !session.closed),

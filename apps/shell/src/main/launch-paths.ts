@@ -49,6 +49,8 @@ export const LAUNCHABLE_EXTS = [
   'whiteboard',
   'vsdx',
   'vsdm',
+  'drawio',
+  'dio',
   'png',
   'jpg',
   'jpeg',

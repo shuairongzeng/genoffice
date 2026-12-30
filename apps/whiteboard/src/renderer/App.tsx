@@ -729,12 +729,16 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
     const ask = (event: Event): void => {
       const text = (event as CustomEvent<unknown>).detail
       if (typeof text !== 'string' || !text.trim()) return
+      if (aiHostedInShell) {
+        void window.whiteboardHost?.openGlobalAi?.(text)
+        return
+      }
       setAiOpen(true)
       setAiAsked((last) => ({ text, nonce: (last?.nonce ?? 0) + 1 }))
     }
     window.addEventListener('genoffice:ask-assistant', ask)
     return () => window.removeEventListener('genoffice:ask-assistant', ask)
-  }, [])
+  }, [aiHostedInShell])
   const [query, setQuery] = useState('')
   // which objects the Find list shows; the Comments button opens it on comments
   const [scope, setScope] = useState<FindScope>('all')

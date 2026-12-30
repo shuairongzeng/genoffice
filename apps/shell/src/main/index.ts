@@ -7839,6 +7839,8 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
               'whiteboard',
               'vsdx',
               'vsdm',
+              'drawio',
+              'dio',
             ],
           },
           { name: '*', extensions: ['*'] },
