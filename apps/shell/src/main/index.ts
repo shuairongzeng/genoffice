@@ -323,7 +323,12 @@ import { registerTerminalIpc } from './terminal/terminal-ipc'
 import { installDocumentAgentBridge } from './document-agent'
 import { collectSurfaceTabs, urlOfWith, type SurfaceContextDeps } from './surface-context'
 import { registerSelectionStore, selectionForWebContents } from './selection-store'
-import { kbOpenPathAllows, normalizeKbScope, normalizeKbScopeFolders } from './knowledge-base'
+import {
+  kbAgentPathAllows,
+  kbOpenPathAllows,
+  normalizeKbScope,
+  normalizeKbScopeFolders,
+} from './knowledge-base'
 import type { BrowserPageActionConfirm } from './browser-agent'
 import { convertPdfFileToDocxLocalWithPrompt, PdfLoadError } from './pdf2docx-local'
 import { convertPdfFileToPptxLocalWithPrompt } from './pdf2pptx-local'
@@ -7882,10 +7887,7 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
       scopeFolders: normalizeKbScopeFolders(readAppSettings(APP_SETTINGS_PATH()).kbScopeFolders),
       statFile: statMaybeFile,
     }
-    if (!(await kbOpenPathAllows(path, sources))) return false
-    const resolved = await realpath(path).catch(() => null)
-    if (resolved === null || resolved === path) return true
-    return kbOpenPathAllows(resolved, sources)
+    return kbAgentPathAllows(path, sources)
   }
   /** the refusal every agent write shares when the scope verdict says no */
   const agentScopeRefusal = (path: string): Error =>

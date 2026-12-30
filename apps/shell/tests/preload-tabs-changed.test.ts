@@ -145,9 +145,12 @@ describe('onTabsChanged payload validation', () => {
     }
     const seen: HomeTabsState[] = []
     const off = homeApi.onTabsChanged((payload) => seen.push(payload))
-    await flushMicrotasks()
-    expect(seen).toEqual([])
-    off()
+    try {
+      await flushMicrotasks()
+      expect(seen).toEqual([])
+    } finally {
+      off()
+    }
   })
 
   it('drops malformed entries whole and keeps the well-formed ones', async () => {
@@ -159,7 +162,7 @@ describe('onTabsChanged payload validation', () => {
         { id: '', kind: 'docs', title: 'no id', active: false, dirty: false, detached: false },
         {
           id: 't2',
-          kind: 'terminal',
+          kind: 'unknown-kind',
           title: 'unknown kind',
           active: false,
           dirty: false,
@@ -171,23 +174,26 @@ describe('onTabsChanged payload validation', () => {
     )
     const seen: HomeTabsState[] = []
     const off = homeApi.onTabsChanged((payload) => seen.push(payload))
-    await flushMicrotasks()
-    expect(seen).toEqual([
-      {
-        activeId: 'home',
-        tabs: [
-          {
-            id: 'home',
-            kind: 'home',
-            title: 'GenOffice',
-            active: true,
-            dirty: false,
-            detached: false,
-          },
-        ],
-      },
-    ])
-    off()
+    try {
+      await flushMicrotasks()
+      expect(seen).toEqual([
+        {
+          activeId: 'home',
+          tabs: [
+            {
+              id: 'home',
+              kind: 'home',
+              title: 'GenOffice',
+              active: true,
+              dirty: false,
+              detached: false,
+            },
+          ],
+        },
+      ])
+    } finally {
+      off()
+    }
   })
 
   it('keeps detached entries with their flag', async () => {
@@ -195,16 +201,19 @@ describe('onTabsChanged payload validation', () => {
     electronMocks.emit(HOME_CHANNELS.tabsChanged, state([detached]))
     const seen: HomeTabsState[] = []
     const off = homeApi.onTabsChanged((payload) => seen.push(payload))
-    await flushMicrotasks()
-    expect(seen[0]!.tabs[0]).toEqual({
-      id: 'detached:7',
-      kind: 'pdf',
-      title: 'scan.pdf',
-      active: false,
-      dirty: false,
-      detached: true,
-    })
-    off()
+    try {
+      await flushMicrotasks()
+      expect(seen[0]!.tabs[0]).toEqual({
+        id: 'detached:7',
+        kind: 'pdf',
+        title: 'scan.pdf',
+        active: false,
+        dirty: false,
+        detached: true,
+      })
+    } finally {
+      off()
+    }
   })
 })
 

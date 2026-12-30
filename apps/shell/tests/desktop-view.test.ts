@@ -581,7 +581,7 @@ const fileLabels = () => labels().filter((label) => label.includes('.'))
 describe('DesktopView — the icon set', () => {
   it('renders the system apps, folder roots and newest recents as icons', async () => {
     await render()
-    expect(icons()).toHaveLength(18)
+    expect(icons()).toHaveLength(21)
     expect(labels()).toEqual([
       'Docs',
       'Sheets',
@@ -590,12 +590,15 @@ describe('DesktopView — the icon set', () => {
       'Markdown',
       'Web Page',
       'AI Chat',
+      'AI Butler',
       'Knowledge Base',
       'AI Sessions',
       'Templates',
       'Plugins',
       'Settings',
       'Media Player',
+      'Terminal',
+      'This PC',
       'Work',
       'Archive',
       'alpha.docx',
@@ -617,13 +620,14 @@ describe('DesktopView — the icon set', () => {
     expect(posOf('Docs')).toEqual({ x: '12px', y: '12px' })
     expect(posOf('Sheets')).toEqual({ x: `${cellPos(0, 1).x}px`, y: `${cellPos(0, 1).y}px` })
     expect(posOf('AI Chat')).toEqual({ x: `${cellPos(0, 6).x}px`, y: `${cellPos(0, 6).y}px` })
+    expect(posOf('AI Butler')).toEqual({ x: `${cellPos(1, 0).x}px`, y: `${cellPos(1, 0).y}px` })
     expect(posOf('Knowledge Base')).toEqual({
-      x: `${cellPos(1, 0).x}px`,
-      y: `${cellPos(1, 0).y}px`,
+      x: `${cellPos(1, 1).x}px`,
+      y: `${cellPos(1, 1).y}px`,
     })
-    expect(posOf('AI Sessions')).toEqual({ x: `${cellPos(1, 1).x}px`, y: `${cellPos(1, 1).y}px` })
-    expect(posOf('Templates')).toEqual({ x: `${cellPos(1, 2).x}px`, y: `${cellPos(1, 2).y}px` })
-    expect(posOf('gamma.pdf')).toEqual({ x: `${cellPos(2, 3).x}px`, y: `${cellPos(2, 3).y}px` })
+    expect(posOf('AI Sessions')).toEqual({ x: `${cellPos(1, 2).x}px`, y: `${cellPos(1, 2).y}px` })
+    expect(posOf('Templates')).toEqual({ x: `${cellPos(1, 3).x}px`, y: `${cellPos(1, 3).y}px` })
+    expect(posOf('gamma.pdf')).toEqual({ x: `${cellPos(2, 6).x}px`, y: `${cellPos(2, 6).y}px` })
     // every icon owns a distinct cell
     const spots = icons().map((li) => `${li.style.left}:${li.style.top}`)
     expect(new Set(spots).size).toBe(spots.length)
@@ -640,13 +644,13 @@ describe('DesktopView — the icon set', () => {
     expect(names).not.toContain('2.md')
     // the bridge paged eight; the missing one of those drops out client-side
     expect(names.filter((n) => n.startsWith('f') || n === '1.md')).toHaveLength(7)
-    expect(icons()).toHaveLength(13 + 2 + 7)
+    expect(icons()).toHaveLength(16 + 2 + 7)
   })
 
   it('survives a preload that predates the feature', async () => {
     window.aiOffice = {} as unknown as HomeApi
     await render()
-    expect(icons()).toHaveLength(15) // the thirteen system apps plus the folder roots
+    expect(icons()).toHaveLength(18) // the sixteen system apps plus the folder roots
     expect(saves).toEqual([])
   })
 })
@@ -963,7 +967,7 @@ describe('DesktopView — dropping icons onto the dock', () => {
     // fly-in ghost's start (viewport coords, the md tile's size)
     expect(releasePoints).toEqual([{ x: 600, y: 730, size: 64 }])
     // the icon springs home — no snap, no write-through
-    expect(posOf('gamma.pdf')).toEqual({ x: `${cellPos(2, 3).x}px`, y: `${cellPos(2, 3).y}px` })
+    expect(posOf('gamma.pdf')).toEqual({ x: `${cellPos(2, 6).x}px`, y: `${cellPos(2, 6).y}px` })
     await tick()
     expect(saves).toEqual([])
   })
@@ -987,7 +991,7 @@ describe('DesktopView — dropping icons onto the dock', () => {
     await dragTo('alpha.docx', insidePill.x, insidePill.y)
     const notice = host.querySelector<HTMLElement>('.desktop-notice')
     expect(notice?.textContent).toBe(DESKTOP_STRINGS.en.noticeDockFull)
-    expect(posOf('alpha.docx')).toEqual({ x: `${cellPos(2, 1).x}px`, y: `${cellPos(2, 1).y}px` })
+    expect(posOf('alpha.docx')).toEqual({ x: `${cellPos(2, 4).x}px`, y: `${cellPos(2, 4).y}px` })
     await tick()
     expect(saves).toEqual([])
   })
@@ -1316,8 +1320,8 @@ describe('DesktopView — icons appearing later', () => {
       await Promise.resolve()
     })
     expect(labels()).toContain('delta.md')
-    expect(posOf('delta.md')).toEqual({ x: `${cellPos(2, 1).x}px`, y: `${cellPos(2, 1).y}px` })
-    expect(posOf('gamma.pdf')).toEqual({ x: `${cellPos(2, 4).x}px`, y: `${cellPos(2, 4).y}px` })
+    expect(posOf('delta.md')).toEqual({ x: `${cellPos(2, 4).x}px`, y: `${cellPos(2, 4).y}px` })
+    expect(posOf('gamma.pdf')).toEqual({ x: `${cellPos(3, 0).x}px`, y: `${cellPos(3, 0).y}px` })
     const spots = icons().map((li) => `${li.style.left}:${li.style.top}`)
     expect(new Set(spots).size).toBe(spots.length)
     expect(posOf('Docs')).toEqual({ x: '12px', y: '12px' })
@@ -1332,6 +1336,7 @@ describe('DesktopView — context menu', () => {
     expect(menuButtons()).toEqual([
       'Open',
       'Reveal in folder',
+      'Open in Terminal',
       'Properties',
       'Move to group box',
       'Pin to desktop',
@@ -1356,6 +1361,7 @@ describe('DesktopView — context menu', () => {
     // tree's ⋯ entry, moved onto the root's own icon)
     expect(menuButtons()).toEqual([
       'Open',
+      'Open in Terminal',
       'Properties',
       'Move to group box',
       'Remove folder from desktop',
@@ -1549,7 +1555,7 @@ describe('DesktopView — context menu', () => {
     // the menu closed, the desktop owns the keyboard again: select-all works
     await pressKey('Escape')
     await pressKey('a', { metaKey: true })
-    expect(selectedLabels()).toHaveLength(18)
+    expect(selectedLabels()).toHaveLength(21)
   })
 
   it('a right-click that swaps the open surface menu for an icon menu keeps the invoker', async () => {
@@ -1705,6 +1711,7 @@ describe('DesktopView — the empty-surface menu', () => {
       'Refresh',
       'Add folder to desktop…',
       'New group box',
+      'Open Terminal',
       'Change wallpaper',
       'Tidy up icons',
       'Properties',
@@ -1790,9 +1797,9 @@ describe('DesktopView — sort modes', () => {
     expect(fileLabels()).toEqual(['alpha.docx', 'beta.xlsx', 'gamma.pdf'])
     expect(prefSaves.at(-1)).toMatchObject({ sortMode: 'name' })
     // read-only flow: a drag gesture selects nothing and moves nothing
-    // (Docs flows at cell (0,5) in name order: AI Chat, AI Sessions, alpha, Archive, beta, Docs)
+    // (Docs flows at cell (0,6) in name order: AI Butler, AI Chat, AI Sessions, alpha, Archive, beta, Docs)
     const before = posOf('Docs')
-    expect(before).toEqual({ x: '12px', y: `${cellPos(0, 5).y}px` })
+    expect(before).toEqual({ x: '12px', y: `${cellPos(0, 6).y}px` })
     await dragTo('Docs', cellPos(6, 4).x, cellPos(6, 4).y)
     expect(posOf('Docs')).toEqual(before)
     expect(saves).toEqual([])
@@ -1827,9 +1834,9 @@ describe('DesktopView — sort modes', () => {
     await openSurfaceSubmenu('Sort by')
     await clickSurfaceButton('Name')
     // the read-only flow ignores the saved map: everything flows in name order
-    // (AI Chat, AI Sessions, alpha.docx, Archive, beta.xlsx, Docs, … on a 7-row grid)
-    expect(posOf('Docs')).toEqual({ x: '12px', y: `${cellPos(0, 5).y}px` })
-    expect(posOf('alpha.docx')).toEqual({ x: '12px', y: `${cellPos(0, 2).y}px` })
+    // (AI Butler, AI Chat, AI Sessions, alpha.docx, Archive, beta.xlsx, Docs, … on a 7-row grid)
+    expect(posOf('Docs')).toEqual({ x: '12px', y: `${cellPos(0, 6).y}px` })
+    expect(posOf('alpha.docx')).toEqual({ x: '12px', y: `${cellPos(0, 3).y}px` })
     await surfaceContextMenu()
     await openSurfaceSubmenu('Sort by')
     await clickSurfaceButton('Custom (drag placement)')
@@ -1870,6 +1877,7 @@ describe('DesktopView — icon size', () => {
       'Medium',
       'Large',
       'Use stacks',
+      'Show System Drives & Desktop',
       'Stack into 1 tile',
       'Show individually',
       'Hide from desktop',
@@ -2000,7 +2008,7 @@ describe('DesktopView — prefs changed outside the renderer', () => {
       desktopPrefs: vi.fn(async () => storedPrefs),
     } as unknown as HomeApi
     await render()
-    expect(icons()).toHaveLength(15) // the thirteen system apps plus the folder roots
+    expect(icons()).toHaveLength(18) // the sixteen system apps plus the folder roots
   })
 })
 
@@ -2499,6 +2507,7 @@ describe('DesktopView — opening and removing aliases', () => {
     expect(menuButtons()).toEqual([
       'Open',
       'Reveal in folder',
+      'Open in Terminal',
       'Properties',
       'Move to group box',
       'Remove from desktop',
@@ -2551,6 +2560,7 @@ describe('DesktopView — opening and removing aliases', () => {
     expect(menuButtons()).toEqual([
       'Open',
       'Reveal in folder',
+      'Open in Terminal',
       'Properties',
       'Move to group box',
       'Remove from desktop',
@@ -2581,7 +2591,7 @@ describe('DesktopView — pinned widgets', () => {
     })
     await flushAsync()
     // the widget is model state, not a grid icon
-    expect(icons()).toHaveLength(18)
+    expect(icons()).toHaveLength(21)
     expect(labels()).not.toContain('budget.xlsx')
     // leaving the desktop hides the widgets with the view (the cleanup run)
     await act(async () => {
@@ -2618,7 +2628,7 @@ describe('DesktopView — pinned widgets', () => {
       pulls + 1,
     )
     // two widgets double the reserve: nothing renders as an icon either way
-    expect(icons()).toHaveLength(18)
+    expect(icons()).toHaveLength(21)
   })
 })
 
@@ -2647,9 +2657,9 @@ describe('DesktopView — the rubber-band marquee', () => {
       'Docs',
       'Sheets',
       'Slides',
+      'AI Butler',
       'Knowledge Base',
       'AI Sessions',
-      'Templates',
     ])
     // release commits the band's selection and unmounts the band
     await releaseBand(150, 250)
@@ -2658,9 +2668,9 @@ describe('DesktopView — the rubber-band marquee', () => {
       'Docs',
       'Sheets',
       'Slides',
+      'AI Butler',
       'Knowledge Base',
       'AI Sessions',
-      'Templates',
     ])
   })
 
@@ -2712,9 +2722,9 @@ describe('DesktopView — the rubber-band marquee', () => {
       'Docs',
       'Sheets',
       'Slides',
+      'AI Butler',
       'Knowledge Base',
       'AI Sessions',
-      'Templates',
       'gamma.pdf',
     ])
     await releaseBand(150, 250)
@@ -2728,17 +2738,17 @@ describe('DesktopView — the rubber-band marquee', () => {
     expect(selectedLabels()).toEqual([
       'Sheets',
       'Slides',
+      'AI Butler',
       'Knowledge Base',
       'AI Sessions',
-      'Templates',
     ])
     await releaseBand(150, 250)
     expect(selectedLabels()).toEqual([
       'Sheets',
       'Slides',
+      'AI Butler',
       'Knowledge Base',
       'AI Sessions',
-      'Templates',
     ])
   })
 
@@ -2760,10 +2770,25 @@ describe('DesktopView — the rubber-band marquee', () => {
     await bandFromTo(100, 100, 150, 250)
     await releaseBand(150, 250)
     expect(selectedLabels()).toHaveLength(6)
-    // the band's last hit is Templates (1,2): the range from it to gamma (2,3)
+    // the band's last hit is AI Sessions (1,2): the range from it to gamma (2,6)
     // spans the visible-geometry reading order between those two cells
     await shiftClick('gamma.pdf')
-    expect(selectedLabels()).toEqual(['PDF', 'Templates', 'Plugins', 'beta.xlsx', 'gamma.pdf'])
+    expect(selectedLabels()).toEqual([
+      'PDF',
+      'Markdown',
+      'Web Page',
+      'AI Chat',
+      'AI Sessions',
+      'Templates',
+      'Plugins',
+      'Settings',
+      'Media Player',
+      'Work',
+      'Archive',
+      'alpha.docx',
+      'beta.xlsx',
+      'gamma.pdf',
+    ])
   })
 
   it('a right-click while the band is live opens no menu and clears nothing', async () => {
@@ -2805,7 +2830,7 @@ describe('DesktopView — the selection model', () => {
     await clickIcon('Docs')
     await shiftClick('AI Chat')
     // rows first: the span from (0,0) to (0,6) walks rows 0..6 of the
-    // reading order — everything before AI Chat plus Archive/Media Player/recents
+    // reading order — everything before AI Chat plus the 2nd/3rd columns
     expect(selectedLabels()).toEqual([
       'Docs',
       'Sheets',
@@ -2814,29 +2839,32 @@ describe('DesktopView — the selection model', () => {
       'Markdown',
       'Web Page',
       'AI Chat',
+      'AI Butler',
       'Knowledge Base',
       'AI Sessions',
       'Templates',
       'Plugins',
       'Settings',
-      'Media Player',
+      'Terminal',
+      'This PC',
+      'Work',
       'Archive',
       'alpha.docx',
       'beta.xlsx',
-      'gamma.pdf',
     ])
     // a new plain click moves the anchor; Shift ranges from it in either direction
     await clickIcon('PDF')
     await shiftClick('Templates')
-    expect(selectedLabels()).toEqual(['PDF', 'Templates', 'beta.xlsx'])
-    // the anchor is still PDF: the second Shift re-ranges from alpha.docx (2,1) to PDF (0,3)
+    expect(selectedLabels()).toEqual(['PDF', 'Templates'])
+    // the anchor is still PDF: the second Shift re-ranges from alpha.docx (2,4) to PDF (0,3)
     await shiftClick('alpha.docx')
     expect(selectedLabels()).toEqual([
-      'Slides',
       'PDF',
+      'Markdown',
       'Templates',
+      'Plugins',
+      'Archive',
       'alpha.docx',
-      'beta.xlsx',
     ])
   })
 
@@ -2855,7 +2883,7 @@ describe('DesktopView — the selection model', () => {
   it('Cmd/Ctrl+A selects every icon in the desktop scope, and toggles back to none', async () => {
     await render()
     await pressKey('a', { metaKey: true })
-    expect(selectedLabels()).toHaveLength(18)
+    expect(selectedLabels()).toHaveLength(21)
     expect(selectedLabels()).toContain('gamma.pdf')
     await pressKey('a', { metaKey: true })
     expect(selectedLabels()).toEqual([])
@@ -2879,7 +2907,7 @@ describe('DesktopView — the selection model', () => {
     expect(selectedLabels()).toEqual(['beta.xlsx'])
     // the shrunk selection is partial: the Finder toggle fills, then clears
     await pressKey('a', { metaKey: true })
-    expect(selectedLabels()).toHaveLength(17)
+    expect(selectedLabels()).toHaveLength(20)
     await pressKey('a', { metaKey: true })
     expect(selectedLabels()).toEqual([])
   })
@@ -2905,15 +2933,15 @@ describe('DesktopView — the selection model', () => {
     await pressKey('ArrowDown')
     expect(selectedLabels()).toEqual(['Sheets'])
     await pressKey('ArrowRight')
-    expect(selectedLabels()).toEqual(['AI Sessions'])
+    expect(selectedLabels()).toEqual(['Knowledge Base'])
     await pressKey('ArrowDown')
-    expect(selectedLabels()).toEqual(['Templates'])
-    await pressKey('ArrowUp')
     expect(selectedLabels()).toEqual(['AI Sessions'])
-    // from the pinned Docs (5,5), Up lands on the nearest cell above: Media Player (1,5)
+    await pressKey('ArrowUp')
+    expect(selectedLabels()).toEqual(['Knowledge Base'])
+    // from the pinned Docs (5,5), Up lands on the nearest cell above: beta.xlsx (2,5)
     await clickIcon('Docs')
     await pressKey('ArrowUp')
-    expect(selectedLabels()).toEqual(['Media Player'])
+    expect(selectedLabels()).toEqual(['beta.xlsx'])
   })
 })
 
@@ -2947,6 +2975,7 @@ describe('DesktopView — the multi-selection menu', () => {
     expect(menuButtons()).toEqual([
       'Open',
       'Reveal in folder',
+      'Open in Terminal',
       'Properties',
       'Move to group box',
       'Pin to desktop',

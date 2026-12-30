@@ -39,6 +39,7 @@
 /// post-filter at all, so it takes the store's own ranked page directly.
 
 import { realpathSync, statSync } from 'node:fs'
+import { lstat, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute } from 'node:path'
 import { parseFileToText } from '@genoffice/file-parse'
 import { isSupportedTreeFile } from './folder-tree'
@@ -292,6 +293,65 @@ export async function kbOpenPathAllows(
     locationAllowed,
     statFile: sources.statFile,
   })
+}
+
+const WIN32_SHORT_NAME_RE = /~[0-9]+(?:[\\/]|$)/
+
+/**
+ * Shared agent write/edit/delete/open path gate used by both `home-ipc.ts` and
+ * `index.ts`. Re-runs `kbOpenPathAllows` against `realpath(path)` so symlinks
+ * and junctions cannot escape the desktop's file scope. On Windows, allows a
+ * genuine 8.3 short-name expansion (e.g. `ADMINI~1` -> `Administrator`) only
+ * when the raw path is an explicit entry in `starred`/`aliases`/`recents`,
+ * contains no symlink/junction segments, shares the exact drive root and
+ * directory depth with `resolved` (blocking `subst` drives and mounted volume
+ * redirections), and points to the exact same NTFS `(dev, ino)` file.
+ */
+export async function kbAgentPathAllows(
+  path: string,
+  sources: Parameters<typeof kbOpenPathAllows>[1],
+): Promise<boolean> {
+  if (!(await kbOpenPathAllows(path, sources))) return false
+  const resolved = await realpath(path).catch(() => null)
+  if (resolved === null || resolved === path) return true
+  if (await kbOpenPathAllows(resolved, sources)) return true
+  if (process.platform !== 'win32' || !WIN32_SHORT_NAME_RE.test(path)) return false
+  const explicitMatch =
+    sources.starred.includes(path) ||
+    sources.aliases.includes(path) ||
+    sources.recents.includes(path)
+  if (!explicitMatch) return false
+
+  let cursor = path
+  let origDepth = 0
+  while (true) {
+    const st = await lstat(cursor).catch(() => null)
+    if (!st || st.isSymbolicLink()) return false
+    const parent = dirname(cursor)
+    if (parent === cursor) break
+    origDepth += 1
+    cursor = parent
+  }
+
+  let resolvedCursor = resolved
+  let resolvedDepth = 0
+  while (true) {
+    const parent = dirname(resolvedCursor)
+    if (parent === resolvedCursor) break
+    resolvedDepth += 1
+    resolvedCursor = parent
+  }
+
+  if (origDepth !== resolvedDepth || cursor.toLowerCase() !== resolvedCursor.toLowerCase()) {
+    return false
+  }
+  const [origStat, realStat] = await Promise.all([
+    stat(path, { bigint: true }).catch(() => null),
+    stat(resolved, { bigint: true }).catch(() => null),
+  ])
+  return Boolean(
+    origStat && realStat && origStat.dev === realStat.dev && origStat.ino === realStat.ino,
+  )
 }
 
 /** one corpus entry as the AI (and the panel) sees it */

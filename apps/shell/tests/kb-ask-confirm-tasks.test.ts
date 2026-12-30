@@ -1374,9 +1374,13 @@ describe('mirror mount confirmation cards and stop forwarding', () => {
     act(() => stopBtn!.click())
 
     expect(sentEvents).toEqual([
-      { type: 'confirm-action', payload: { action: 'allow' } },
-      { type: 'confirm-action', payload: { action: 'allow-session' } },
-      { type: 'stop', payload: null },
+      { type: 'confirm-action', sessionKey: 'default:kb-ask', payload: { action: 'allow' } },
+      {
+        type: 'confirm-action',
+        sessionKey: 'default:kb-ask',
+        payload: { action: 'allow-session' },
+      },
+      { type: 'stop', sessionKey: 'default:kb-ask', payload: null },
     ])
   })
 

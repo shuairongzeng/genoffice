@@ -1,4 +1,12 @@
-import { chmodSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -124,6 +132,20 @@ describe('readJsonCached', () => {
     expect(readJsonCached(path).present).toBe(true)
     rmSync(path)
     expect(readJsonCached(path)).toEqual({ present: false })
+  })
+
+  it('rapid equal-length atomic replacements invalidate the cache via inode/ctime even in the same ms', () => {
+    const path = freshFile()
+    const writeAtomic = (payload: { kbScope: string }, seq: number) => {
+      const tmp = `${path}.${seq}.tmp`
+      writeFileSync(tmp, JSON.stringify(payload), 'utf8')
+      renameSync(tmp, path)
+    }
+    const scopes = ['starred', 'folders', 'starred', 'folders', 'starred', 'folders']
+    for (let i = 0; i < scopes.length; i += 1) {
+      writeAtomic({ kbScope: scopes[i]! }, i)
+      expect(readJsonCached(path)).toEqual({ present: true, value: { kbScope: scopes[i] } })
+    }
   })
 })
 

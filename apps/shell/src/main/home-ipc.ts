@@ -68,7 +68,7 @@ import {
   createKnowledgeDocument,
   isUnderAnyRoot,
   KB_LIST_CAP,
-  kbOpenPathAllows,
+  kbAgentPathAllows,
   kbReadAllows,
   applyKnowledgeFileEdit,
   listIndexedKnowledgeFiles,
@@ -336,10 +336,7 @@ export function createKbWorkbenchHandlers(host: HomeFileIpcHost): KbWorkbenchHan
       scopeFolders: kbFolders(),
       statFile: host.statMaybeFile,
     }
-    if (!(await kbOpenPathAllows(path, sources))) return false
-    const resolved = await realpath(path).catch(() => null)
-    if (resolved === null || resolved === path) return true
-    return kbOpenPathAllows(resolved, sources)
+    return kbAgentPathAllows(path, sources)
   }
 
   const refuseOutOfScope = (path: string): Error =>

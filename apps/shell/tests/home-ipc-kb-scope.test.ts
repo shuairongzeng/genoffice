@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -131,17 +131,21 @@ describe('home-ipc kb channels — the folders scope', () => {
     rmSync(outside, { recursive: true, force: true })
   })
 
+  let scopeWriteSeq = 0
   const setScope = (scope: 'indexed' | 'starred' | 'folders', folders?: string[]): void => {
+    const target = join(userData, 'app-settings.json')
+    const tmp = `${target}.${++scopeWriteSeq}.tmp`
     writeFileSync(
-      join(userData, 'app-settings.json'),
+      tmp,
       JSON.stringify({ kbScope: scope, ...(folders ? { kbScopeFolders: folders } : {}) }),
     )
+    renameSync(tmp, target)
   }
   const kbList = () => handles.get('kb:list')!() as Promise<{ path: string }[]>
   const kbRead = (path: string) =>
-    handles.get('kb:read')!(undefined, { path }) as Promise<{ text: string }>
+    handles.get('kb:read')!({ sender: { id: 1 } }, { path }) as Promise<{ text: string }>
   const kbSearch = (q: string) =>
-    handles.get('kb:search')!(undefined, { q, limit: 8 }) as Promise<{ path: string }[]>
+    handles.get('kb:search')!({ sender: { id: 1 } }, { q, limit: 8 }) as Promise<{ path: string }[]>
 
   it('kb:list narrows both halves to the roots', async () => {
     setScope('folders', [root])
@@ -223,7 +227,9 @@ describe('home-ipc kb channels — the folders scope', () => {
     // an under-root corpus file inside the selection reads, and the same
     // corpus file outside the selection is refused
     const kbRead = (path: string, onlyPaths: string[]) =>
-      handles.get('kb:read')!(undefined, { path, onlyPaths }) as Promise<{ text: string }>
+      handles.get('kb:read')!({ sender: { id: 1 } }, { path, onlyPaths }) as Promise<{
+        text: string
+      }>
     await expect(kbRead(inIndexedOnly, [inIndexedOnly, inStarred])).resolves.toMatchObject({
       text: 'indexed only, inside',
     })

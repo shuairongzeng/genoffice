@@ -19,27 +19,34 @@ import { readFileSync, statSync } from 'node:fs'
 export type CachedJson =
   { readonly present: true; readonly value: unknown } | { readonly present: false }
 
+interface FileIdentity {
+  readonly ino: bigint
+  readonly mtimeNs: bigint
+  readonly ctimeNs: bigint
+  readonly size: bigint
+}
+
 interface Entry {
   /** the file identity the value was parsed from; null while the file is absent */
-  readonly identity: { readonly mtimeMs: number; readonly size: number } | null
+  readonly identity: FileIdentity | null
   readonly raw: CachedJson
 }
 
 const entries = new Map<string, Entry>()
 
-const identityOf = (path: string): { mtimeMs: number; size: number } | null => {
+const identityOf = (path: string): FileIdentity | null => {
   try {
-    const st = statSync(path)
-    return { mtimeMs: st.mtimeMs, size: st.size }
+    const st = statSync(path, { bigint: true })
+    return { ino: st.ino, mtimeNs: st.mtimeNs, ctimeNs: st.ctimeNs, size: st.size }
   } catch {
     return null
   }
 }
 
-const sameIdentity = (
-  a: { mtimeMs: number; size: number } | null,
-  b: { mtimeMs: number; size: number } | null,
-): boolean => (a === null || b === null ? a === b : a.mtimeMs === b.mtimeMs && a.size === b.size)
+const sameIdentity = (a: FileIdentity | null, b: FileIdentity | null): boolean =>
+  a === null || b === null
+    ? a === b
+    : a.ino === b.ino && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs && a.size === b.size
 
 /** the shared (never caller-visible) entry for `path`, validated by stat */
 function readValidated(path: string): CachedJson {
