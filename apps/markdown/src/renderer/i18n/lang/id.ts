@@ -289,4 +289,10 @@ export const id = {
   aiMindMapLayoutLeftRight: 'Beralih ke tata letak kiri ke kanan',
   statusWords: '{n} kata',
   statusChars: '{n} karakter',
+  mdPageSizeTitle: 'Ukuran kertas',
+  mdPageSizePortrait: 'Potret',
+  mdPageSizeLandscape: 'Lanskap',
+  mdThemeUserSection: 'Tema Anda',
+  mdThemeOpenFolder: 'Buka folder tema…',
+  sourceWrap: 'Bungkus baris',
 } as const

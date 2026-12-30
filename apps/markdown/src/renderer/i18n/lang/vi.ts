@@ -290,4 +290,10 @@ export const vi = {
   aiMindMapLayoutLeftRight: 'Chuyển sang bố cục từ trái sang phải',
   statusWords: '{n} từ',
   statusChars: '{n} ký tự',
+  mdPageSizeTitle: 'Khổ giấy',
+  mdPageSizePortrait: 'Khổ dọc',
+  mdPageSizeLandscape: 'Khổ ngang',
+  mdThemeUserSection: 'Chủ đề của bạn',
+  mdThemeOpenFolder: 'Mở thư mục chủ đề…',
+  sourceWrap: 'Tự động xuống dòng',
 } as const

@@ -289,4 +289,10 @@ export const en = {
   aiMindMapLayoutLeftRight: 'Switch to the left-right layout',
   statusWords: '{n} words',
   statusChars: '{n} characters',
+  mdPageSizeTitle: 'Paper size',
+  mdPageSizePortrait: 'Portrait',
+  mdPageSizeLandscape: 'Landscape',
+  mdThemeUserSection: 'Your themes',
+  mdThemeOpenFolder: 'Open themes folder…',
+  sourceWrap: 'Wrap lines',
 } as const

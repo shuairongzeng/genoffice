@@ -290,4 +290,10 @@ export const ru = {
   aiMindMapLayoutLeftRight: 'Переключиться на макет слева направо',
   statusWords: '{n} parole',
   statusChars: '{n} caratteri',
+  mdPageSizeTitle: 'Размер бумаги',
+  mdPageSizePortrait: 'Книжная',
+  mdPageSizeLandscape: 'Альбомная',
+  mdThemeUserSection: 'Ваши темы',
+  mdThemeOpenFolder: 'Открыть папку тем…',
+  sourceWrap: 'Перенос строк',
 } as const

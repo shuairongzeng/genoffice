@@ -109,6 +109,7 @@ import {
   LocaleType,
   mergeLocales,
   ThemeService,
+  UndoCommand,
   UniverInstanceType,
   type ICellData,
   type IRange,
@@ -117,6 +118,7 @@ import {
 } from '@univerjs/core'
 import { FormulaExecutedStateType } from '@univerjs/engine-formula'
 import { FindReplaceController, IFindReplaceService } from '@univerjs/find-replace'
+import { SheetsSelectionsService } from '@univerjs/sheets'
 import { ILayoutService } from '@univerjs/ui'
 import { UniverSheetsConditionalFormattingPreset } from '@univerjs/preset-sheets-conditional-formatting'
 import UniverPresetSheetsConditionalFormattingEnUS from '@univerjs/preset-sheets-conditional-formatting/locales/en-US'
@@ -419,6 +421,7 @@ import { installCellContextMenu } from './cell-context-menu'
 import { installClipboardAnchorTile } from './clipboard-anchor-tile'
 import { installSelectionWrapGuard } from './selection-wrap-fix'
 import { sharedFormulaResolverFor } from './shared-formula-journal'
+import { installUndoJournal, rememberJournalBefore, restoreJournalBefore } from './undo-journal'
 import { installCellClipAnchorFix } from './cell-clip-anchor-fix'
 import { installBorderOverflowExclusionFix } from './border-overflow-exclusion'
 import { installCfEmptySheetFastPath } from './cf-empty-fast-path'
@@ -488,9 +491,19 @@ import { handleRemoveNotePicture } from './note-picture-actions'
 import { installFormulaNullResultFix } from './formula-null-result'
 import { installNumberFormatFix } from './numfmt-fix'
 import { installIfsEmptySetFix } from './ifs-empty-set'
+import { installRunningTotals } from './running-totals'
 import { installExcel365Aggregators } from './excel-365-aggregators'
 import { installExcel365Functions } from './excel-365-functions'
 import { installCriteriaCompareCacheFix } from './criteria-compare-cache'
+import { installRangeAggregateCache } from './range-aggregate-cache'
+import { installDbFix } from './db-function'
+import { installIrrFix } from './irr-function'
+import { installLargeSamples } from './large-samples'
+import { installOffsetFix } from './offset-function'
+import { installFailedFormulaFix } from './failed-formula'
+import { installNumberLiterals } from './number-literals'
+import { installEmptyMaxArgumentFix } from './empty-max-argument'
+import { installYearfracFix } from './yearfrac-function'
 import { installRateFallback } from './rate-function'
 import {
   handleRibbonCommand as handleRibbonCommandImpl,
@@ -2594,6 +2607,7 @@ export function App({
     // Formula bar shows harvested formula text on streamed workbooks whose
     // closure gave up; display-only, the engine never sees it.
     const formulaTextDisposable = installFormulaTextInterceptor(runtime, lazyWorkbookRef)
+    const undoJournalDisposable = installUndoJournal(lazyWorkbookRef)
     // The fx bar grows to fit a wrapped formula instead of clipping it.
     const formulaBarAutosizeDisposable = installFormulaBarAutosize(runtime)
     const fxButtonDisposable = installFxButtonHook(runtime)
@@ -2628,6 +2642,26 @@ export function App({
     const rateFallbackDisposable = installRateFallback(runtime)
     // MINIFS/MAXIFS over zero matching cells return 0, not blank.
     const ifsEmptySetDisposable = installIfsEmptySetFix(runtime)
+    // Running totals (=SUM(B$2:B2), filled down) read each cell once.
+    const runningTotalsDisposable = installRunningTotals(runtime)
+    // =B2/SUM($B$2:$B$9001) in 9,000 rows adds up the range once, not 9,000 times.
+    const rangeAggregateCacheDisposable = installRangeAggregateCache()
+    // IRR and XIRR of a loss are above -100%, and XIRR takes a negative guess.
+    const irrDisposable = installIrrFix(runtime)
+    // BINOM.DIST and the like also work for 12,000 trials.
+    const largeSamplesDisposable = installLargeSamples(runtime)
+    // DB has one more period when the first year isn't a whole one.
+    const dbFunctionDisposable = installDbFix(runtime)
+    // OFFSET(A1,0,0,2.5,1) has two rows.
+    const offsetDisposable = installOffsetFix(runtime)
+    // One formula that fails doesn't stop all the others.
+    const failedFormulaDisposable = installFailedFormulaFix(runtime)
+    // Take 0.50 in a formula for a number.
+    const numberLiteralsDisposable = installNumberLiterals(runtime)
+    // Count the empty argument of MAX and MIN as 0.
+    const emptyMaxArgumentDisposable = installEmptyMaxArgumentFix(runtime)
+    // YEARFRAC actual/actual counts one whole year as 1.
+    const yearfracDisposable = installYearfracFix(runtime)
     // GROUPBY/PIVOTBY with Excel's bare-function argument shape.
     const excel365AggregatorsDisposable = installExcel365Aggregators(runtime)
     const excel365Disposable = installExcel365Functions(runtime)
@@ -3501,6 +3535,10 @@ export function App({
         ) {
           return
         }
+        const undoing = (params as { trigger?: string }).trigger === UndoCommand.id
+        if (event.id === SET_RANGE_VALUES_MUTATION && !undoing) {
+          rememberJournalBefore(state, event.params as object)
+        }
         const recorded =
           event.id === SET_NUMFMT_MUTATION
             ? recordSetNumfmt(state.editJournal, params.subUnitId, params)
@@ -3512,6 +3550,9 @@ export function App({
                   params.cellValue,
                   sharedFormulaResolverFor(runtime, params.subUnitId),
                 )
+        if (event.id === SET_RANGE_VALUES_MUTATION && undoing) {
+          restoreJournalBefore(state, event.params as object)
+        }
         if (recorded.length === 0) return
         setPendingEdits(journalSize(state.editJournal))
         const contentEdited = recorded.some(
@@ -4000,16 +4041,18 @@ export function App({
     window.addEventListener('pointerup', finishSelectionPointer, true)
     window.addEventListener('pointercancel', finishSelectionPointer, true)
     window.addEventListener('blur', cancelSelectionPointer)
-    const selectionDisposable = runtime.univerAPI.addEvent(
-      runtime.univerAPI.Event.SelectionChanged,
-      () => {
+    // The facade only forwards SelectionChanged at Steady. Read the same
+    // stream directly so the first selection already updates the ribbon.
+    const selectionSub = runtime.univer
+      .__getInjector()
+      .get(SheetsSelectionsService)
+      .selectionChanged$.subscribe(() => {
         if (selectionDragRef.current) selectionDragRef.current.selectionChanged = true
         else if (!selectionAskSettling) setAiSelectionAskAnchor(null)
         refreshSelectionFormatRef.current()
         // A grid click ends any floating-visual selection.
         clearVisualSelection()
-      },
-    )
+      })
     // Style edits (ribbon, dialog, undo/redo, AI apply) all land as these
     // mutations; re-reading the selection keeps the ribbon echo current.
     const formatEchoDisposable = runtime.univerAPI.addEvent(
@@ -4073,6 +4116,7 @@ export function App({
       tsvClipboardDisposable.dispose()
       formulaViewDisposable.dispose()
       formulaTextDisposable.dispose()
+      undoJournalDisposable.dispose()
       formulaBarAutosizeDisposable.dispose()
       fxButtonDisposable.dispose()
       pickRelayDisposable.dispose()
@@ -4084,6 +4128,16 @@ export function App({
       cellFilenameDisposable.dispose()
       rateFallbackDisposable.dispose()
       ifsEmptySetDisposable.dispose()
+      runningTotalsDisposable.dispose()
+      rangeAggregateCacheDisposable.dispose()
+      irrDisposable.dispose()
+      largeSamplesDisposable.dispose()
+      dbFunctionDisposable.dispose()
+      offsetDisposable.dispose()
+      failedFormulaDisposable.dispose()
+      numberLiteralsDisposable.dispose()
+      emptyMaxArgumentDisposable.dispose()
+      yearfracDisposable.dispose()
       excel365AggregatorsDisposable.dispose()
       excel365Disposable.dispose()
       criteriaCompareCacheDisposable.dispose()
@@ -4127,7 +4181,7 @@ export function App({
       calcEndDisposable.dispose()
       journalDisposable.dispose()
       structuralDisposable.dispose()
-      selectionDisposable.dispose()
+      selectionSub.unsubscribe()
       formatEchoDisposable.dispose()
       clickDisposable.dispose()
       if (contentTimer) clearTimeout(contentTimer)

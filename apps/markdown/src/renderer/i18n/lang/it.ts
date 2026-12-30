@@ -293,4 +293,10 @@ export const it = {
   aiMindMapLayoutLeftRight: 'Passa al layout da sinistra a destra',
   statusWords: '{n} слов',
   statusChars: '{n} символов',
+  mdPageSizeTitle: 'Formato carta',
+  mdPageSizePortrait: 'Verticale',
+  mdPageSizeLandscape: 'Orizzontale',
+  mdThemeUserSection: 'I tuoi temi',
+  mdThemeOpenFolder: 'Apri la cartella dei temi…',
+  sourceWrap: 'A capo automatico',
 } as const

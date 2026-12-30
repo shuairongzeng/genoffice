@@ -290,4 +290,10 @@ export const cs = {
   statusWords: '{n} slov',
   statusChars: '{n} znaků',
   insertFootnote: 'Poznámka pod čarou',
+  mdPageSizeTitle: 'Formát papíru',
+  mdPageSizePortrait: 'Na výšku',
+  mdPageSizeLandscape: 'Na šířku',
+  mdThemeUserSection: 'Vaše motivy',
+  mdThemeOpenFolder: 'Otevřít složku motivů…',
+  sourceWrap: 'Zalamovat řádky',
 } as const

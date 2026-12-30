@@ -280,4 +280,10 @@ export const zhTW = {
   aiMindMapLayoutLeftRight: '切換為左右分欄版面',
   statusWords: '{n} 個字',
   statusChars: '{n} 個字元',
+  mdPageSizeTitle: '紙張大小',
+  mdPageSizePortrait: '直向',
+  mdPageSizeLandscape: '橫向',
+  mdThemeUserSection: '你的主題',
+  mdThemeOpenFolder: '開啟主題資料夾…',
+  sourceWrap: '自動換行',
 } as const

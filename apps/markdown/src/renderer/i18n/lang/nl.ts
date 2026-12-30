@@ -291,4 +291,10 @@ export const nl = {
   aiMindMapLayoutLeftRight: 'Overschakelen naar de lay-out van links naar rechts',
   statusWords: '{n} woorden',
   statusChars: '{n} tekens',
+  mdPageSizeTitle: 'Papierformaat',
+  mdPageSizePortrait: 'Staand',
+  mdPageSizeLandscape: 'Liggend',
+  mdThemeUserSection: 'Je thema’s',
+  mdThemeOpenFolder: 'Themamap openen…',
+  sourceWrap: 'Regels afbreken',
 } as const

@@ -294,4 +294,10 @@ export const fr = {
   aiMindMapLayoutLeftRight: 'Passer à la disposition de gauche à droite',
   statusWords: '{n} mots',
   statusChars: '{n} caractères',
+  mdPageSizeTitle: 'Taille du papier',
+  mdPageSizePortrait: 'Portrait',
+  mdPageSizeLandscape: 'Paysage',
+  mdThemeUserSection: 'Vos thèmes',
+  mdThemeOpenFolder: 'Ouvrir le dossier des thèmes…',
+  sourceWrap: 'Retour automatique à la ligne',
 } as const

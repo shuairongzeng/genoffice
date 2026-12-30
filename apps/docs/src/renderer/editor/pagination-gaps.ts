@@ -103,7 +103,15 @@ interface GapWidgetSpec {
   /** a block gap drawn mid-paragraph (its page-leading paragraph was joined
    *  into the one before) */
   inlineDOM?: () => HTMLElement
+  stopEvent: (event: Event) => boolean
 }
+
+/**
+ * An open header or footer is an editor inside the gap. What it leaves to the browser, like
+ * Backspace, must not reach the body, which would act on its own selection.
+ */
+const inOpenStrip = (event: Event): boolean =>
+  !!(event.target as Element | null)?.closest?.('.page-hf-editor')
 
 /** deleted characters around a break beyond which it is left to the next pass */
 const KEEP_GAP_MAX_DELETED = 200
@@ -152,6 +160,7 @@ function keptGaps(
           key: `${spec.key}-joined`,
           gapKind: 'inline',
           toDOM: spec.inlineDOM,
+          stopEvent: inOpenStrip,
         }
         widget = Decoration.widget(p, joined.toDOM, joined)
       }
@@ -880,6 +889,7 @@ export function setPageGaps(
       gapKind: kind,
       toDOM,
       inlineDOM: kind === 'block' ? () => buildGapEl(gap, 'inline') : undefined,
+      stopEvent: inOpenStrip,
     }
     decos.push(Decoration.widget(pos, toDOM, spec))
     // repeated header rows (w:tblHeader) directly after the table gap: one widget per

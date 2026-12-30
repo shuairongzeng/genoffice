@@ -107,6 +107,18 @@ export function symbolFontCovers(family: string, text: string): boolean {
   return covers
 }
 
+function fontAliases(name: string): string[] {
+  return name
+    .split(';')
+    .map((part) => part.trim())
+    .filter(Boolean)
+}
+
+function declaredFontPresent(cx: CanvasRenderingContext2D, name: string): boolean {
+  const aliases = fontAliases(name)
+  if (aliases.length > 1) return aliases.some((alias) => declaredFontPresent(cx, alias))
+  return !isBundledFont(name) && fontAvailableIn(cx, name)
+}
 export interface FontSubstitution {
   name: string
   /** first available family in the fallback chain, null = only bundled fallback left */
@@ -135,7 +147,7 @@ export function checkMissingFonts(
       continue
     }
     // a declared bundled face resolves in canvas yet still renders the subset fallback — report it
-    if (!isBundledFont(name) && fontAvailableIn(cx, name)) continue
+    if (declaredFontPresent(cx, name)) continue
     const chain = cssFontFamily(name)
       .split(',')
       .map((s) => s.trim().replace(/^'|'$/g, ''))

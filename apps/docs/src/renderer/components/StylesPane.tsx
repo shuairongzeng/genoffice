@@ -1,4 +1,4 @@
-import { useMemo, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { forwardRef, useImperativeHandle, useMemo, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import type { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import {
@@ -107,28 +107,46 @@ interface Props {
   onClose: () => void
 }
 
+/** Lets the ribbon's Quick Style gallery open the same style menu for one card. */
+export interface StylesPaneHandle {
+  openMenuFor(info: StyleInfo, x: number, y: number): void
+}
+
 /**
  * Word for Mac's Styles pane: the current style, New Style / Select All, the
  * style list (Clear Formatting first) filtered by Recommended / All / In use,
  * right-click to modify, update from the selection or select every instance.
  */
-export function StylesPane({
-  editor,
-  styles,
-  docDefaults,
-  docName,
-  docBytes,
-  fs,
-  canEdit,
-  pending,
-  onUpsert,
-  onNotice,
-  onClose,
-}: Props) {
+export const StylesPane = forwardRef<StylesPaneHandle, Props>(function StylesPane(
+  {
+    editor,
+    styles,
+    docDefaults,
+    docName,
+    docBytes,
+    fs,
+    canEdit,
+    pending,
+    onUpsert,
+    onNotice,
+    onClose,
+  }: Props,
+  ref,
+) {
   const { t } = useI18n()
   const [query, setQuery] = useState('')
   const [show, setShow] = useState<Show>('recommended')
   const [menu, setMenu] = useState<{ x: number; y: number; info: StyleInfo } | null>(null)
+  useImperativeHandle(
+    ref,
+    () => ({
+      openMenuFor(info, x, y) {
+        if (!canEdit || (fs.sub && info.type !== 'character')) return
+        setMenu({ x, y, info })
+      },
+    }),
+    [canEdit, fs.sub],
+  )
   const [dialog, setDialog] = useState<{
     target: StyleInfo | null
     initial: StyleFormValues
@@ -383,6 +401,7 @@ export function StylesPane({
         >
           <div
             className="ctx-menu"
+            role="menu"
             style={{ left: Math.min(menu.x, window.innerWidth - 240), top: menu.y }}
             onMouseDown={(e) => e.stopPropagation()}
           >
@@ -460,4 +479,4 @@ export function StylesPane({
       )}
     </aside>
   )
-}
+})

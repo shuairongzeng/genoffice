@@ -286,4 +286,10 @@ export const th = {
   aiMindMapLayoutLeftRight: 'สลับเป็นเลย์เอาต์แบบซ้ายไปขวา',
   statusWords: '{n} คำ',
   statusChars: '{n} อักขระ',
+  mdPageSizeTitle: 'ขนาดกระดาษ',
+  mdPageSizePortrait: 'แนวตั้ง',
+  mdPageSizeLandscape: 'แนวนอน',
+  mdThemeUserSection: 'ธีมของคุณ',
+  mdThemeOpenFolder: 'เปิดโฟลเดอร์ธีม…',
+  sourceWrap: 'ตัดบรรทัดอัตโนมัติ',
 } as const

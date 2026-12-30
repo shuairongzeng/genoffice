@@ -294,4 +294,10 @@ export const de = {
   aiMindMapLayoutLeftRight: 'Auf das Layout von links nach rechts umstellen',
   statusWords: '{n} Wörter',
   statusChars: '{n} Zeichen',
+  mdPageSizeTitle: 'Papierformat',
+  mdPageSizePortrait: 'Hochformat',
+  mdPageSizeLandscape: 'Querformat',
+  mdThemeUserSection: 'Eigene Designs',
+  mdThemeOpenFolder: 'Designordner öffnen…',
+  sourceWrap: 'Zeilen umbrechen',
 } as const

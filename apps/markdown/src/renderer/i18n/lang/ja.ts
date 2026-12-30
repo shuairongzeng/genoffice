@@ -289,4 +289,10 @@ export const ja = {
   aiMindMapLayoutLeftRight: '左右のレイアウトに切り替える',
   statusWords: '{n} 語',
   statusChars: '{n} 文字',
+  mdPageSizeTitle: '用紙サイズ',
+  mdPageSizePortrait: '縦',
+  mdPageSizeLandscape: '横',
+  mdThemeUserSection: '自分のテーマ',
+  mdThemeOpenFolder: 'テーマフォルダーを開く…',
+  sourceWrap: '行を折り返す',
 } as const

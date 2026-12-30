@@ -18,6 +18,7 @@ import {
   type FontSizeStep,
 } from '@genoffice/pptx-ops/font-size'
 import { bulletRunText } from './bullet-presets'
+import { CANVAS_COLORS } from './canvas-colors'
 
 interface Props {
   node: ShapeRenderNode
@@ -637,6 +638,10 @@ export function releaseFragmentsAtEdit(
   }
 }
 
+/** The dark edge of a white edit frame: half as wide as the frame, and just outside it */
+const frameEdge = (zoom: number) =>
+  `0 0 0 ${3 / (globalThis.devicePixelRatio || 1) / Math.max(zoom, 0.1)}px ${CANVAS_COLORS.selectionEdge.stroke}`
+
 export function TextEditOverlay({
   node,
   scale,
@@ -665,6 +670,7 @@ export function TextEditOverlay({
       const el = frameRef.current
       if (typeof z !== 'number' || !el) return
       el.style.outlineWidth = `${2 / (globalThis.devicePixelRatio || 1) / Math.max(z, 0.1)}px`
+      if (el.style.boxShadow) el.style.boxShadow = frameEdge(z)
     }
     window.addEventListener(ZOOM_PREVIEW_EVENT, onPreview)
     return () => window.removeEventListener(ZOOM_PREVIEW_EVENT, onPreview)
@@ -872,6 +878,7 @@ export function TextEditOverlay({
         // 2 device px, zoom-compensated: the canvas is CSS-scaled, and 2 CSS px reads
         // twice as heavy on retina displays
         outline: `${2 / (globalThis.devicePixelRatio || 1) / Math.max(zoom, 0.1)}px solid ${frameColor}`,
+        boxShadow: frameColor === '#ffffff' ? frameEdge(zoom) : undefined,
       }}
       onMouseMove={(e) => {
         const frame = frameRef.current

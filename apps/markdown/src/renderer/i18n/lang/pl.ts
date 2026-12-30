@@ -290,4 +290,10 @@ export const pl = {
   aiMindMapLayoutLeftRight: 'Przełącz na układ od lewej do prawej',
   statusWords: '{n} słów',
   statusChars: '{n} znaków',
+  mdPageSizeTitle: 'Rozmiar papieru',
+  mdPageSizePortrait: 'Pionowa',
+  mdPageSizeLandscape: 'Pozioma',
+  mdThemeUserSection: 'Twoje motywy',
+  mdThemeOpenFolder: 'Otwórz folder motywów…',
+  sourceWrap: 'Zawijanie wierszy',
 } as const
