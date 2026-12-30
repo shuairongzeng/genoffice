@@ -225,6 +225,8 @@ describe('GROUPBY and PIVOTBY', () => {
         `GROUPBY(${twoFields},PERCENTOF,,0,3)`,
         // a whole of 0
         'IFERROR(GROUPBY({"a";"b"},{1;-1},PERCENTOF),"error")',
+        // all rows filtered out: graceful error/blank, no crash
+        'IFERROR(GROUPBY({"a";"b"},{10;20},PERCENTOF,,,,{FALSE;FALSE}),"empty")',
         // text adds nothing
         'GROUPBY({"a";"b";"c"},VSTACK(3,1,"x"),PERCENTOF)',
         `PIVOTBY(${quarters})`,
@@ -255,6 +257,7 @@ describe('GROUPBY and PIVOTBY', () => {
       'E|x|0.5|E|y|0.25|W|x|0.25|Total||1',
       'W|x|0.25|E|y|0.25|E|x|0.5',
       'a|error|b|error|Total|error',
+      'empty',
       'a|0.75|b|0.25|c|0|Total|1',
       '|Q1|Q2|Q3|Total|N|0.75|0.25|0.25|0.5|S|0.25|0.75|0.75|0.5|Total|1|1|1|1',
       '|Q1|Q2|Q3|Total|N|0.75|0.25|0.25|0.5|S|0.25|0.75|0.75|0.5|Total|1|1|1|1',

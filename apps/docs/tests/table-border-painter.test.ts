@@ -225,6 +225,35 @@ describe('Border Painter', () => {
     editor.destroy()
   })
 
+  it('turns off on Escape dispatched on window outside the editor and supports 2x undo/redo', async () => {
+    const editor = await open(TABLE + PARA('after'))
+    const painter = editor.storage.tableBorderPainter
+    const [a] = cellPositions(editor)
+    caretIn(editor, a!)
+    const before = editor.state.doc
+    switchBorderPainter(painter, editor.view, true)
+    expect(painter.active).toBe(true)
+    drag(editor, [
+      [0, 'right'],
+      [1, 'bottom'],
+    ])
+    const afterPaint = editor.state.doc
+    expect(afterPaint.eq(before)).toBe(false)
+    // Escape on window (simulating focus on a ribbon button) exits cleanly
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(painter.active).toBe(false)
+    // 2x undo/redo cycle must be deterministic
+    editor.commands.undo()
+    expect(editor.state.doc.eq(before)).toBe(true)
+    editor.commands.redo()
+    expect(editor.state.doc.eq(afterPaint)).toBe(true)
+    editor.commands.undo()
+    expect(editor.state.doc.eq(before)).toBe(true)
+    editor.commands.redo()
+    expect(editor.state.doc.eq(afterPaint)).toBe(true)
+    editor.destroy()
+  })
+
   it('turns off when another document is loaded', async () => {
     const editor = await open(TABLE + PARA('after'))
     const painter = editor.storage.tableBorderPainter

@@ -352,8 +352,18 @@ function planBooklet(pages: readonly PageBox[], layout: PrintLayout): PlannedShe
   const sheet = oriented(paperFor(layout, pages[0]!), true)
   const half = sheet.width / 2
   const sides = bookletSides(pages.length, layout.binding)
-  const from = Math.max(1, Math.floor(layout.sheetFrom ?? 1))
-  const to = Math.min(sides.length, Math.floor(layout.sheetTo ?? sides.length))
+  const rawFrom =
+    typeof layout.sheetFrom === 'number' && Number.isFinite(layout.sheetFrom)
+      ? layout.sheetFrom
+      : 1
+  const rawTo =
+    typeof layout.sheetTo === 'number' && Number.isFinite(layout.sheetTo)
+      ? layout.sheetTo
+      : sides.length
+  const lo = Math.max(1, Math.min(rawFrom, rawTo))
+  const hi = Math.max(rawFrom, rawTo)
+  const from = Math.min(sides.length, Math.floor(lo))
+  const to = Math.min(sides.length, Math.floor(hi))
   const side = (pair: [number, number]): PlannedSheet => {
     const planned: PlannedSheet = {
       width: sheet.width,
@@ -387,6 +397,8 @@ function planBooklet(pages: readonly PageBox[], layout: PrintLayout): PlannedShe
 }
 
 const MAX_POSTER_TILES_PER_AXIS = 200
+/** Upper bound on total poster sheets emitted across an entire print job. */
+export const MAX_POSTER_SHEETS = 1000
 
 /** Rows and columns of tiles a page scaled to `width` x `height` takes on `paper` */
 export function posterTiles(
@@ -419,7 +431,8 @@ function planPoster(pages: readonly PageBox[], layout: PrintLayout): PlannedShee
   const rawScale = Number.isFinite(layout.posterScale) ? layout.posterScale : 100
   const scale = Math.min(Math.max(rawScale, 1), 1000) / 100
   const overlap = Number.isFinite(layout.posterOverlap) ? Math.max(0, layout.posterOverlap) : 0
-  pages.forEach((page, index) => {
+  for (let index = 0; index < pages.length && out.length < MAX_POSTER_SHEETS; index++) {
+    const page = pages[index]!
     const width = page.width * scale
     const height = page.height * scale
     const landscape =
@@ -427,8 +440,8 @@ function planPoster(pages: readonly PageBox[], layout: PrintLayout): PlannedShee
     const paper = oriented(paperFor(layout, page), landscape)
     const { cols, rows, stepX, stepY } = posterTiles(width, height, paper, overlap)
     // tiles run from the top-left corner, row by row
-    for (let row = 0; row < rows; row++) {
-      for (let col = 0; col < cols; col++) {
+    for (let row = 0; row < rows && out.length < MAX_POSTER_SHEETS; row++) {
+      for (let col = 0; col < cols && out.length < MAX_POSTER_SHEETS; col++) {
         const sheet: PlannedSheet = {
           width: paper.width,
           height: paper.height,
@@ -451,7 +464,7 @@ function planPoster(pages: readonly PageBox[], layout: PrintLayout): PlannedShee
         out.push(sheet)
       }
     }
-  })
+  }
   return out
 }
 
@@ -544,6 +557,10 @@ export function sanitizePrintLayout(raw: unknown): PrintLayout {
     typeof v === 'string' && (allowed as readonly string[]).includes(v) ? (v as T) : fallback
   const int = (v: unknown, lo: number, hi: number): number | undefined =>
     typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi ? v : undefined
+  const rawFrom = int(r.sheetFrom, 1, 100_000)
+  const rawTo = int(r.sheetTo, 1, 100_000)
+  const sheetFrom = rawFrom !== undefined && rawTo !== undefined && rawFrom > rawTo ? rawTo : rawFrom
+  const sheetTo = rawFrom !== undefined && rawTo !== undefined && rawFrom > rawTo ? rawFrom : rawTo
   return {
     mode: pick(r.mode, ['size', 'poster', 'multiple', 'booklet'], d.mode),
     sizing: pick(r.sizing, ['fit', 'actual', 'shrink', 'custom'], d.sizing),
@@ -557,8 +574,8 @@ export function sanitizePrintLayout(raw: unknown): PrintLayout {
     pageBorder: r.pageBorder === true,
     bookletSubset: pick(r.bookletSubset, ['both', 'front', 'back'], d.bookletSubset),
     binding: pick(r.binding, ['left', 'right'], d.binding),
-    ...(int(r.sheetFrom, 1, 100_000) !== undefined ? { sheetFrom: r.sheetFrom as number } : {}),
-    ...(int(r.sheetTo, 1, 100_000) !== undefined ? { sheetTo: r.sheetTo as number } : {}),
+    ...(sheetFrom !== undefined ? { sheetFrom } : {}),
+    ...(sheetTo !== undefined ? { sheetTo } : {}),
     orientation: pick(r.orientation, ['auto', 'portrait', 'landscape'], d.orientation),
     paper:
       typeof r.paper === 'string' && /^[A-Za-z0-9_.+-]{1,64}$/.test(r.paper) ? r.paper : d.paper,

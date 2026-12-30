@@ -185,23 +185,39 @@ export const TableBorderPainterExtension = Extension.create<object, TableBorderP
         // the painter works on the table the selection is in: it goes off when
         // the selection leaves it (a click in body text) or another document
         // is loaded, so a later click in a table places the caret
-        view: () => ({
-          update(view, prevState) {
-            if (!storage.active) return
-            const loaded = loadKey.getState(view.state) !== loadKey.getState(prevState)
-            if (!loaded && isInTable(view.state)) return
+        view: (editorView) => {
+          const onWindowKeyDown = (event: KeyboardEvent) => {
+            if (!storage.active || event.key !== 'Escape') return
             painting = false
-            storage.active = false
-            storage.onChange?.(false)
-            // the pointer was drawn for the loaded document while the painter
-            // was still on: redraw it, after this update (a dispatch from
-            // inside the view's own update would re-enter it)
-            if (loaded)
-              queueMicrotask(() => {
-                if (!view.isDestroyed) view.dispatch(view.state.tr)
-              })
-          },
-        }),
+            stroke = null
+            switchBorderPainter(storage, editorView, false)
+            event.preventDefault()
+          }
+          window.addEventListener('keydown', onWindowKeyDown, true)
+          return {
+            update(view, prevState) {
+              if (!storage.active) return
+              const loaded = loadKey.getState(view.state) !== loadKey.getState(prevState)
+              if (!loaded && isInTable(view.state)) return
+              painting = false
+              stroke = null
+              storage.active = false
+              storage.onChange?.(false)
+              // the pointer was drawn for the loaded document while the painter
+              // was still on: redraw it, after this update (a dispatch from
+              // inside the view's own update would re-enter it)
+              if (loaded)
+                queueMicrotask(() => {
+                  if (!view.isDestroyed) view.dispatch(view.state.tr)
+                })
+            },
+            destroy() {
+              painting = false
+              stroke = null
+              window.removeEventListener('keydown', onWindowKeyDown, true)
+            },
+          }
+        },
         props: {
           attributes: (state): Record<string, string> =>
             storage.active && isInTable(state) ? { class: 'table-border-painting' } : {},

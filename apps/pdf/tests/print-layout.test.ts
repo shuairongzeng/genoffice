@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   DEFAULT_PRINT_LAYOUT,
+  MAX_POSTER_SHEETS,
   bookletSheetCount,
   bookletSides,
   isPlainLayout,
@@ -396,22 +397,43 @@ describe('manual two-sided passes', () => {
 })
 
 describe('adversarial print bounds', () => {
-  it('bounds poster tiles even when overlap exceeds paper size or scale is non-finite', () => {
+  it('bounds poster tiles and total sheets even on tiny paper, huge overlap, or many pages', () => {
     const tiles = posterTiles(A4.width * 10, A4.height * 10, A4, 5000)
     expect(tiles.cols).toBeLessThanOrEqual(200)
     expect(tiles.rows).toBeLessThanOrEqual(200)
-    const sheets = planPrintSheets(
+    const extreme = planPrintSheets(
+      pages(25, A4),
+      layout({
+        mode: 'poster',
+        posterScale: 1000,
+        paper: 'Custom',
+        paperSize: { width: 36, height: 36 },
+        posterOverlap: 32,
+      }),
+    )
+    expect(extreme.length).toBeLessThanOrEqual(MAX_POSTER_SHEETS)
+    const nonFinite = planPrintSheets(
       [A4],
       layout({ mode: 'poster', posterScale: Number.NaN, posterOverlap: Number.POSITIVE_INFINITY }),
     )
-    expect(sheets).toHaveLength(1)
+    expect(nonFinite).toHaveLength(1)
   })
 
-  it('guards sizingScale against non-finite custom scales and inverted booklet ranges', () => {
+  it('guards sizingScale against non-finite custom scales and normalizes reversed/NaN booklet ranges', () => {
     expect(sizingScale(A4, A4, 'custom', Number.NaN)).toBe(1)
     expect(sizingScale(A4, A4, 'custom', Number.POSITIVE_INFINITY)).toBe(1)
+    expect(sanitizePrintLayout({ mode: 'booklet', sheetFrom: 10, sheetTo: 2 })).toMatchObject({
+      sheetFrom: 2,
+      sheetTo: 10,
+    })
     expect(
-      planPrintSheets(pages(4), layout({ mode: 'booklet', sheetFrom: 5, sheetTo: 1 })),
-    ).toEqual([])
+      planPrintSheets(pages(4), layout({ mode: 'booklet', sheetFrom: 5, sheetTo: 1 })).length,
+    ).toBeGreaterThan(0)
+    expect(
+      planPrintSheets(
+        pages(4),
+        layout({ mode: 'booklet', sheetFrom: Number.NaN, sheetTo: Number.NaN }),
+      ).length,
+    ).toBeGreaterThan(0)
   })
 })

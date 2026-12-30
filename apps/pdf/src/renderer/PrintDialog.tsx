@@ -273,6 +273,8 @@ interface DragState {
   pointerId: number
   startX: number
   startY: number
+  startOffset: { x: number; y: number }
+  headerEl: HTMLElement | null
   baseLeft: number
   baseTop: number
   width: number
@@ -306,10 +308,14 @@ export function PrintDialog({ print }: { print: PrintJobApi }) {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       if (dragRef.current) {
+        const active = dragRef.current
         dragRef.current = null
         suppressMaskClickRef.current = false
-        offsetRef.current = { x: 0, y: 0 }
-        setOffset({ x: 0, y: 0 })
+        if (active.headerEl?.hasPointerCapture(active.pointerId)) {
+          active.headerEl.releasePointerCapture(active.pointerId)
+        }
+        offsetRef.current = active.startOffset
+        setOffset(active.startOffset)
         e.preventDefault()
         e.stopPropagation()
         return
@@ -334,6 +340,8 @@ export function PrintDialog({ print }: { print: PrintJobApi }) {
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
+      startOffset: { ...current },
+      headerEl: e.currentTarget,
       baseLeft: rect.left - current.x,
       baseTop: rect.top - current.y,
       width: rect.width,

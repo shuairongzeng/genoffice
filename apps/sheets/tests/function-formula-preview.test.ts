@@ -87,23 +87,32 @@ function type(input: HTMLInputElement, value: string): void {
 }
 
 describe('the target cell while inserting a function', () => {
-  it('shows = with the catalog open, then the call as it is filled in', () => {
+  it('shows = with the catalog open, then the call as it is filled in', async () => {
     const { host, shown } = recordingHost()
     open(host, target())
     expect(shown()).toBe('=')
 
     act(() => sumRow().dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
+    await act(async () => {
+      await Promise.resolve()
+    })
     expect(shown()).toBe('=SUM()')
 
     const first = container.querySelector<HTMLInputElement>('.fn-args-row input')!
     type(first, 'A1:A3')
+    await act(async () => {
+      await Promise.resolve()
+    })
     expect(shown()).toBe('=SUM(A1:A3)')
   })
 
-  it('shows the formula being edited when opened over one', () => {
+  it('shows the formula being edited when opened over one', async () => {
     const { host, shown } = recordingHost()
     // fx with the caret inside SUM(…) of an existing formula
     open(host, target('=SUM(A1)+1', 6))
+    await act(async () => {
+      await Promise.resolve()
+    })
     expect(shown()).toBe('=SUM(A1)+1')
   })
 

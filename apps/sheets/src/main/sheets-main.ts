@@ -3162,7 +3162,7 @@ export function registerSheetsIpc(): void {
 
   ipcMain.handle(IPC_CHANNELS.openEncryptedWorkbook, async (event, input: unknown) => {
     const { path, password } = z
-      .object({ path: z.string().min(1), password: z.string().min(1) })
+      .object({ path: z.string().min(1), password: z.string().min(1).max(1024) })
       .parse(input)
     if (!existsSync(path)) throw new Error('Workbook file not found.')
     return openSelectedWorkbook(event, path, password)
