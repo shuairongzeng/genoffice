@@ -21,6 +21,8 @@ export const FILE_NAV_SCHEME = 'filenav://'
 const TEXT_FRAGMENT_PREFIX = '#:~:text='
 /** Trailing 1-based positive integer PDF page fragment */
 const PAGE_FRAGMENT_RE = /#page=([1-9]\d*)$/
+/** Any trailing `#page=...` fragment (including malformed values like `0`, `-1`, `NaN`, `1.5`, overflow) */
+const ANY_PAGE_FRAGMENT_RE = /#page=[^#]*$/
 
 export interface FileNavTarget {
   path: string
@@ -85,8 +87,11 @@ function splitFileNavHref(href: string): {
     const parsedPage = Number.parseInt(fragMatch[1]!, 10)
     if (Number.isSafeInteger(parsedPage) && parsedPage >= 1) {
       page = parsedPage
-      encodedPath = encodedPath.slice(0, fragMatch.index)
     }
+    encodedPath = encodedPath.slice(0, fragMatch.index)
+  } else {
+    const badFragMatch = ANY_PAGE_FRAGMENT_RE.exec(encodedPath)
+    if (badFragMatch) encodedPath = encodedPath.slice(0, badFragMatch.index)
   }
   if (!encodedPath) return null
   return page !== undefined

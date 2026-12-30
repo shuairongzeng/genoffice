@@ -1860,7 +1860,7 @@ button {
   position: absolute;
   box-sizing: border-box;
   border: 1.5px dashed var(--accent);
-  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
   pointer-events: none;
 }
 

@@ -12,7 +12,8 @@ export const AI_REGION_MIN_PTS = 6
  * "Select region for AI" (#3164): while active, a drag on the page draws a
  * rectangle that becomes the AI scope. Shows the live drag and the region
  * currently in scope. Coordinates are PDF user space, like the redaction layer
- * this mirrors. Pressing Escape cancels an in-progress drag and calls onCancel.
+ * this mirrors. Pressing Escape cancels an in-progress drag synchronously (so a
+ * trailing pointerup before React re-renders can never commit) and calls onCancel.
  */
 export function AiRegionLayer({
   active,
@@ -38,33 +39,36 @@ export function AiRegionLayer({
 }) {
   const [live, setLive] = useState<Rect | null>(null)
   const start = useRef<[number, number] | null>(null)
+  const liveRef = useRef<Rect | null>(null)
   const cancelRef = useRef(onCancel)
   cancelRef.current = onCancel
 
+  const clearDrag = () => {
+    start.current = null
+    liveRef.current = null
+    setLive(null)
+  }
+
   // Clear any in-flight drag when the tool is turned off externally.
   useEffect(() => {
-    if (!active) {
-      start.current = null
-      setLive(null)
-    }
+    if (!active) clearDrag()
   }, [active])
 
-  // Escape cancels a live region drag immediately and exits region-select mode.
+  // Escape cancels a live region drag synchronously and exits region-select mode.
   useEffect(() => {
     if (!active) return
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      if (start.current || live) {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
+      if (start.current || liveRef.current) {
         e.preventDefault()
         e.stopPropagation()
       }
-      start.current = null
-      setLive(null)
+      clearDrag()
       cancelRef.current?.()
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [active, live])
+  }, [active])
 
   const toPdf = (e: ReactPointerEvent): [number, number] => {
     const box = e.currentTarget.getBoundingClientRect()
@@ -85,11 +89,15 @@ export function AiRegionLayer({
     } catch {
       // pointer capture may fail on synthetic or detached events
     }
-    start.current = toPdf(e)
+    const pt = toPdf(e)
+    start.current = pt
+    liveRef.current = null
   }
   const move = (e: ReactPointerEvent) => {
     if (!active || !start.current) return
-    setLive(rectTo(e, start.current))
+    const rect = rectTo(e, start.current)
+    liveRef.current = rect
+    setLive(rect)
   }
   const up = (e: ReactPointerEvent) => {
     try {
@@ -97,16 +105,15 @@ export function AiRegionLayer({
     } catch {
       // ignore if capture was already released
     }
-    const rect = start.current && e.type === 'pointerup' ? rectTo(e, start.current) : live
-    start.current = null
-    setLive(null)
+    // Check liveRef synchronously so Escape followed by pointerup before re-render never commits
+    const origin = start.current
+    const currentLive = liveRef.current
+    clearDrag()
+    if (!origin) return
+    const rect = e.type === 'pointerup' ? rectTo(e, origin) : currentLive
     if (!rect || !rect.every(Number.isFinite)) return
     if (rect[2] - rect[0] < AI_REGION_MIN_PTS || rect[3] - rect[1] < AI_REGION_MIN_PTS) return
     onCommit(rect)
-  }
-  const cancel = () => {
-    start.current = null
-    setLive(null)
   }
   const shown = live ?? region
   return (
@@ -120,7 +127,7 @@ export function AiRegionLayer({
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
-      onPointerCancel={cancel}
+      onPointerCancel={clearDrag}
     >
       {shown && (
         <div

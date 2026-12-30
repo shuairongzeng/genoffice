@@ -94,7 +94,22 @@ describe('Docs AI scope guard & selection-only policy (#3164)', () => {
     expect(editor.storage.aiScopeGuard.enforcing).toBe(false)
   })
 
-  it('keeps full tools available when selection is collapsed even if selectionOnly is enabled', () => {
+  it('fails closed for non-read tools when scoped with a null/deleted/cleared range', async () => {
+    const editor = makeFakeEditor(['Alpha', 'Beta'])
+    clearAiScope(editor)
+    expect(aiScopeRange(editor)).toBeNull()
+
+    const writeFn = vi.fn(() => ({ output: 'edited', isError: false, mutated: true, summary: 'ok' }))
+    const blocked = await runScopedTool(editor, { id: 'w1', name: 'edit_blocks', input: {} }, writeFn)
+    expect(blocked.isError).toBe(true)
+    expect(blocked.output).toBe(SCOPE_EDIT_ERROR)
+    expect(writeFn).not.toHaveBeenCalled()
+
+    const readFn = vi.fn(() => ({ output: 'ok', isError: false, mutated: false, summary: 'read' }))
+    const allowed = await runScopedTool(editor, { id: 'r1', name: 'read_blocks', input: {} }, readFn)
+    expect(allowed.isError).toBe(false)
+    expect(readFn).toHaveBeenCalledTimes(1)
+
     expect(typeof createDocsSkill).toBe('function')
     expect(SCOPE_OFF_TOOLS.has('set_page_setup')).toBe(true)
   })

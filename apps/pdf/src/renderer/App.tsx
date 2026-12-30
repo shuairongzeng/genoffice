@@ -2091,7 +2091,7 @@ export default function App() {
 
   const scrollToPage = (n: number) => {
     const el = scrollRef.current
-    if (!el) return
+    if (!el || pageCount < 1) return
     const target = Math.min(Math.max(1, n), pageCount)
     el.scrollTop = rowTop(rowOfVis(target - 1)) - PAGE_GAP / 2
   }

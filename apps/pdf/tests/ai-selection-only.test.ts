@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import React from 'react'
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { describe, expect, it, vi } from 'vitest'
+import { AiRegionLayer } from '../src/renderer/AiRegionLayer'
 import {
   SCOPE_OFF_TOOLS,
   scopePageError,
@@ -52,5 +56,69 @@ describe('PDF AI selection-only & region helpers (#3164)', () => {
       expect(res?.isError).toBe(true)
       expect(res?.output).toBe(scopePageError(2, 3))
     }
+  })
+
+  it('cancels Escape followed immediately by pointerup without committing a cancelled region', () => {
+    ;(globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    const onCommit = vi.fn()
+    const onCancel = vi.fn()
+    const geom: PageGeom = { pw: 612, ph: 792, rot: 0 }
+
+    act(() => {
+      root.render(
+        React.createElement(AiRegionLayer, {
+          active: true,
+          geom,
+          scale: 1,
+          pageWidth: 612,
+          pageHeight: 792,
+          region: null,
+          label: 'Select region for AI',
+          onCommit,
+          onCancel,
+        }),
+      )
+    })
+
+    const layer = host.querySelector('.pdf-ai-region-layer') as HTMLElement
+    expect(layer).not.toBeNull()
+    layer.getBoundingClientRect = () => ({
+      left: 0,
+      top: 0,
+      right: 612,
+      bottom: 792,
+      width: 612,
+      height: 792,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+
+    // Simulate drag -> Escape -> immediate pointerup in the same synchronous turn
+    act(() => {
+      layer.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 50, clientY: 50 }))
+      layer.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 200, clientY: 200 }))
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      layer.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0, clientX: 200, clientY: 200 }))
+    })
+
+    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(onCommit).not.toHaveBeenCalled()
+
+    // Normal drag without Escape commits cleanly
+    act(() => {
+      layer.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 50, clientY: 50 }))
+      layer.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 200, clientY: 200 }))
+      layer.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0, clientX: 200, clientY: 200 }))
+    })
+    expect(onCommit).toHaveBeenCalledTimes(1)
+
+    act(() => {
+      root.unmount()
+    })
+    host.remove()
   })
 })

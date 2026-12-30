@@ -175,7 +175,23 @@ describe('filenav #page=N fragments (#3228 deep links)', () => {
     expect(parseFileNavPage('filenav:///a/doc.pdf#page=0')).toBeNull()
     expect(parseFileNavPage('filenav:///a/doc.pdf#page=-1')).toBeNull()
     expect(parseFileNavPage('filenav:///a/doc.pdf#page=NaN')).toBeNull()
+    expect(parseFileNavTarget('filenav:///tmp/a.pdf#page=0')).toEqual({ path: '/tmp/a.pdf' })
+    expect(parseFileNavTarget('filenav:///tmp/a.pdf#page=-1')).toEqual({ path: '/tmp/a.pdf' })
+    expect(parseFileNavTarget('filenav:///tmp/a.pdf#page=NaN')).toEqual({ path: '/tmp/a.pdf' })
+    expect(parseFileNavTarget('filenav:///tmp/a.pdf#page=1.5')).toEqual({ path: '/tmp/a.pdf' })
+    expect(parseFileNavTarget('filenav:///tmp/a.pdf#page=99999999999999999999999')).toEqual({
+      path: '/tmp/a.pdf',
+    })
+    // Encoded literal %23page=0 in filename must remain intact
+    expect(parseFileNavTarget('filenav:///tmp/a%23page=0.pdf#page=3')).toEqual({
+      path: '/tmp/a#page=0.pdf',
+      page: 3,
+    })
+    expect(parseFileNavTarget('filenav:///tmp/a%23page=0.pdf')).toEqual({
+      path: '/tmp/a#page=0.pdf',
+    })
     expect(parseFileNavHref('filenav://#page=3')).toBeNull()
+    expect(parseFileNavHref('filenav://#page=0')).toBeNull()
   })
 
   it('does not confuse #page= inside #:~:text= with a page fragment', () => {

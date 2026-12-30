@@ -27,6 +27,14 @@ export const SCOPE_OFF_TOOLS: ReadonlySet<string> = new Set([
   'delete_note',
 ])
 
+export const SCOPE_READ_TOOLS: ReadonlySet<string> = new Set([
+  'get_document_context',
+  'read_blocks',
+  'read_revisions',
+  'read_comments',
+  'read_notes',
+])
+
 export const SCOPE_TOOL_ERROR =
   'Nothing was changed: this request is limited to the user’s selection, and this tool changes the document outside it. Make the change inside the selected blocks, or tell the user to turn off "Selection only" for it.'
 export const SCOPE_EDIT_ERROR =
@@ -65,7 +73,10 @@ export function runScopedTool(
 ): ToolExecution | Promise<ToolExecution> {
   if (SCOPE_OFF_TOOLS.has(call.name)) return refused(SCOPE_TOOL_ERROR)
   const storage = editor.storage.aiScopeGuard
-  if (!storage?.range) return run()
+  if (!storage?.range) {
+    if (SCOPE_READ_TOOLS.has(call.name)) return run()
+    return refused(SCOPE_EDIT_ERROR)
+  }
   const blockedBefore = storage.blocked
   const docBefore = editor.state.doc
   storage.enforcing = true

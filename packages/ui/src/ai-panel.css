@@ -832,26 +832,46 @@
 }
 
 .ai-reply-style {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   flex-shrink: 0;
   color: var(--color-text-tertiary);
   font-size: var(--text-caption);
+  padding: 2px 3px;
+  border-radius: var(--radius-6);
+  cursor: pointer;
+}
+
+.ai-reply-style:hover {
+  color: var(--color-text-primary);
+}
+
+.ai-reply-style-text {
+  white-space: nowrap;
+}
+
+.ai-reply-style-chevron {
+  opacity: 0.75;
 }
 
 .ai-reply-style select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
   border: 0;
   background: transparent;
-  color: inherit;
+  color: var(--color-text-primary);
   font: inherit;
   cursor: pointer;
-  padding: 2px 0;
   outline: none;
 }
 
-.ai-reply-style select:hover {
-  color: var(--color-text-primary);
+.ai-reply-style:focus-within {
+  box-shadow: 0 0 0 2px var(--ai-focus-ring);
 }
 
 .ai-reply-style select option {
