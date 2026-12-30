@@ -379,6 +379,15 @@ describe('Home ask intent in document mode (P0-2: the overlay drawer)', () => {
           total: recentsEntries.length,
           totalAll: recentsEntries.length,
         })
+        api.desktopPrefs = async () => ({
+          wallpaper: 'default',
+          carouselMinutes: 0,
+          iconSize: 'md',
+          sortMode: 'custom',
+          wallpaperFit: 'cover',
+          labelColor: '',
+          recentsMode: 'spread',
+        })
       }
       await act(async () => root.unmount())
       container.remove()

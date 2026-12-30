@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "upstreamCommit": "639a07e15d3ddbf178d527eb607726bbaf0c6390",
+  "upstreamRef": "upstream/main",
+  "syncDate": "2026-12-29",
+  "wave": "wave4",
+  "syncedPackages": [
+    "compound-file",
+    "doc2docx",
+    "docx-engine",
+    "file-parse",
+    "html2docx",
+    "hwp2docx",
+    "odf2ooxml",
+    "pdf2docx",
+    "pipelines",
+    "ppt2pptx",
+    "pptx-engine",
+    "pptx-ops",
+    "pptx-render",
+    "xlsx-gateway",
+    "zip-gate"
+  ],
+  "notes": "Wave 4 selective sync baseline aligned with upstream/main 639a07e1 (#3510, ACCRINT real day counting). Track 1 uses this commit as the git merge-tree --merge-base watermark against HEAD; Track 2 digests commits and files strictly after this commit. Desktop OS, AI Butler, Terminal, Browser, and the 21-locale surface remain fork-owned."
+}

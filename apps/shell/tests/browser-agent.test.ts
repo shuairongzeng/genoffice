@@ -1448,7 +1448,7 @@ describe('the new page tools', () => {
       expect(saved.url).toBe('https://example.com/report.pdf')
       expect(saved.source).toBe('url')
       expect(saved.bytes).toBe(4)
-      expect(saved.path).toMatch(/Downloads\/report\.pdf$/)
+      expect(saved.path).toMatch(/Downloads[/\\]report\.pdf$/)
       expect(atomicWrites).toHaveLength(1)
       expect(atomicWrites[0]!.path).toBe(saved.path)
     } finally {

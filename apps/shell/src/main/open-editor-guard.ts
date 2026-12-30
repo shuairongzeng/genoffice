@@ -1,4 +1,5 @@
 import { realpathSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 
 /**
  * The open-document guard every agent write shares (edit_file, delete_file,
@@ -23,12 +24,33 @@ export interface OpenDocumentEntry {
   kind: string
 }
 
-/** canonicalize one path for the compare: realpath + NFC, falling back to the normalized raw form */
+/**
+ * Canonicalize one path for identity comparisons: resolves symlinks and Windows
+ * 8.3 short names via `realpathSync.native`, unifies separators to `/`, and
+ * folds Unicode composition to NFC. When the leaf does not exist (for example,
+ * an NFC request against an NFD file on NTFS), walks up to the deepest existing
+ * ancestor so parent symlinks and 8.3 aliases still canonicalize consistently.
+ */
 export function canonicalAgentPath(path: string): string {
   try {
-    return realpathSync.native(path).normalize('NFC')
+    return realpathSync.native(path).replaceAll('\\', '/').normalize('NFC')
   } catch {
-    return path.replaceAll('\\', '/').normalize('NFC')
+    const tail: string[] = []
+    let cursor = path
+    while (true) {
+      const parent = dirname(cursor)
+      if (parent === cursor) {
+        return path.replaceAll('\\', '/').normalize('NFC')
+      }
+      tail.unshift(basename(cursor))
+      cursor = parent
+      try {
+        const base = realpathSync.native(cursor)
+        return join(base, ...tail).replaceAll('\\', '/').normalize('NFC')
+      } catch {
+        // Keep walking up until an existing ancestor is found.
+      }
+    }
   }
 }
 

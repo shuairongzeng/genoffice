@@ -4,19 +4,25 @@
  *   Track 1 (Core Conflict Guard): runs `git merge-tree --write-tree` and
  *     checks conflicted paths against the 15 synced engine/converter/shared
  *     packages. Exits 1 if any protected package has a merge conflict.
+ *     When a `.upstream-sync-base` watermark is active, Track 1 passes
+ *     `--merge-base=<watermark>` so selective fork syncs are measured from
+ *     the recorded baseline instead of the ancient git ancestor (`28cee5ca`).
  *   Track 2 (Filtered Non-Core Drift Digest): summarizes commits and differing
- *     files in `<base>..<upstream>` outside permanently skipped Desktop OS /
+ *     files in `<diffBase>..<upstream>` outside permanently skipped Desktop OS /
  *     fork-only paths and excluded `tr`/`hu` locales.
  *
  * Pure Node.js ESM with zero external dependencies.
  */
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, mkdirSync, realpathSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { appendFileSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const GIT_MAX_BUFFER = 64 * 1024 * 1024
 const DEFAULT_MAX_COMMITS = 15
+export const DEFAULT_WATERMARK_FILE = '.upstream-sync-base'
+const COMMIT_SHA_RE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
 export const TRACK1_PROTECTED_PACKAGES = [
   'compound-file',
@@ -59,7 +65,10 @@ function printUsage() {
       'Usage: node tools/upstream-drift-check.mjs [options]',
       '',
       'Options:',
-      '  --base <ref>           Base git ref (default: HEAD)',
+      '  --base <ref>           Target fork git ref (default: HEAD). Without --watermark,',
+      '                         compares directly against --upstream without a merge-base override.',
+      `  --watermark <path>     Sync watermark JSON file (default: ${DEFAULT_WATERMARK_FILE} when --base is omitted)`,
+      '  --no-watermark         Ignore the default watermark file and compare --base directly',
       '  --upstream <ref>       Upstream git ref (default: upstream/main)',
       '  --summary-file <path>  Markdown summary file (default: $GITHUB_STEP_SUMMARY)',
       `  --max-commits <n>      Max commits listed in Track 2 digest (default: ${DEFAULT_MAX_COMMITS})`,
@@ -71,6 +80,10 @@ function printUsage() {
 function parseArgs(argv) {
   const opts = {
     base: 'HEAD',
+    baseExplicit: false,
+    watermarkPath: '',
+    watermarkExplicit: false,
+    noWatermark: false,
     upstream: 'upstream/main',
     summaryFile: process.env.GITHUB_STEP_SUMMARY || '',
     maxCommits: DEFAULT_MAX_COMMITS,
@@ -81,6 +94,10 @@ function parseArgs(argv) {
     if (arg === '-h' || arg === '--help') {
       printUsage()
       process.exit(0)
+    }
+    if (arg === '--no-watermark') {
+      opts.noWatermark = true
+      continue
     }
 
     const eqIdx = arg.indexOf('=')
@@ -97,6 +114,10 @@ function parseArgs(argv) {
 
     if (flag === '--base') {
       opts.base = nextVal()
+      opts.baseExplicit = true
+    } else if (flag === '--watermark') {
+      opts.watermarkPath = nextVal()
+      opts.watermarkExplicit = true
     } else if (flag === '--upstream') {
       opts.upstream = nextVal()
     } else if (flag === '--summary-file') {
@@ -117,6 +138,10 @@ function parseArgs(argv) {
 
   if (!opts.base || !opts.upstream) {
     console.error('Both --base and --upstream must be non-empty refs.')
+    process.exit(2)
+  }
+  if (opts.noWatermark && opts.watermarkExplicit) {
+    console.error('Cannot combine --no-watermark with --watermark.')
     process.exit(2)
   }
 
@@ -146,6 +171,74 @@ function runGit(args, { allowedExitCodes = [0] } = {}) {
 function resolveCommit(ref) {
   const res = runGit(['rev-parse', '--verify', `${ref}^{commit}`])
   return res.stdout.trim()
+}
+
+export function validateSyncWatermark(raw, sourceLabel = DEFAULT_WATERMARK_FILE) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error(`Invalid sync watermark (${sourceLabel}): root value must be a JSON object.`)
+  }
+  if (raw.schemaVersion !== 1) {
+    throw new Error(
+      `Invalid sync watermark (${sourceLabel}): schemaVersion must be 1 (got ${JSON.stringify(raw.schemaVersion)}).`,
+    )
+  }
+  if (typeof raw.upstreamCommit !== 'string' || !COMMIT_SHA_RE.test(raw.upstreamCommit)) {
+    throw new Error(
+      `Invalid sync watermark (${sourceLabel}): upstreamCommit must be a full lowercase hex commit SHA.`,
+    )
+  }
+  if (typeof raw.upstreamRef !== 'string' || raw.upstreamRef.trim().length === 0) {
+    throw new Error(
+      `Invalid sync watermark (${sourceLabel}): upstreamRef must be a non-empty string.`,
+    )
+  }
+  if (typeof raw.syncDate !== 'string' || !ISO_DATE_RE.test(raw.syncDate)) {
+    throw new Error(
+      `Invalid sync watermark (${sourceLabel}): syncDate must use YYYY-MM-DD format.`,
+    )
+  }
+  if (
+    !Array.isArray(raw.syncedPackages) ||
+    raw.syncedPackages.some((pkg) => typeof pkg !== 'string' || pkg.trim().length === 0)
+  ) {
+    throw new Error(
+      `Invalid sync watermark (${sourceLabel}): syncedPackages must be an array of non-empty package names.`,
+    )
+  }
+  if (raw.wave !== undefined && (typeof raw.wave !== 'string' || raw.wave.trim().length === 0)) {
+    throw new Error(`Invalid sync watermark (${sourceLabel}): wave must be a non-empty string.`)
+  }
+  if (raw.notes !== undefined && typeof raw.notes !== 'string') {
+    throw new Error(`Invalid sync watermark (${sourceLabel}): notes must be a string.`)
+  }
+  return {
+    schemaVersion: 1,
+    upstreamCommit: raw.upstreamCommit,
+    upstreamRef: raw.upstreamRef.trim(),
+    syncDate: raw.syncDate,
+    wave: raw.wave?.trim() ?? '',
+    syncedPackages: raw.syncedPackages.map((p) => p.trim()),
+    notes: raw.notes ?? '',
+  }
+}
+
+export function loadSyncWatermark(watermarkPath) {
+  let content
+  try {
+    content = readFileSync(watermarkPath, 'utf8')
+  } catch (err) {
+    throw new Error(
+      `Missing or unreadable sync watermark (${watermarkPath}): ${err.message}. ` +
+        'Restore .upstream-sync-base or pass --base <ref> --no-watermark explicitly.',
+    )
+  }
+  let parsed
+  try {
+    parsed = JSON.parse(content)
+  } catch (err) {
+    throw new Error(`Corrupt JSON in sync watermark (${watermarkPath}): ${err.message}.`)
+  }
+  return validateSyncWatermark(parsed, watermarkPath)
 }
 
 export function isTrack1Protected(filePath) {
@@ -277,8 +370,14 @@ function detectPureTrHuFiles(base, upstream, candidatePaths) {
   return pureFiles
 }
 
-function runTrack1(base, upstream) {
-  const res = runGit(['merge-tree', '--write-tree', base, upstream], {
+function runTrack1(base, upstream, mergeBase = '') {
+  const args = ['merge-tree', '--write-tree']
+  if (mergeBase) {
+    args.push(`--merge-base=${mergeBase}`)
+  }
+  args.push(base, upstream)
+
+  const res = runGit(args, {
     allowedExitCodes: [0, 1],
   })
 
@@ -320,8 +419,8 @@ function areaKeyFor(filePath) {
   return parts[0]
 }
 
-function runTrack2(base, upstream, maxCommits) {
-  const diffOut = runGit(['diff', '--name-status', '--no-renames', `${base}..${upstream}`]).stdout
+function runTrack2(diffBase, upstream, maxCommits) {
+  const diffOut = runGit(['diff', '--name-status', '--no-renames', `${diffBase}..${upstream}`]).stdout
   const diffEntries = []
   for (const line of diffOut.split(/\r?\n/)) {
     if (!line.trim()) continue
@@ -340,7 +439,7 @@ function runTrack2(base, upstream, maxCommits) {
         classifyPermanentSkipPath(p) === null &&
         MULTI_LOCALE_CANDIDATE_RE.test(p),
     )
-  const pureTrHuFiles = detectPureTrHuFiles(base, upstream, candidateMultiLocale)
+  const pureTrHuFiles = detectPureTrHuFiles(diffBase, upstream, candidateMultiLocale)
 
   const skipCounts = new Map()
   const areaCounts = new Map()
@@ -388,7 +487,7 @@ function runTrack2(base, upstream, maxCommits) {
     '--format=%H%x09%ad%x09%s',
     '--date=short',
     '--name-only',
-    `${base}..${upstream}`,
+    `${diffBase}..${upstream}`,
   ]).stdout
 
   const commits = []
@@ -444,9 +543,11 @@ function escapeCell(text) {
 
 function formatMarkdown({
   baseRef,
+  diffBaseLabel,
   upstreamRef,
   baseSha,
   upstreamSha,
+  watermark,
   track1,
   track2,
   maxCommits,
@@ -456,10 +557,14 @@ function formatMarkdown({
     '',
     `- **Base**: \`${baseRef}\` (\`${baseSha.slice(0, 8)}\`)`,
     `- **Upstream**: \`${upstreamRef}\` (\`${upstreamSha.slice(0, 8)}\`)`,
-    '',
-    '### Track 1: Core Conflict Guard (15 Synced Protected Packages)',
-    '',
   ]
+  if (watermark) {
+    const wavePart = watermark.wave ? `, ${watermark.wave}` : ''
+    lines.push(
+      `- **Sync watermark**: \`${watermark.upstreamCommit.slice(0, 8)}\` (${watermark.syncDate}${wavePart}, \`--merge-base\`)`,
+    )
+  }
+  lines.push('', '### Track 1: Core Conflict Guard (15 Synced Protected Packages)', '')
 
   if (track1.protectedConflicts.length === 0) {
     lines.push(
@@ -479,8 +584,8 @@ function formatMarkdown({
     '',
     '### Track 2: Filtered Non-Core Drift Digest',
     '',
-    `- **Commits in range (\`${baseRef}..${upstreamRef}\`)**: ${track2.relevantCommitCount} relevant (${track2.skipOnlyCommits} skip-only excluded, ${track2.totalCommits} total)`,
-    `- **Changed files in diff (\`${baseRef}..${upstreamRef}\`)**: ${track2.track2FileCount} non-core files (${track2.skippedFileCount} permanently skipped, ${track2.track1DiffCount} in Track 1 protected packages, ${track2.totalDiffFiles} total)`,
+    `- **Commits in range (\`${diffBaseLabel}..${upstreamRef}\`)**: ${track2.relevantCommitCount} relevant (${track2.skipOnlyCommits} skip-only excluded, ${track2.totalCommits} total)`,
+    `- **Changed files in diff (\`${diffBaseLabel}..${upstreamRef}\`)**: ${track2.track2FileCount} non-core files (${track2.skippedFileCount} permanently skipped, ${track2.track1DiffCount} in Track 1 protected packages, ${track2.totalDiffFiles} total)`,
   )
 
   if (track2.sortedSkips.length > 0) {
@@ -533,14 +638,38 @@ function main() {
   const baseSha = resolveCommit(opts.base)
   const upstreamSha = resolveCommit(opts.upstream)
 
-  const track1 = runTrack1(opts.base, opts.upstream)
-  const track2 = runTrack2(opts.base, opts.upstream, opts.maxCommits)
+  const useWatermark = opts.watermarkExplicit || (!opts.baseExplicit && !opts.noWatermark)
+  let watermark = null
+  let mergeBaseSha = ''
+  let diffBase = opts.base
+  let diffBaseLabel = opts.base
+
+  if (useWatermark) {
+    const repoRoot = runGit(['rev-parse', '--show-toplevel']).stdout.trim()
+    const resolvedWatermarkPath = opts.watermarkExplicit
+      ? resolve(opts.watermarkPath)
+      : resolve(repoRoot, DEFAULT_WATERMARK_FILE)
+    try {
+      watermark = loadSyncWatermark(resolvedWatermarkPath)
+    } catch (err) {
+      console.error(err.message)
+      process.exit(2)
+    }
+    mergeBaseSha = resolveCommit(watermark.upstreamCommit)
+    diffBase = mergeBaseSha
+    diffBaseLabel = watermark.upstreamCommit.slice(0, 8)
+  }
+
+  const track1 = runTrack1(opts.base, opts.upstream, mergeBaseSha)
+  const track2 = runTrack2(diffBase, opts.upstream, opts.maxCommits)
 
   const markdown = formatMarkdown({
     baseRef: opts.base,
+    diffBaseLabel,
     upstreamRef: opts.upstream,
     baseSha,
     upstreamSha,
+    watermark,
     track1,
     track2,
     maxCommits: opts.maxCommits,

@@ -114,7 +114,8 @@ describe('isUnderAnyRoot', () => {
 
   it('retries a failing candidate through its realpath, so a symlinked spelling matches', () => {
     const real = mkdtempSync(join(tmpdir(), 'genoffice-kb-real-'))
-    const alias = join(tmpdir(), 'genoffice-kb-alias')
+    const aliasParent = mkdtempSync(join(tmpdir(), 'genoffice-kb-alias-'))
+    const alias = join(aliasParent, 'link')
     symlinkSync(real, alias, 'dir')
     // the candidate must exist for its realpath to resolve, and the roots
     // must be canonical — kb:add-scope-folder realpath's what it stores
@@ -132,7 +133,7 @@ describe('isUnderAnyRoot', () => {
       expect(isUnderAnyRoot('/elsewhere/a.docx', [realRoot])).toBe(false)
       expect(isUnderAnyRoot(join(alias, 'missing.docx'), [realRoot])).toBe(false)
     } finally {
-      rmSync(alias, { force: true })
+      rmSync(aliasParent, { recursive: true, force: true })
       rmSync(real, { recursive: true, force: true })
     }
   })

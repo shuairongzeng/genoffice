@@ -4,6 +4,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -1193,6 +1194,15 @@ describe('the corpus scope pair', () => {
     }
   }
 
+  /** atomic replace so external-edit simulation gets a fresh inode/mtime identity */
+  let settingsWriteSeq = 0
+  const writeSettings = (payload: Record<string, unknown>): void => {
+    const target = join(userData, 'app-settings.json')
+    const tmp = `${target}.ext-${++settingsWriteSeq}.tmp`
+    writeFileSync(tmp, JSON.stringify(payload), 'utf8')
+    renameSync(tmp, target)
+  }
+
   it('answers indexed when no setting exists, and roundtrips all three scopes', async () => {
     await expect(getScope()).resolves.toBe('indexed')
     await expect(setScope('starred')).resolves.toBe('starred')
@@ -1204,29 +1214,22 @@ describe('the corpus scope pair', () => {
     await expect(getScope()).resolves.toBe('folders')
     expect(settings().kbScope).toBe('folders')
     // an unrelated key already in the file survives the scope write
-    writeFileSync(
-      join(userData, 'app-settings.json'),
-      JSON.stringify({ language: 'ja', kbScope: 'starred' }),
-      'utf8',
-    )
+    writeSettings({ language: 'ja', kbScope: 'starred' })
     await setScope('indexed')
     expect(settings()).toEqual({ language: 'ja', kbScope: 'indexed' })
   })
 
   it('a hand-set scope is normalized on read like the kb: readers normalize it', async () => {
-    writeFileSync(join(userData, 'app-settings.json'), JSON.stringify({ kbScope: 'junk' }), 'utf8')
+    writeSettings({ kbScope: 'junk' })
     await expect(getScope()).resolves.toBe('indexed')
-    writeFileSync(
-      join(userData, 'app-settings.json'),
-      JSON.stringify({ kbScope: 'starred' }),
-      'utf8',
-    )
+    writeSettings({ kbScope: 'starred' })
     await expect(getScope()).resolves.toBe('starred')
-    writeFileSync(
-      join(userData, 'app-settings.json'),
-      JSON.stringify({ kbScope: 'folders' }),
-      'utf8',
-    )
+    writeSettings({ kbScope: 'folders' })
+    await expect(getScope()).resolves.toBe('folders')
+    // rapid equal-length replacements in the same millisecond must never serve stale cache
+    writeSettings({ kbScope: 'starred' })
+    await expect(getScope()).resolves.toBe('starred')
+    writeSettings({ kbScope: 'folders' })
     await expect(getScope()).resolves.toBe('folders')
   })
 
@@ -1245,11 +1248,7 @@ describe('the corpus scope pair', () => {
 
   it('the folder list normalizes on read, and add follows the picker', async () => {
     // a hand-edited file: junk entries drop, survivors sort and de-duplicate
-    writeFileSync(
-      join(userData, 'app-settings.json'),
-      JSON.stringify({ kbScopeFolders: ['/b', '/a', '/b', '', 42, null] }),
-      'utf8',
-    )
+    writeSettings({ kbScopeFolders: ['/b', '/a', '/b', '', 42, null] })
     await expect(getFolders()).resolves.toEqual(['/a', '/b'])
 
     const picked = mkdtempSync(join(tmpdir(), 'genoffice-kb-pick-'))
@@ -1282,11 +1281,7 @@ describe('the corpus scope pair', () => {
   })
 
   it('remove takes one folder out; an unknown path leaves the file alone', async () => {
-    writeFileSync(
-      join(userData, 'app-settings.json'),
-      JSON.stringify({ kbScopeFolders: ['/a', '/b'] }),
-      'utf8',
-    )
+    writeSettings({ kbScopeFolders: ['/a', '/b'] })
     await expect(invoke('kb:remove-scope-folder', '/a')).resolves.toEqual(['/b'])
     expect(settings().kbScopeFolders).toEqual(['/b'])
     expect(scopeBroadcasts).toEqual(['kb:scope-changed'])

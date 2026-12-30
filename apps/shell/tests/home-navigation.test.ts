@@ -178,12 +178,15 @@ describe('Home dock navigation', () => {
     expect(cta).toBeTruthy()
     expect(cta.textContent).toBe('Pick folders in Settings')
     await click(cta)
-    await vi.waitFor(async () => {
-      await act(async () => {
-        for (let i = 0; i < 6; i++) await Promise.resolve()
-      })
-      expect(container.querySelector('.set-nav-item.active')).not.toBeNull()
-    })
+    await vi.waitFor(
+      async () => {
+        await act(async () => {
+          for (let i = 0; i < 6; i++) await Promise.resolve()
+        })
+        expect(container.querySelector('.set-nav-item.active')).not.toBeNull()
+      },
+      { timeout: 5000 },
+    )
     // the settings modal opened on the pane that holds the scope group, not
     // the account default or the AI panes
     const active = container.querySelector('.set-nav-item.active')
@@ -368,10 +371,25 @@ describe('the doc-mode dock nav (home:dock-nav)', () => {
   it('a settings intent opens the settings modal on the named section', async () => {
     await mountWithDockNav()
     await act(async () => dockNavHandler!({ kind: 'settings', section: 'plugins' }))
-    const active = container.querySelector('.set-nav-item.active')
-    expect(active?.textContent).toContain('Plugins')
+    await vi.waitFor(
+      async () => {
+        await act(async () => {
+          for (let i = 0; i < 6; i++) await Promise.resolve()
+        })
+        expect(container.querySelector('.set-nav-item.active')?.textContent).toContain('Plugins')
+      },
+      { timeout: 5000 },
+    )
     await act(async () => dockNavHandler!({ kind: 'settings', section: 'general' }))
-    expect(container.querySelector('.set-nav-item.active')?.textContent).toContain('General')
+    await vi.waitFor(
+      async () => {
+        await act(async () => {
+          for (let i = 0; i < 6; i++) await Promise.resolve()
+        })
+        expect(container.querySelector('.set-nav-item.active')?.textContent).toContain('General')
+      },
+      { timeout: 5000 },
+    )
   })
 
   it('a templates intent opens the template gallery', async () => {

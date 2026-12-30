@@ -40,6 +40,11 @@ const EXPECTED_FLAG_SITES: Record<string, number> = {
   // the conversion driver's hidden window: it renders documents to settle
   // export output, exactly the export-window case
   'packages/html2docx/src/drivers/electron.ts': 1,
+  // the floating always-on-top AI Butler HUD overlay (transparent, hidden
+  // until shown, drives live audio/status animation — not a tab view)
+  'apps/shell/src/main/butler/butler-hud-window.ts': 1,
+  // test asserting the Butler HUD overlay window preserves backgroundThrottling: false
+  'apps/shell/tests/butler-hud-window.test.ts': 1,
   // deliberately absent: the shell's tab views (docs, sheets, slides, pdf,
   // markdown, html, help) all keep default throttling — pdf-main.ts and
   // tab-manager.ts carry the flag nowhere, and no detached-window or

@@ -165,11 +165,20 @@ describe('Home opens on the desktop', () => {
         'Docs',
         'Sheets',
         'Slides',
+        'PDF',
+        'Markdown',
+        'Web Page',
         'AI Chat',
+        'AI Butler',
+        'Knowledge Base',
+        'AI Sessions',
         'Templates',
+        'Plugins',
         'Settings',
-        'brief.docx',
-        'budget.xlsx',
+        'Media Player',
+        'Terminal',
+        'This PC',
+        'Recents',
       ]),
     )
   })
@@ -247,14 +256,22 @@ describe('the launch view persists', () => {
       root.render(createElement(LocaleProvider, { initial: 'en', children: createElement(Home) })),
     )
     await act(async () => {
+      // wait for the async folderRoots() load to paint the folder icon
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+    await act(async () => {
       // the FOLDER root icon, not the Docs app tile that shares the label:
       // the folder's title carries its path
       const icon = [...container.querySelectorAll<HTMLElement>('.desktop-icon-item')].find(
         (el) => el.getAttribute('title') === '/docs',
       )
-      icon?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+      expect(icon).toBeTruthy()
+      icon!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
     })
-    expect(container.querySelector('.desktop-surface')).toBeNull()
-    expect(container.querySelector('.recent-table')).toBeTruthy()
+    // Desktop OS compositor keeps the desktop mounted and opens the folder in a floating window
+    expect(container.querySelector('.desktop-surface')).toBeTruthy()
+    expect(container.querySelector('.desktop-window .recent-table')).toBeTruthy()
+    expect(container.querySelector('.desktop-window-title')?.textContent).toBe('Docs')
   })
 })

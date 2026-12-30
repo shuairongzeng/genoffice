@@ -1511,11 +1511,15 @@ describe('CommandPalette + FilesProvider (mounted)', () => {
 
   it('re-renders the file rows in the judged order when the decision model answers', async () => {
     mountApi([])
+    let resolveRerank!: (value: FileSearchRerank) => void
+    const rerankPromise = new Promise<FileSearchRerank>((resolve) => {
+      resolveRerank = resolve
+    })
     const providers = defaultPaletteProviders().map((p) =>
       p.id === 'files'
         ? createFilesProvider({
             debounceMs: 0,
-            rerankSettleMs: 30,
+            rerankSettleMs: 0,
             search: async () => ({
               hits: [
                 hit({ path: 'C:\\Docs\\alpha.docx', name: 'alpha.docx' }),
@@ -1524,21 +1528,19 @@ describe('CommandPalette + FilesProvider (mounted)', () => {
               total: 2,
               index: { indexed: 1, pending: 0, scanning: false },
             }),
-            rerank: async () => ({ order: ['C:\\Docs\\beta.docx'], scores: {} }),
+            rerank: () => rerankPromise,
           })
         : p,
     )
     await render(providers)
     await actType('alp')
     await flushSearch()
-    // local order first: the launcher answers before the model judges (the
-    // settle window below is still open at this point)
+    // local order first: the launcher answers before the model judgement settles
     expect(rowTitles().indexOf('alpha.docx')).toBeLessThan(rowTitles().indexOf('beta.docx'))
     // the judgement lands and the palette re-queries on the provider's notify
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 15))
-      await new Promise((resolve) => setTimeout(resolve, 15))
-      await new Promise((resolve) => setTimeout(resolve, 15))
+      resolveRerank({ order: ['C:\\Docs\\beta.docx'], scores: {} })
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
     })
     const titles = rowTitles()
     expect(titles).toContain('beta.docx')
