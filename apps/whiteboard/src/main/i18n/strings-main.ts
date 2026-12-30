@@ -17,6 +17,7 @@ const strings = defineStrings({
     errVisioLegacy:
       '这是 Visio 2003–2010 绘图（.vsd）。请在 Visio 中将其另存为 .vsdx，然后打开该文件。',
     errVisioInvalid: '此文件不是 Visio 绘图，或已损坏。',
+    errDrawioInvalid: "此文件不是有效的 draw.io 图表，或已损坏。",
     errVisioTooLarge: 'Visio 绘图过大，无法打开。',
     recoveryFound: '发现自动恢复版本',
     recoveryFoundDetail: '上次会话有未保存的更改。要恢复自动保存的版本吗?',
@@ -40,6 +41,7 @@ const strings = defineStrings({
     errVisioLegacy:
       'This is a Visio 2003–2010 drawing (.vsd). Open it in Visio, save it as .vsdx, then open that file.',
     errVisioInvalid: 'This file is not a Visio drawing, or it is damaged.',
+    errDrawioInvalid: "This file is not a valid draw.io diagram, or it is damaged.",
     errVisioTooLarge: 'The Visio drawing is too large to open.',
     recoveryFound: 'Recovered version found',
     recoveryFoundDetail:
@@ -66,6 +68,7 @@ const strings = defineStrings({
     errVisioLegacy:
       'これは Visio 2003–2010 の図面 (.vsd) です。Visio で .vsdx として保存し、そのファイルを開いてください。',
     errVisioInvalid: 'このファイルは Visio 図面ではないか、破損しています。',
+    errDrawioInvalid: "このファイルは有効な draw.io 図ではないか、破損しています。",
     errVisioTooLarge: 'Visio 図面が大きすぎて開けません。',
     recoveryFound: '自動回復バージョンがあります',
     recoveryFoundDetail: '前回のセッションに未保存の変更があります。自動保存版を復元しますか?',
@@ -91,6 +94,7 @@ const strings = defineStrings({
     errVisioLegacy:
       'Visio 2003–2010 드로잉(.vsd)입니다. Visio에서 .vsdx로 저장한 다음 그 파일을 여세요.',
     errVisioInvalid: '이 파일은 Visio 드로잉이 아니거나 손상되었습니다.',
+    errDrawioInvalid: "이 파일은 유효한 draw.io 다이어그램이 아니거나 손상되었습니다.",
     errVisioTooLarge: 'Visio 드로잉이 너무 커서 열 수 없습니다.',
     recoveryFound: '자동 복구 버전 발견',
     recoveryFoundDetail:
@@ -117,6 +121,7 @@ const strings = defineStrings({
     errVisioLegacy:
       'Ce fichier est un dessin Visio 2003–2010 (.vsd). Ouvrez-le dans Visio, enregistrez-le au format .vsdx, puis ouvrez ce fichier.',
     errVisioInvalid: "Ce fichier n'est pas un dessin Visio ou il est endommagé.",
+    errDrawioInvalid: "Ce fichier n’est pas un diagramme draw.io valide ou est endommagé.",
     errVisioTooLarge: 'Le dessin Visio est trop volumineux pour être ouvert.',
     recoveryFound: 'Version récupérée trouvée',
     recoveryFoundDetail:
@@ -143,6 +148,7 @@ const strings = defineStrings({
     errVisioLegacy:
       'Dies ist eine Visio 2003–2010-Zeichnung (.vsd). Öffnen Sie sie in Visio, speichern Sie sie als .vsdx und öffnen Sie dann diese Datei.',
     errVisioInvalid: 'Diese Datei ist keine Visio-Zeichnung oder sie ist beschädigt.',
+    errDrawioInvalid: "Diese Datei ist kein gültiges draw.io-Diagramm oder ist beschädigt.",
     errVisioTooLarge: 'Die Visio-Zeichnung ist zu groß zum Öffnen.',
     recoveryFound: 'Wiederhergestellte Version gefunden',
     recoveryFoundDetail:
@@ -168,6 +174,7 @@ const strings = defineStrings({
     errVisioLegacy:
       'Este archivo es un dibujo de Visio 2003–2010 (.vsd). Ábralo en Visio, guárdelo como .vsdx y abra ese archivo.',
     errVisioInvalid: 'Este archivo no es un dibujo de Visio o está dañado.',
+    errDrawioInvalid: "Este archivo no es un diagrama de draw.io válido o está dañado.",
     errVisioTooLarge: 'El dibujo de Visio es demasiado grande para abrirlo.',
     recoveryFound: 'Se encontró una versión recuperada',
     recoveryFoundDetail:
@@ -193,6 +200,7 @@ const strings = defineStrings({
     errVisioLegacy:
       'ไฟล์นี้เป็นภาพวาด Visio 2003–2010 (.vsd) โปรดเปิดใน Visio บันทึกเป็น .vsdx แล้วเปิดไฟล์นั้น',
     errVisioInvalid: 'ไฟล์นี้ไม่ใช่ภาพวาด Visio หรือไฟล์เสียหาย',
+    errDrawioInvalid: "ไฟล์นี้ไม่ใช่ไดอะแกรม draw.io ที่ถูกต้องหรือเสียหาย",
     errVisioTooLarge: 'ภาพวาด Visio มีขนาดใหญ่เกินกว่าจะเปิดได้',
     recoveryFound: 'พบเวอร์ชันกู้คืนอัตโนมัติ',
     recoveryFoundDetail: 'มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึกจากครั้งก่อน ต้องการกู้คืนหรือไม่?',
@@ -218,6 +226,7 @@ const strings = defineStrings({
     errVisioLegacy:
       'Ini adalah gambar Visio 2003–2010 (.vsd). Buka di Visio, simpan sebagai .vsdx, lalu buka file tersebut.',
     errVisioInvalid: 'File ini bukan gambar Visio, atau file rusak.',
+    errDrawioInvalid: "File ini bukan diagram draw.io yang valid atau rusak.",
     errVisioTooLarge: 'Gambar Visio terlalu besar untuk dibuka.',
     recoveryFound: 'Versi pemulihan ditemukan',
     recoveryFoundDetail:
@@ -244,6 +253,7 @@ const strings = defineStrings({
     errVisioLegacy:
       'Это документ Visio 2003–2010 (.vsd). Откройте его в Visio, сохраните как .vsdx и откройте этот файл.',
     errVisioInvalid: 'Этот файл не является документом Visio или повреждён.',
+    errDrawioInvalid: "Этот файл не является допустимой диаграммой draw.io или повреждён.",
     errVisioTooLarge: 'Документ Visio слишком велик, чтобы его открыть.',
     recoveryFound: 'Найдена восстановленная версия',
     recoveryFoundDetail:
@@ -269,6 +279,7 @@ const strings = defineStrings({
     errVisioLegacy:
       'هذا رسم Visio 2003–2010 ‏(.vsd). افتحه في Visio واحفظه بتنسيق ‎.vsdx ثم افتح ذلك الملف.',
     errVisioInvalid: 'هذا الملف ليس رسم Visio أو أنه تالف.',
+    errDrawioInvalid: "هذا الملف ليس مخطط draw.io صالحًا أو أنه تالف.",
     errVisioTooLarge: 'رسم Visio كبير جدًا ولا يمكن فتحه.',
     recoveryFound: 'تم العثور على نسخة مستردة',
     recoveryFoundDetail:
@@ -295,6 +306,7 @@ const strings = defineStrings({
     errVisioLegacy:
       'Este arquivo é um desenho do Visio 2003–2010 (.vsd). Abra-o no Visio, salve-o como .vsdx e abra esse arquivo.',
     errVisioInvalid: 'Este arquivo não é um desenho do Visio ou está danificado.',
+    errDrawioInvalid: "Este arquivo não é um diagrama draw.io válido ou está corrompido.",
     errVisioTooLarge: 'O desenho do Visio é grande demais para ser aberto.',
     recoveryFound: 'Versão recuperada encontrada',
     recoveryFoundDetail:
@@ -321,6 +333,7 @@ const strings = defineStrings({
     errVisioLegacy:
       'Questo file è un disegno di Visio 2003–2010 (.vsd). Aprilo in Visio, salvalo come .vsdx e apri quel file.',
     errVisioInvalid: 'Questo file non è un disegno di Visio oppure è danneggiato.',
+    errDrawioInvalid: "Questo file non è un diagramma draw.io valido oppure è danneggiato.",
     errVisioTooLarge: 'Il disegno di Visio è troppo grande per essere aperto.',
     recoveryFound: 'Trovata versione recuperata',
     recoveryFoundDetail:
@@ -347,6 +360,7 @@ const strings = defineStrings({
     errVisioLegacy:
       'To jest rysunek programu Visio 2003–2010 (.vsd). Otwórz go w programie Visio, zapisz jako .vsdx, a następnie otwórz ten plik.',
     errVisioInvalid: 'Ten plik nie jest rysunkiem programu Visio lub jest uszkodzony.',
+    errDrawioInvalid: "Ten plik nie jest prawidłowym diagramem draw.io lub jest uszkodzony.",
     errVisioTooLarge: 'Rysunek programu Visio jest zbyt duży, aby go otworzyć.',
     recoveryFound: 'Znaleziono odzyskaną wersję',
     recoveryFoundDetail:
@@ -373,6 +387,7 @@ const strings = defineStrings({
     errVisioLegacy:
       'Toto je výkres Visia 2003–2010 (.vsd). Otevřete jej ve Visiu, uložte jako .vsdx a potom otevřete tento soubor.',
     errVisioInvalid: 'Tento soubor není výkres Visia nebo je poškozený.',
+    errDrawioInvalid: "Tento soubor není platným diagramem draw.io nebo je poškozen.",
     errVisioTooLarge: 'Výkres Visia je příliš velký a nelze jej otevřít.',
     recoveryFound: 'Nalezena obnovená verze',
     recoveryFoundDetail:
@@ -399,6 +414,7 @@ const strings = defineStrings({
     errVisioLegacy:
       'Dit is een Visio 2003–2010-tekening (.vsd). Open het bestand in Visio, sla het op als .vsdx en open dat bestand.',
     errVisioInvalid: 'Dit bestand is geen Visio-tekening of het is beschadigd.',
+    errDrawioInvalid: "Dit bestand is geen geldig draw.io-diagram of is beschadigd.",
     errVisioTooLarge: 'De Visio-tekening is te groot om te openen.',
     recoveryFound: 'Herstelde versie gevonden',
     recoveryFoundDetail:
@@ -425,6 +441,7 @@ const strings = defineStrings({
     errVisioLegacy:
       'Ini ialah lukisan Visio 2003–2010 (.vsd). Buka dalam Visio, simpan sebagai .vsdx, kemudian buka fail itu.',
     errVisioInvalid: 'Fail ini bukan lukisan Visio, atau fail telah rosak.',
+    errDrawioInvalid: "Fail ini bukan rajah draw.io yang sah atau telah rosak.",
     errVisioTooLarge: 'Lukisan Visio terlalu besar untuk dibuka.',
     recoveryFound: 'Versi pulihan ditemui',
     recoveryFoundDetail:
@@ -450,6 +467,7 @@ const strings = defineStrings({
     errVisioLegacy:
       'זהו שרטוט Visio 2003–2010 ‏(.vsd). פתחו אותו ב-Visio, שמרו אותו כ-‎.vsdx ואז פתחו את הקובץ הזה.',
     errVisioInvalid: 'הקובץ אינו שרטוט Visio או שהוא פגום.',
+    errDrawioInvalid: "קובץ זה אינו תרשים draw.io תקין או שהוא פגום.",
     errVisioTooLarge: 'שרטוט ה-Visio גדול מדי לפתיחה.',
     recoveryFound: 'נמצאה גרסה משוחזרת',
     recoveryFoundDetail: 'קיימים שינויים שלא נשמרו מהפעלה הקודמת. לשחזר את הגרסה שנשמרה אוטומטית?',
@@ -475,6 +493,7 @@ const strings = defineStrings({
     errVisioLegacy:
       'यह Visio 2003–2010 ड्रॉइंग (.vsd) है। इसे Visio में खोलें, .vsdx के रूप में सहेजें, फिर वह फ़ाइल खोलें।',
     errVisioInvalid: 'यह फ़ाइल Visio ड्रॉइंग नहीं है, या क्षतिग्रस्त है।',
+    errDrawioInvalid: "यह फ़ाइल मान्य draw.io आरेख नहीं है या क्षतिग्रस्त है।",
     errVisioTooLarge: 'Visio ड्रॉइंग खोलने के लिए बहुत बड़ी है।',
     recoveryFound: 'पुनर्प्राप्त संस्करण मिला',
     recoveryFoundDetail:
@@ -500,6 +519,7 @@ const strings = defineStrings({
     errVisioLegacy:
       '這是 Visio 2003–2010 繪圖（.vsd）。請在 Visio 中將其另存為 .vsdx，然後開啟該檔案。',
     errVisioInvalid: '此檔案不是 Visio 繪圖，或已損毀。',
+    errDrawioInvalid: "此檔案不是有效的 draw.io 圖表，或已損毀。",
     errVisioTooLarge: 'Visio 繪圖過大，無法開啟。',
     recoveryFound: '發現自動復原版本',
     recoveryFoundDetail: '上次工作階段有未儲存的變更。要復原自動儲存的版本嗎?',
@@ -524,6 +544,7 @@ const strings = defineStrings({
     errVisioLegacy:
       'Đây là bản vẽ Visio 2003–2010 (.vsd). Hãy mở trong Visio, lưu thành .vsdx rồi mở tệp đó.',
     errVisioInvalid: 'Tệp này không phải bản vẽ Visio hoặc đã bị hỏng.',
+    errDrawioInvalid: "Tệp này không phải sơ đồ draw.io hợp lệ hoặc đã bị hỏng.",
     errVisioTooLarge: 'Bản vẽ Visio quá lớn nên không thể mở.',
     recoveryFound: 'Tìm thấy phiên bản khôi phục',
     recoveryFoundDetail:

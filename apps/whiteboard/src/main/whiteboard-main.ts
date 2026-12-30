@@ -362,7 +362,7 @@ async function importDrawio(session: Session, path: string): Promise<void> {
   const { bytes } = await readWhole(path, MAX_DIAGRAM_BYTES, 'errFileSize')
   const source = new TextDecoder('utf-8').decode(bytes)
   const shapes = await importDiagram(source, { x: 80, y: 80 }, randomUUID)
-  if (!shapes?.length) throw new Error(tm('errVisioInvalid'))
+  if (!shapes?.length) throw new Error(tm('errDrawioInvalid'))
   const title = basename(path, extname(path))
   const board = blankBoard(title, randomUUID)
   board.pages[0] = { ...board.pages[0], shapes }
