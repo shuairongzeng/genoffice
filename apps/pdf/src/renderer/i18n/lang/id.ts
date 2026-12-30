@@ -1,6 +1,7 @@
 import { certSignStringsFor } from '../cert-sign-strings'
 import { fillFormStringsFor } from '../fill-form-strings'
 import { protectStringsFor } from '../protect-strings'
+import { printStringsFor } from '../print-strings'
 import { redactFindStringsFor } from '../redact-find-strings'
 
 export const id = {
@@ -8,6 +9,7 @@ export const id = {
   ...certSignStringsFor('id'),
   ...protectStringsFor('id'),
   ...redactFindStringsFor('id'),
+  ...printStringsFor('id'),
   ribbonTabHome: 'Beranda',
   ribbonTabAnnotate: 'Anotasi',
   ribbonTabEdit: 'Edit',
@@ -58,6 +60,7 @@ export const id = {
   textEditNoMatch: 'Teks ini tidak dapat diedit: tidak dapat ditemukan di dalam dokumen',
   textBlockOverflow:
     'Paragraf yang diedit tidak lagi muat: baris berlebih akan menutupi konten di bawahnya. Persingkat teks atau tekan Esc untuk membatalkan perubahan',
+  textBlockOverlaps:       'Teks yang diedit kini menimpa konten di bawahnya. Pindahkan atau lebarkan kotak agar tidak bertumpuk, atau urungkan editan',
   textEditSkipped: 'Beberapa suntingan teks di halaman {pages} tidak dapat diterapkan dan dilewati',
   removeMarkup: 'Klik untuk memilih markah ini',
   deleteAnnotation: 'Hapus markah',

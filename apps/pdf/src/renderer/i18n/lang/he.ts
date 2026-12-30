@@ -1,6 +1,7 @@
 import { certSignStringsFor } from '../cert-sign-strings'
 import { fillFormStringsFor } from '../fill-form-strings'
 import { protectStringsFor } from '../protect-strings'
+import { printStringsFor } from '../print-strings'
 import { redactFindStringsFor } from '../redact-find-strings'
 
 export const he = {
@@ -8,6 +9,7 @@ export const he = {
   ...certSignStringsFor('he'),
   ...protectStringsFor('he'),
   ...redactFindStringsFor('he'),
+  ...printStringsFor('he'),
   ribbonTabHome: 'בית',
   ribbonTabAnnotate: 'הערות',
   ribbonTabEdit: 'עריכה',
@@ -58,6 +60,7 @@ export const he = {
   textEditNoMatch: 'לא ניתן לערוך טקסט זה: לא ניתן היה לאתר אותו במסמך',
   textBlockOverflow:
     'הפסקה שנערכה כבר אינה נכנסת: השורות העודפות יכסו את התוכן שמתחת. קצרו את הטקסט או הקישו Esc לביטול השינוי',
+  textBlockOverlaps:       'הטקסט הערוך חופף כעת לתוכן שמתחתיו. העבירו או הרחיבו תיבה כדי להפריד, או בטלו את העריכה',
   textEditSkipped: 'חלק מעריכות הטקסט בעמוד {pages} לא הוחלו ודולגו',
   removeMarkup: 'לחצו לבחירת הסימון הזה',
   deleteAnnotation: 'מחיקת הסימון',

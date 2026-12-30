@@ -1,6 +1,7 @@
 import { certSignStringsFor } from '../cert-sign-strings'
 import { fillFormStringsFor } from '../fill-form-strings'
 import { protectStringsFor } from '../protect-strings'
+import { printStringsFor } from '../print-strings'
 import { redactFindStringsFor } from '../redact-find-strings'
 
 export const ja = {
@@ -8,6 +9,7 @@ export const ja = {
   ...certSignStringsFor('ja'),
   ...protectStringsFor('ja'),
   ...redactFindStringsFor('ja'),
+  ...printStringsFor('ja'),
   ribbonTabHome: 'ホーム',
   ribbonTabAnnotate: '注釈',
   ribbonTabEdit: '編集',
@@ -58,6 +60,7 @@ export const ja = {
   textEditNoMatch: 'このテキストは編集できません：文書内で該当箇所を特定できませんでした',
   textBlockOverflow:
     '編集後の段落が収まりません：あふれた行が下の内容に重なってしまいます。文字を短くするか、Esc で変更を破棄してください',
+  textBlockOverlaps:       '編集したテキストが下の内容に重なっています。ボックスを移動するか幅を広げて重なりを解消するか、編集を取り消してください',
   textEditSkipped: 'ページ {pages} の一部のテキスト編集は適用できず、スキップされました',
   removeMarkup: 'クリックでこの注釈を選択',
   deleteAnnotation: '注釈を削除',

@@ -1,3 +1,4 @@
+import { inlineDrawingRun } from './inline-drawing-run'
 import { citationRuns } from './citations'
 import {
   mergePPrFormat,
@@ -68,6 +69,9 @@ import {
   type AutoSpace,
   type EffectivePPr,
   type EffectiveRPr,
+  effectiveCellBorders,
+  effectiveCellFill,
+  rawPPrOf,
 } from '@genoffice/docx-engine'
 import { t } from '../i18n/locale'
 import { defaultNoteNumFmt } from '../note-format'
@@ -549,6 +553,10 @@ function blockToPmNode(
           previewText: block.previewText ?? '',
           imageDataUrl: block.imageDataUrl ?? null,
           imageVector: pictureVectorAttr(block.imageDataUrl, block.imageVectorUrl),
+          imageDrawingRun:
+            block.type === 'image' && !block.imageWrap && block.originalXml
+              ? inlineDrawingRun(block.originalXml)
+              : null,
           oleProgId: block.oleProgId ?? null,
           imageWidthPx: block.imageWidthPx ?? null,
           imageHeightPx: block.imageHeightPx ?? null,
@@ -650,8 +658,9 @@ export function collapsedCellBw(
   index: number,
 ): { l?: number; r?: number } | null {
   const cell = row[index]
-  const l = collapsedEdgePx(cell.borders?.left, row[index - 1]?.borders?.right)
-  const r = collapsedEdgePx(cell.borders?.right, row[index + 1]?.borders?.left)
+  const own = effectiveCellBorders(cell)
+  const l = collapsedEdgePx(own?.left, effectiveCellBorders(row[index - 1] ?? {})?.right)
+  const r = collapsedEdgePx(own?.right, effectiveCellBorders(row[index + 1] ?? {})?.left)
   if (l === undefined && r === undefined) return null
   return { ...(l !== undefined ? { l } : {}), ...(r !== undefined ? { r } : {}) }
 }
@@ -668,9 +677,10 @@ export function cellClipTwips(
   // the bottom margin sits below the declared height (rowHeightCss), the top one inside
   const padTop = cell.cellMarTwips?.top ?? model.cellMarTwips?.top ?? 0
   // collapsed borders straddle the row edges: half of each eats into the row height
-  const bTop = cell.borders?.top ?? (rowIndex === 0 ? model.borders?.top : model.borders?.insideH)
+  const lines = effectiveCellBorders(cell)
+  const bTop = lines?.top ?? (rowIndex === 0 ? model.borders?.top : model.borders?.insideH)
   const bBottom =
-    cell.borders?.bottom ??
+    lines?.bottom ??
     (rowIndex === model.rows.length - 1 ? model.borders?.bottom : model.borders?.insideH)
   const borderTwips = Math.round(((cellBorderPx(bTop) + cellBorderPx(bBottom)) / 2) * 15)
   return Math.max(0, h - padTop - borderTwips)
@@ -774,7 +784,8 @@ export function tableModelToPmNode(
     ? model.colWidthsTwips.map((width) => Math.max(1, Math.round(width / 15)))
     : model.colWidthsPct?.map((width) => Math.max(24, Math.round(width * 6.24)))
   const hasHeaderRow =
-    model.rows.length > 1 && model.rows[0].every((cell) => cell.bold || cell.fill !== undefined)
+    model.rows.length > 1 &&
+    model.rows[0].every((cell) => cell.bold || effectiveCellFill(cell) !== undefined)
   // w:tblpPr tables taller than any single page cannot float: Word flows/splits
   // them across pages, while the zero-flow-height float model collapses the
   // whole document to one page (137-row glossary, LO batch2 sample 0219).
@@ -836,6 +847,7 @@ export function tableModelToPmNode(
       tblFill: model.fill ?? null,
       cellMarEdited: false,
       borders: model.borders ?? null,
+      bordersFromStyle: model.bordersFromStyle ?? false,
       tblAlign: model.align ?? null,
       tblFloat,
       tblFloatSource,
@@ -933,6 +945,8 @@ export function tableModelToPmNode(
               widthPct: cell.widthPct ?? false,
               tcPrEdited: false,
               fill: cell.fill ?? null,
+              styleFill: cell.styleFill ?? null,
+              styleBorders: cell.styleBorders ?? null,
               color: cell.styleColor ?? null,
               bold: cell.styleBold ?? false,
               align: cell.align ?? null,
@@ -1528,6 +1542,12 @@ export function pmTableToModel(table: PmNode): TableModel {
       : {}),
     ...(tablePropsEdited('tblFloatEdited')
       ? { floatSide, ...(floatPosition ? { floatPos: floatPosition } : {}) }
+      : {}),
+    // lines the table has from its style are not its own: the save writes none, and an
+    // empty set removes any w:tblBorders it had before the style was applied
+    ...(table.attrs?.bordersFromStyle === true ||
+    (table.attrs?.borders && Object.keys(table.attrs.borders as object).length === 0)
+      ? { borders: {} }
       : {}),
     ...(tablePropsEdited('tblLookEdited') && table.attrs?.tblLook
       ? { tableLook: table.attrs.tblLook as NonNullable<TableModel['tableLook']> }
@@ -3489,6 +3509,17 @@ function applyRawPPr(generated: GeneratedBlock, original: Block): void {
     (original.level ?? null) === (generated.level ?? null) &&
     (original.styleId ?? null) === (generated.styleId ?? null) &&
     JSON.stringify(original.list ?? null) === JSON.stringify(generated.list ?? null)
+  // the paragraph a picture was dragged out of (pictureIntoLine): an empty
+  // paragraph with the picture paragraph's own properties, as Word leaves it
+  if (
+    original.type === 'image' &&
+    generated.type === 'paragraph' &&
+    !(generated.runs ?? []).some((r) => r.text || r.image)
+  ) {
+    const pPr = original.originalXml ? rawPPrOf(original.originalXml) : undefined
+    if (pPr) generated.rawPPr = pPr
+    return
+  }
   if (original.rawPPr === undefined) {
     // a pPr-less paragraph laid out with the Normal style's character-unit
     // indents: an indent edit must also write their cancel attributes

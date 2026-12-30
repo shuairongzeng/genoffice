@@ -1,6 +1,7 @@
 import { certSignStringsFor } from '../cert-sign-strings'
 import { fillFormStringsFor } from '../fill-form-strings'
 import { protectStringsFor } from '../protect-strings'
+import { printStringsFor } from '../print-strings'
 import { redactFindStringsFor } from '../redact-find-strings'
 
 export const ko = {
@@ -8,6 +9,7 @@ export const ko = {
   ...certSignStringsFor('ko'),
   ...protectStringsFor('ko'),
   ...redactFindStringsFor('ko'),
+  ...printStringsFor('ko'),
   ribbonTabHome: '홈',
   ribbonTabAnnotate: '주석',
   ribbonTabEdit: '편집',
@@ -58,6 +60,7 @@ export const ko = {
   textEditNoMatch: '이 텍스트는 편집할 수 없습니다: 문서에서 해당 텍스트를 찾지 못했습니다',
   textBlockOverflow:
     '편집한 단락이 공간에 들어가지 않습니다: 넘친 줄이 아래 내용을 덮게 됩니다. 텍스트를 줄이거나 Esc 키로 변경을 취소하세요',
+  textBlockOverlaps:       '편집한 텍스트가 아래 내용 위로 겹칩니다. 상자를 옮기거나 넓혀 겹침을 없애거나 편집을 실행 취소하세요',
   textEditSkipped: '{pages}페이지의 일부 텍스트 수정을 적용할 수 없어 건너뛰었습니다',
   removeMarkup: '클릭하여 이 주석 선택',
   deleteAnnotation: '주석 삭제',

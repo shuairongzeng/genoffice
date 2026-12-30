@@ -1,6 +1,7 @@
 import { certSignStringsFor } from '../cert-sign-strings'
 import { fillFormStringsFor } from '../fill-form-strings'
 import { protectStringsFor } from '../protect-strings'
+import { printStringsFor } from '../print-strings'
 import { redactFindStringsFor } from '../redact-find-strings'
 
 export const ru = {
@@ -8,6 +9,7 @@ export const ru = {
   ...certSignStringsFor('ru'),
   ...protectStringsFor('ru'),
   ...redactFindStringsFor('ru'),
+  ...printStringsFor('ru'),
   ribbonTabHome: 'Главная',
   ribbonTabAnnotate: 'Аннотирование',
   ribbonTabEdit: 'Правка',
@@ -58,6 +60,7 @@ export const ru = {
   textEditNoMatch: 'Этот текст нельзя отредактировать: не удалось найти его в документе',
   textBlockOverflow:
     'Отредактированный абзац больше не помещается: лишние строки закроют содержимое ниже. Сократите текст или нажмите Esc, чтобы отменить изменение',
+  textBlockOverlaps:       'Изменённый текст теперь заходит на содержимое ниже. Переместите или расширьте блок, чтобы убрать наложение, или отмените правку',
   textEditSkipped:
     'Некоторые правки текста на странице {pages} не удалось применить, они были пропущены',
   removeMarkup: 'Нажмите, чтобы выбрать эту пометку',

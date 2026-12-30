@@ -1,6 +1,7 @@
 import { certSignStringsFor } from '../cert-sign-strings'
 import { fillFormStringsFor } from '../fill-form-strings'
 import { protectStringsFor } from '../protect-strings'
+import { printStringsFor } from '../print-strings'
 import { redactFindStringsFor } from '../redact-find-strings'
 
 export const zhTW = {
@@ -8,6 +9,7 @@ export const zhTW = {
   ...certSignStringsFor('zh-TW'),
   ...protectStringsFor('zh-TW'),
   ...redactFindStringsFor('zh-TW'),
+  ...printStringsFor('zh-TW'),
   ribbonTabHome: '常用',
   ribbonTabAnnotate: '註解',
   ribbonTabEdit: '編輯',
@@ -57,6 +59,7 @@ export const zhTW = {
     '第 {pages} 頁的修改未能完整寫回，已取消儲存以保護原檔；請復原該頁的相關修改後重試',
   textEditNoMatch: '無法編輯這段文字：未能在文件中定位到對應的文字',
   textBlockOverflow: '編輯後的段落放不下：多出的文字會蓋住下方內容。請縮短文字，或按 Esc 放棄修改',
+  textBlockOverlaps:       '編輯後的文字已延伸到下方內容之上。可移動或加寬文字方塊以避開，或復原此次編輯',
   textEditSkipped: '第 {pages} 頁的部分文字修改無法套用，已略過',
   removeMarkup: '點一下選取此標註',
   deleteAnnotation: '刪除標註',

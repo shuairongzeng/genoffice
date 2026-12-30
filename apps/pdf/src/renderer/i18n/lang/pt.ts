@@ -1,6 +1,7 @@
 import { certSignStringsFor } from '../cert-sign-strings'
 import { fillFormStringsFor } from '../fill-form-strings'
 import { protectStringsFor } from '../protect-strings'
+import { printStringsFor } from '../print-strings'
 import { redactFindStringsFor } from '../redact-find-strings'
 
 export const pt = {
@@ -8,6 +9,7 @@ export const pt = {
   ...certSignStringsFor('pt'),
   ...protectStringsFor('pt'),
   ...redactFindStringsFor('pt'),
+  ...printStringsFor('pt'),
   ribbonTabHome: 'Página Inicial',
   ribbonTabAnnotate: 'Anotar',
   ribbonTabEdit: 'Editar',
@@ -58,6 +60,7 @@ export const pt = {
   textEditNoMatch: 'Este texto não pode ser editado: não foi possível localizá-lo no documento',
   textBlockOverflow:
     'O parágrafo editado não cabe mais: as linhas excedentes cobririam o conteúdo abaixo. Encurte o texto ou pressione Esc para descartar a alteração',
+  textBlockOverlaps:       'O texto editado agora se sobrepõe ao conteúdo abaixo. Mova ou alargue uma caixa para desfazer a sobreposição, ou desfaça a edição',
   textEditSkipped:
     'Algumas edições de texto na página {pages} não puderam ser aplicadas e foram ignoradas',
   removeMarkup: 'Clique para selecionar esta anotação',

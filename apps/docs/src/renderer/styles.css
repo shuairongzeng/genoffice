@@ -3081,6 +3081,47 @@ th[data-rev-fmt] {
   content: '\2193';
 }
 
+/* non-breaking space mark (genspark-ai/genoffice#2809): Word's ° over the
+   character (formatting-marks.ts decorates it only while marks are on), out of
+   flow so the space keeps its width */
+.show-marks .doc-page .doc-fmt-nbsp {
+  position: relative;
+}
+
+.show-marks .doc-page .doc-fmt-nbsp::after {
+  content: '\00B0';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+  color: var(--docs-paper-mark);
+  opacity: 0.55;
+  font-size: 0.85em;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* tab mark (genspark-ai/genoffice#2809): Word's arrow at the start of each tab's
+   gap. Drawn over the gap, out of flow, so the tab keeps its advance and the
+   line its height; ::before belongs to the tab's leader and wrap break. */
+.show-marks .doc-page .doc-tab {
+  position: relative;
+}
+
+.show-marks .doc-page .doc-tab::after {
+  content: '\2192';
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: var(--docs-paper-mark);
+  opacity: 0.55;
+  font-size: 0.85em;
+  text-indent: 0;
+  white-space: pre;
+  pointer-events: none;
+  user-select: none;
+}
+
 .doc-fmt-chip {
   display: inline-flex;
   align-items: center;
@@ -6757,9 +6798,48 @@ th[data-rev-fmt] {
   display: none;
 }
 
-/* pictures drag-move from anywhere on their body (Word parity) */
+/* floating pictures drag-move from anywhere on their body (Word parity); an
+   in-line picture moves like a character, under the plain arrow */
 .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   cursor: grab;
+}
+
+.doc-protected[data-doc-protected='image']:not([class*='img-wrap-']):not(.doc-img-float)
+  .doc-img-wrap {
+  cursor: default;
+}
+
+/* where a dragged in-line picture goes: an insertion bar between blocks */
+.doc-inline-move-bar {
+  position: fixed;
+  z-index: 1000;
+  height: 2px;
+  background: var(--word-blue);
+  pointer-events: none;
+}
+
+/* over a line of text: a solid insertion cursor twice the caret's width, as in Word */
+.doc-inline-move-caret {
+  width: 2px;
+}
+
+/* the dragged in-line picture's faded copy under the pointer */
+.doc-inline-move-ghost {
+  position: fixed;
+  z-index: 999;
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+body.docs-inline-pic-moving,
+body.docs-inline-pic-moving * {
+  cursor: default !important;
+}
+
+/* Option-drag (Ctrl on Windows) drops a copy */
+body.docs-inline-pic-copy,
+body.docs-inline-pic-copy * {
+  cursor: copy !important;
 }
 
 body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
@@ -12484,6 +12564,12 @@ body.docs-crop-active
     visibility: hidden !important;
   }
 
+  /* the tab and non-breaking space marks are out of flow, so they can go entirely */
+  .doc-fmt-nbsp::after,
+  .doc-tab::after {
+    display: none !important;
+  }
+
   /* content-control chrome: Word prints the content only, no box or alias tag */
   .has-sdt {
     outline: none !important;
@@ -16106,12 +16192,155 @@ tr > .page-gap-cut {
 }
 
 .selection-pane .selection-pane-text,
-.citations-pane .selection-pane-text {
+.citations-pane .selection-pane-text,
+.zotero-library-pane .selection-pane-text,
+.zotero-quick-cite .selection-pane-text {
   color: var(--text-dim);
   font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Zotero: the library pane beside the document and the Quick Cite bar over it */
+.zotero-library-pane .selection-pane-row,
+.zotero-quick-cite .selection-pane-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-6);
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.zotero-library-pane .selection-pane-row:hover:not(:disabled),
+.zotero-quick-cite .selection-pane-row.active {
+  background: var(--hover);
+}
+
+.zotero-library-pane .selection-pane-row.active,
+.zotero-quick-cite .selection-pane-row.picked {
+  background: var(--accent-soft);
+}
+
+.zotero-item-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.zotero-library-pane .comments-pane-list {
+  flex: 1;
+  gap: 2px;
+}
+
+.zotero-library-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.zotero-library-controls select,
+.zotero-library-controls input {
+  width: 100%;
+  min-width: 0;
+  font-size: 12.5px;
+}
+
+.zotero-library-more {
+  margin: 6px 4px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-6);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.zotero-library-more:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.zotero-library-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.zotero-quick-cite {
+  position: fixed;
+  top: 132px;
+  left: 50%;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  width: min(560px, calc(100vw - 48px));
+  max-height: min(420px, calc(100vh - 180px));
+  transform: translateX(-50%);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-8);
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
+  overflow: hidden;
+}
+
+.zotero-quick-cite-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.zotero-quick-cite-bar input {
+  flex: 1;
+  min-width: 160px;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.zotero-quick-cite-chip {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--radius-12);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.zotero-quick-cite-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  overflow-y: auto;
+}
+
+.zotero-quick-cite-message,
+.zotero-quick-cite-hint {
+  padding: 8px 12px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.zotero-quick-cite-hint {
+  border-top: 1px solid var(--border);
 }
 
 .tco-dialog.symbol-dialog {
@@ -18635,4 +18864,231 @@ img.doc-inline-img.doc-multi-selected,
 
 .modal-customize-keyboard .ck-reset {
   margin-inline-end: auto;
+}
+
+/* ---- Table Design (Word's layout): style gallery, pen pickers, Border Painter ---- */
+.table-style-options .table-option-toggle.active {
+  border-color: transparent;
+  background: transparent;
+}
+
+/* anchors its ▾ panel like .rb-split-wrap does (the panel is fixed, so the ribbon's scroll clip does not cut it) */
+.tbl-gallery {
+  anchor-name: --rb-drop-wrap;
+  anchor-scope: --rb-drop-wrap;
+  display: flex;
+  align-items: stretch;
+  align-self: center;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.tbl-gallery-strip {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+}
+
+.tbl-thumb {
+  display: flex;
+  padding: 3px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+
+.tbl-thumb:hover {
+  border-color: var(--border-strong);
+}
+
+.tbl-thumb.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.tbl-thumb-svg {
+  display: block;
+  box-shadow: var(--docs-shadow-chip);
+}
+
+.tbl-gallery-nav {
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+}
+
+.tbl-gallery-step {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.tbl-gallery-step + .tbl-gallery-step {
+  border-top: 1px solid var(--border);
+}
+
+.tbl-gallery-step:hover:not(:disabled),
+.tbl-gallery-step.active {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.tbl-gallery-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.tbl-gallery-up {
+  display: flex;
+  transform: rotate(180deg);
+}
+
+.tbl-gallery-panel {
+  position: fixed;
+  position-anchor: --rb-drop-wrap;
+  top: calc(anchor(bottom) + 4px);
+  left: anchor(left);
+  position-try-fallbacks: flip-inline;
+  position-visibility: anchors-visible;
+  z-index: 60;
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(520px, calc(100vh - 160px));
+  overflow-y: auto;
+  padding: 6px 8px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
+}
+
+.tbl-gallery-heading {
+  margin: 6px 2px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.tbl-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(7, auto);
+  justify-content: start;
+  gap: 2px;
+}
+
+.tbl-gallery-sep {
+  height: 1px;
+  margin: 6px 0;
+  background: var(--border);
+}
+
+.tbl-gallery-clear {
+  width: 100%;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tbl-gallery-clear:hover {
+  background: var(--hover);
+}
+
+.tbl-pen-opts {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+}
+
+.tbl-pen-pick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 132px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.tbl-pen-pick .tbl-line-sample {
+  flex: 1;
+}
+
+.tbl-pen-pick:hover,
+.tbl-pen-pick.active {
+  border-color: var(--border-strong);
+  background: var(--hover);
+}
+
+.tbl-pen-weight {
+  min-width: 34px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.tbl-pen-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tbl-pen-panel {
+  position: fixed;
+  position-anchor: --rb-drop-wrap;
+  top: calc(anchor(bottom) + 4px);
+  left: anchor(left);
+  position-try-fallbacks: flip-inline;
+  position-visibility: anchors-visible;
+  z-index: 60;
+  padding: 6px 8px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
+}
+
+.tbl-pen-row {
+  display: flex;
+  gap: 2px;
+}
+
+.tbl-pen-swatch {
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--docs-paper);
+  cursor: pointer;
+}
+
+.tbl-pen-swatch:hover,
+.tbl-pen-swatch:focus-visible {
+  border-color: var(--accent);
+}
+
+.table-border-painting,
+.table-border-painting td,
+.table-border-painting th {
+  cursor: crosshair;
 }

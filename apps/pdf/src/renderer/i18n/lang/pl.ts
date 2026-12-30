@@ -1,6 +1,7 @@
 import { certSignStringsFor } from '../cert-sign-strings'
 import { fillFormStringsFor } from '../fill-form-strings'
 import { protectStringsFor } from '../protect-strings'
+import { printStringsFor } from '../print-strings'
 import { redactFindStringsFor } from '../redact-find-strings'
 
 export const pl = {
@@ -8,6 +9,7 @@ export const pl = {
   ...certSignStringsFor('pl'),
   ...protectStringsFor('pl'),
   ...redactFindStringsFor('pl'),
+  ...printStringsFor('pl'),
   ribbonTabHome: 'Narzędzia główne',
   ribbonTabAnnotate: 'Adnotacje',
   ribbonTabEdit: 'Edycja',
@@ -58,6 +60,7 @@ export const pl = {
   textEditNoMatch: 'Nie można edytować tego tekstu: nie udało się go zlokalizować w dokumencie',
   textBlockOverflow:
     'Zmieniony akapit już się nie mieści: nadmiarowe wiersze zakryłyby treść poniżej. Skróć tekst lub naciśnij Esc, aby odrzucić zmianę',
+  textBlockOverlaps:       'Edytowany tekst nachodzi teraz na treść poniżej. Przesuń lub poszerz pole, aby to usunąć, albo cofnij edycję',
   textEditSkipped:
     'Niektórych zmian tekstu na stronie {pages} nie udało się zastosować i zostały pominięte',
   removeMarkup: 'Kliknij, aby zaznaczyć tę adnotację',

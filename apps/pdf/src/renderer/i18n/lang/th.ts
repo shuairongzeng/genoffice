@@ -1,6 +1,7 @@
 import { certSignStringsFor } from '../cert-sign-strings'
 import { fillFormStringsFor } from '../fill-form-strings'
 import { protectStringsFor } from '../protect-strings'
+import { printStringsFor } from '../print-strings'
 import { redactFindStringsFor } from '../redact-find-strings'
 
 export const th = {
@@ -8,6 +9,7 @@ export const th = {
   ...certSignStringsFor('th'),
   ...protectStringsFor('th'),
   ...redactFindStringsFor('th'),
+  ...printStringsFor('th'),
   ribbonTabHome: 'หน้าแรก',
   ribbonTabAnnotate: 'คำอธิบายประกอบ',
   ribbonTabEdit: 'แก้ไข',
@@ -58,6 +60,7 @@ export const th = {
   textEditNoMatch: 'ไม่สามารถแก้ไขข้อความนี้ได้: ไม่พบข้อความดังกล่าวในเอกสาร',
   textBlockOverflow:
     'ย่อหน้าที่แก้ไขมีขนาดเกินพื้นที่เดิม: บรรทัดที่เกินจะทับเนื้อหาด้านล่าง โปรดย่อข้อความหรือกด Esc เพื่อยกเลิกการแก้ไข',
+  textBlockOverlaps:       'ข้อความที่แก้ไขทับเนื้อหาด้านล่างแล้ว ย้ายหรือขยายกล่องเพื่อแยกออก หรือเลิกทำการแก้ไข',
   textEditSkipped: 'การแก้ไขข้อความบางส่วนในหน้า {pages} ไม่สามารถนำไปใช้ได้และถูกข้าม',
   removeMarkup: 'คลิกเพื่อเลือกคำอธิบายประกอบนี้',
   deleteAnnotation: 'ลบคำอธิบายประกอบ',

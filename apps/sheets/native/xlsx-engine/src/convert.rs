@@ -11,7 +11,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::Read;
+use std::io::{Cursor, Read, Write};
 use std::path::Path;
 
 use calamine::{Data, Dimensions, Reader, Sheets, open_workbook_auto};
@@ -19,7 +19,8 @@ use calamine::{Data, Dimensions, Reader, Sheets, open_workbook_auto};
 use crate::SidecarError;
 use crate::escher::{self, Blip, BlipKind};
 use crate::spreadsheetml;
-use crate::xls_biff::{self, XlsSheetBinary};
+use crate::xls_biff::{self, XlsBinary, XlsSheetBinary};
+use crate::xls_crypt::{self, Unlock};
 use crate::xls_styles::XlsStyles;
 use crate::xlsx_package::{
     STYLES_XML, SheetArt, SheetSpec, cell_reference, escape_xml, iso_serial, worksheet_document,
@@ -74,8 +75,60 @@ fn unreadable_container_hint(source: &Path) -> Option<String> {
     ))
 }
 
-pub fn convert_to_xlsx(source: &Path, target: &Path) -> Result<ConvertResult, SidecarError> {
-    let mut workbook = match open_workbook_auto(source) {
+/// What a workbook encrypted with a password of its owner's choosing reports
+/// without it. Seen only where nobody asks for the password, as in a merge.
+const OPEN_PASSWORD_MESSAGE: &str = "This workbook is encrypted and needs a password to open. \
+     Save it without the open password and try again.";
+
+/// The `/Workbook` (or `/Book`) stream of an OLE2 `.xls` if it carries a
+/// FILEPASS record, else `None`.
+fn encrypted_stream(source: &Path) -> Option<Vec<u8>> {
+    let mut container = cfb::CompoundFile::open(File::open(source).ok()?).ok()?;
+    let mut stream = ["/Workbook", "/Book"]
+        .into_iter()
+        .find_map(|name| container.open_stream(name).ok())?;
+    let mut data = Vec::new();
+    stream.read_to_end(&mut data).ok()?;
+    if !xls_crypt::has_filepass(&data) {
+        return None;
+    }
+    Some(data)
+}
+
+/// Wraps a decrypted BIFF stream in a minimal in-memory OLE2 container so
+/// calamine can open it without writing plaintext to disk.
+fn open_unlocked(stream: &[u8]) -> Result<Sheets<Cursor<Vec<u8>>>, calamine::Error> {
+    let mut container = cfb::CompoundFile::create(Cursor::new(Vec::new()))?;
+    let mut entry = container.create_stream("/Workbook")?;
+    entry.write_all(stream)?;
+    drop(entry);
+    let mut inner = container.into_inner();
+    inner.set_position(0);
+    Ok(Sheets::Xls(calamine::Xls::new(inner)?))
+}
+
+/// `password` opens an .xls that is encrypted with a password of its owner's
+/// choosing. The converted file is not encrypted.
+pub fn convert_to_xlsx(
+    source: &Path,
+    target: &Path,
+    password: Option<&str>,
+) -> Result<ConvertResult, SidecarError> {
+    if let Some(mut stream) = encrypted_stream(source) {
+        if xls_crypt::unlock(&mut stream) == Unlock::Locked {
+            let Some(password) = password else {
+                return Err(SidecarError::Password(OPEN_PASSWORD_MESSAGE));
+            };
+            if xls_crypt::unlock_with(&mut stream, password) == Unlock::Locked {
+                return Err(SidecarError::Password("The password is incorrect."));
+            }
+        }
+        let workbook = open_unlocked(&stream)
+            .map_err(|error| SidecarError::Workbook(format!("Unable to read the workbook: {error}")))?;
+        let binary = Some(xls_biff::walk(&stream));
+        return convert_workbook(workbook, binary, target);
+    }
+    let workbook = match open_workbook_auto(source) {
         Ok(workbook) => workbook,
         Err(error) => {
             // Excel opens an XML spreadsheet saved under a legacy name by
@@ -94,13 +147,21 @@ pub fn convert_to_xlsx(source: &Path, target: &Path) -> Result<ConvertResult, Si
             ));
         }
     };
+    // The binary layer only exists for real .xls containers; ODF and XML
+    // spreadsheets convert without it.
+    let binary = xls_biff::read_xls_binary(source);
+    convert_workbook(workbook, binary, target)
+}
+
+fn convert_workbook<R: std::io::Read + std::io::Seek>(
+    mut workbook: Sheets<R>,
+    binary: Option<XlsBinary>,
+    target: &Path,
+) -> Result<ConvertResult, SidecarError> {
     let names: Vec<String> = workbook.sheet_names().to_vec();
     if names.is_empty() {
         return Err(SidecarError::Workbook("The workbook has no sheets.".into()));
     }
-    // The binary layer only exists for real .xls containers; ODF and XML
-    // spreadsheets convert without it.
-    let binary = xls_biff::read_xls_binary(source);
 
     let mut sheet_xmls: Vec<String> = Vec::new();
     let mut cells = 0usize;
@@ -599,6 +660,10 @@ mod tests {
     use zip::ZipWriter;
     use zip::write::SimpleFileOptions;
 
+    fn convert_to_xlsx(source: &Path, target: &Path) -> Result<ConvertResult, SidecarError> {
+        super::convert_to_xlsx(source, target, None)
+    }
+
     fn read_entry(path: &Path, name: &str) -> String {
         let mut archive = zip::ZipArchive::new(File::open(path).unwrap()).unwrap();
         let mut entry = archive.by_name(name).unwrap();
@@ -959,5 +1024,32 @@ mod tests {
         };
         let message = error.to_string();
         assert!(message.contains("Unable to read the workbook"), "{message}");
+    }
+
+    #[test]
+    fn password_protected_xls_requires_correct_password() {
+        let dir = tempfile::tempdir().unwrap();
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/password-to-open.xls");
+        let target = dir.path().join("unlocked.xlsx");
+        let Err(SidecarError::Password(msg_missing)) =
+            super::convert_to_xlsx(&fixture, &target, None)
+        else {
+            panic!("missing password must return SidecarError::Password");
+        };
+        assert!(msg_missing.contains("password"), "{msg_missing}");
+        assert!(!target.exists());
+
+        let Err(SidecarError::Password(msg_wrong)) =
+            super::convert_to_xlsx(&fixture, &target, Some("wrong"))
+        else {
+            panic!("wrong password must return SidecarError::Password");
+        };
+        assert!(msg_wrong.contains("incorrect"), "{msg_wrong}");
+        assert!(!target.exists());
+
+        let result = super::convert_to_xlsx(&fixture, &target, Some("sesame")).unwrap();
+        assert!(result.sheets >= 1);
+        assert!(target.exists());
     }
 }
