@@ -99,8 +99,8 @@
 .ai-cp-list {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  max-height: 220px;
+  gap: 6px;
+  max-height: 360px;
   overflow-y: auto;
 }
 
@@ -269,19 +269,27 @@
 }
 
 .ai-cp-diff-scroll {
-  max-height: 220px;
+  max-height: 240px;
   overflow: auto;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;
-  line-height: 1.45;
+  line-height: 1.5;
   padding: 4px 0;
+}
+
+.ai-cp-diff-inner {
+  min-width: 100%;
+  width: max-content;
 }
 
 .ai-cp-diff-line {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   padding-inline: 8px;
   white-space: pre;
+  min-width: 100%;
+  box-sizing: border-box;
+  border-inline-start: 2px solid transparent;
 }
 
 .ai-cp-diff-line.is-hunk {
@@ -294,15 +302,25 @@
 .ai-cp-diff-line.is-add {
   background: var(--success-bg);
   color: var(--success);
+  border-inline-start-color: var(--success);
 }
 
 .ai-cp-diff-line.is-delete {
   background: var(--danger-bg);
   color: var(--danger);
+  border-inline-start-color: var(--danger);
 }
 
 .ai-cp-diff-line.is-context {
   color: var(--text-secondary);
+}
+
+.ai-cp-diff-sign {
+  width: 10px;
+  text-align: center;
+  user-select: none;
+  flex-shrink: 0;
+  opacity: 0.85;
 }
 
 .ai-cp-line-no {

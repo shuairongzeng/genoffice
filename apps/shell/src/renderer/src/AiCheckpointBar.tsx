@@ -438,31 +438,33 @@ export function AiCheckpointBar({
                       </div>
                     ) : (
                       <div className="ai-cp-diff-scroll">
-                        {diffResult.hunks.map((hunk, hIdx) => (
-                          <div key={`${hunk.header}-${hIdx}`}>
-                            <div className="ai-cp-diff-line is-hunk">{hunk.header}</div>
-                            {hunk.lines.map((line, lIdx) => (
-                              <div
-                                key={`${hIdx}-${lIdx}`}
-                                className={`ai-cp-diff-line is-${line.kind}`}
-                              >
-                                <span className="ai-cp-line-no">
-                                  {line.oldLine ?? ''}
-                                </span>
-                                <span className="ai-cp-line-no">
-                                  {line.newLine ?? ''}
-                                </span>
-                                <span>
-                                  {line.kind === 'add' ? '+' : line.kind === 'delete' ? '-' : ' '}
-                                  {line.text}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        ))}
-                        {diffResult.stats.truncated && (
-                          <div className="ai-cp-diff-empty">{s.truncatedNotice}</div>
-                        )}
+                        <div className="ai-cp-diff-inner">
+                          {diffResult.hunks.map((hunk, hIdx) => (
+                            <div key={`${hunk.header}-${hIdx}`}>
+                              <div className="ai-cp-diff-line is-hunk">{hunk.header}</div>
+                              {hunk.lines.map((line, lIdx) => (
+                                <div
+                                  key={`${hIdx}-${lIdx}`}
+                                  className={`ai-cp-diff-line is-${line.kind}`}
+                                >
+                                  <span className="ai-cp-line-no">
+                                    {line.oldLine ?? ''}
+                                  </span>
+                                  <span className="ai-cp-line-no">
+                                    {line.newLine ?? ''}
+                                  </span>
+                                  <span className="ai-cp-diff-sign">
+                                    {line.kind === 'add' ? '+' : line.kind === 'delete' ? '-' : ' '}
+                                  </span>
+                                  <span>{line.text}</span>
+                                </div>
+                              ))}
+                            </div>
+                          ))}
+                          {diffResult.stats.truncated && (
+                            <div className="ai-cp-diff-empty">{s.truncatedNotice}</div>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>

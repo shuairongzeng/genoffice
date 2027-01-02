@@ -230,10 +230,11 @@ export function registerAiCheckpointIpc(deps: RegisterAiCheckpointIpcDeps): void
   registerHandle(AI_CHECKPOINT_CHANNELS.cancel, (event, opId: unknown) => {
     if (!deps.isTrustedSender(event.sender)) return false
     if (typeof opId === 'string' && opId.trim()) {
-      const ctrl = activeOps.get(opId.trim())
+      const key = opId.trim().slice(0, 80)
+      const ctrl = activeOps.get(key)
       if (!ctrl) return false
       ctrl.abort(new Error('Cancelled by user'))
-      activeOps.delete(opId.trim())
+      activeOps.delete(key)
       return true
     }
     let cancelled = false

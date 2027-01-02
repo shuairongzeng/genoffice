@@ -537,9 +537,21 @@ export function computeChangeStatsAndDiff(
   const bytesBefore = beforeBuf.length
   const bytesAfter = afterBuf.length
   const bytesDelta = bytesAfter - bytesBefore
-  const contextLines = Math.max(0, Math.min(10, opts?.contextLines ?? AI_CHECKPOINT_DEFAULT_CONTEXT_LINES))
-  const maxLines = Math.max(10, Math.min(5_000, opts?.maxLines ?? AI_CHECKPOINT_MAX_DIFF_LINES))
-  const maxBytes = Math.max(1_024, Math.min(2 * 1024 * 1024, opts?.maxBytes ?? AI_CHECKPOINT_MAX_DIFF_BYTES))
+  const rawCtx = opts?.contextLines
+  const contextLines =
+    typeof rawCtx === 'number' && Number.isFinite(rawCtx)
+      ? Math.max(0, Math.min(10, Math.floor(rawCtx)))
+      : AI_CHECKPOINT_DEFAULT_CONTEXT_LINES
+  const rawMaxLines = opts?.maxLines
+  const maxLines =
+    typeof rawMaxLines === 'number' && Number.isFinite(rawMaxLines)
+      ? Math.max(10, Math.min(5_000, Math.floor(rawMaxLines)))
+      : AI_CHECKPOINT_MAX_DIFF_LINES
+  const rawMaxBytes = opts?.maxBytes
+  const maxBytes =
+    typeof rawMaxBytes === 'number' && Number.isFinite(rawMaxBytes)
+      ? Math.max(1_024, Math.min(2 * 1024 * 1024, Math.floor(rawMaxBytes)))
+      : AI_CHECKPOINT_MAX_DIFF_BYTES
   const fileName = opts?.fileName ?? 'document'
 
   const beforeBin = detectBinaryFormat(beforeBuf)
@@ -726,17 +738,13 @@ export function createAiCheckpointStore(options: AiCheckpointStoreOptions): AiCh
   const blobsDir = join(storeDir, BLOBS_DIRNAME)
   const backupsDir = join(storeDir, BACKUPS_DIRNAME)
   const indexPath = join(storeDir, INDEX_FILENAME)
-  const maxCount = Math.max(1, Math.floor(options.maxCount ?? AI_CHECKPOINT_DEFAULT_MAX_COUNT))
-  const maxTotalBytes = Math.max(
-    1_024,
-    Math.floor(options.maxTotalBytes ?? AI_CHECKPOINT_DEFAULT_MAX_TOTAL_BYTES),
-  )
-  const maxFileBytes = Math.max(
-    1_024,
-    Math.min(AI_CHECKPOINT_MAX_FILE_BYTES, Math.floor(options.maxFileBytes ?? AI_CHECKPOINT_MAX_FILE_BYTES)),
-  )
-  const maxDiffLines = options.maxDiffLines ?? AI_CHECKPOINT_MAX_DIFF_LINES
-  const maxDiffBytes = options.maxDiffBytes ?? AI_CHECKPOINT_MAX_DIFF_BYTES
+  const safePosInt = (raw: number | undefined, fallback: number, min: number, max = Number.MAX_SAFE_INTEGER): number =>
+    typeof raw === 'number' && Number.isFinite(raw) ? Math.max(min, Math.min(max, Math.floor(raw))) : fallback
+  const maxCount = safePosInt(options.maxCount, AI_CHECKPOINT_DEFAULT_MAX_COUNT, 1)
+  const maxTotalBytes = safePosInt(options.maxTotalBytes, AI_CHECKPOINT_DEFAULT_MAX_TOTAL_BYTES, 1_024)
+  const maxFileBytes = safePosInt(options.maxFileBytes, AI_CHECKPOINT_MAX_FILE_BYTES, 1_024, AI_CHECKPOINT_MAX_FILE_BYTES)
+  const maxDiffLines = safePosInt(options.maxDiffLines, AI_CHECKPOINT_MAX_DIFF_LINES, 10, 5_000)
+  const maxDiffBytes = safePosInt(options.maxDiffBytes, AI_CHECKPOINT_MAX_DIFF_BYTES, 1_024, 2 * 1024 * 1024)
   const now = options.now ?? (() => Date.now())
 
   // Serialize index mutations cleanly so concurrent ops never clobber updates.
@@ -1170,7 +1178,7 @@ export function createAiCheckpointStore(options: AiCheckpointStoreOptions): AiCh
       if (!isValidCheckpointId(checkpointId)) {
         return {
           ok: false,
-          checkpointId: typeof checkpointId === 'string' ? checkpointId.slice(0, 60) : '',
+          checkpointId: typeof (checkpointId as unknown) === 'string' ? String(checkpointId).slice(0, 60) : '',
           filePath: '',
           unifiedText: '',
           hunks: [],

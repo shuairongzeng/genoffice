@@ -542,4 +542,28 @@ describe('ai-checkpoints store', () => {
     expect(r1.ok).toBe(true)
     expect(store.activeLocks()).toEqual([])
   })
+
+  it('guards NaN/Infinity/negative options in store and diff bounds safely', async () => {
+    const before = Buffer.from('alpha\nbeta\ngamma\n', 'utf8')
+    const after = Buffer.from('alpha\nBETA\ngamma\n', 'utf8')
+    const diff = computeChangeStatsAndDiff(before, after, {
+      contextLines: Number.NaN,
+      maxLines: Number.POSITIVE_INFINITY,
+      maxBytes: -500,
+    })
+    expect(diff.stats.linesAdded).toBe(1)
+    expect(diff.stats.linesRemoved).toBe(1)
+    expect(diff.hunks.length).toBe(1)
+
+    const safeStore = createAiCheckpointStore({
+      storeDir,
+      maxCount: Number.NaN,
+      maxTotalBytes: Number.NEGATIVE_INFINITY,
+      maxFileBytes: Number.POSITIVE_INFINITY,
+    })
+    const file = join(workDir, 'safe-opts.txt')
+    await writeFile(file, 'ok\n', 'utf8')
+    const snap = await safeStore.snapshot({ filePath: file })
+    expect(snap.ok).toBe(true)
+  })
 })
