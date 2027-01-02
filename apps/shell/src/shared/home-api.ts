@@ -1282,6 +1282,22 @@ export interface HomeApi {
   todosList(): Promise<TodoItem[]>
   /** persist the todo list (whole-list write-through) */
   todosSave(items: TodoItem[]): Promise<void>
+  /** Desktop Widgets 2.0: Drop Shelf staging CRUD & safe open */
+  dropShelfList?(): Promise<import('./desktop-widgets-api').DropShelfItem[]>
+  dropShelfAdd?(
+    input: import('./desktop-widgets-api').DropShelfAddInput,
+  ): Promise<import('./desktop-widgets-api').DropShelfAddResult>
+  dropShelfRemove?(id: string): Promise<import('./desktop-widgets-api').DropShelfActionResult>
+  dropShelfClear?(
+    opts?: import('./desktop-widgets-api').DropShelfClearOptions,
+  ): Promise<import('./desktop-widgets-api').DropShelfActionResult>
+  dropShelfOpen?(id: string): Promise<import('./desktop-widgets-api').DropShelfOpenResult>
+  /** Desktop Widgets 2.0: Quick Workflow Tiles list/run/cancel */
+  workflowsList?(): Promise<import('./desktop-widgets-api').QuickWorkflowSummary[]>
+  workflowsRun?(recipeId: string): Promise<import('./desktop-widgets-api').QuickWorkflowRunResult>
+  workflowsCancel?(
+    recipeId?: string,
+  ): Promise<import('./desktop-widgets-api').QuickWorkflowCancelResult>
   /** the todo list changed outside this renderer (CLI `desktop todo add`,
    *  another window's widget): carries the list as written, so a mounted
    *  widget can adopt or merge it instead of clobbering it on its next save */
@@ -2577,6 +2593,15 @@ export const HOME_CHANNELS = {
   /** main → renderer: the todo list was written outside this renderer (CLI
    *  `desktop todo add`, another window's widget); carries the list as written */
   todosChanged: 'home:todos-changed',
+  /** Desktop Widgets 2.0: Drop Shelf & Quick Workflow Tiles */
+  dropShelfList: 'home:drop-shelf-list',
+  dropShelfAdd: 'home:drop-shelf-add',
+  dropShelfRemove: 'home:drop-shelf-remove',
+  dropShelfClear: 'home:drop-shelf-clear',
+  dropShelfOpen: 'home:drop-shelf-open',
+  workflowsList: 'home:workflows-list',
+  workflowsRun: 'home:workflows-run',
+  workflowsCancel: 'home:workflows-cancel',
   desktopLayout: 'home:desktop-layout',
   desktopLayoutSave: 'home:desktop-layout-save',
   /** the alias list's own add/remove channels: the only writers of the

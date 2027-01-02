@@ -1,0 +1,545 @@
+/* Desktop Widgets 2.0 (Hub, Briefing Card, Quick Workflows, Drop Shelf).
+ * Matches .desktop-todo glassmorphism and uses theme CSS custom properties only.
+ * Raw colors appear solely on --dw-* custom-property definitions. */
+
+.dw-layer {
+  --dw-glass-bg: color-mix(in srgb, var(--surface) 78%, transparent);
+  --dw-glass-border: color-mix(in srgb, var(--border) 62%, transparent);
+  --dw-glass-highlight: rgb(255 255 255 / 18%);
+  --dw-shadow: 0 10px 28px rgb(0 0 0 / 14%);
+  --dw-shadow-pop: 0 16px 40px rgb(0 0 0 / 22%);
+  --dw-chip-bg: color-mix(in srgb, var(--surface-subtle) 84%, transparent);
+  --dw-accent: var(--accent, var(--color-brand-secondary));
+  --dw-accent-soft: color-mix(in srgb, var(--dw-accent) 14%, transparent);
+  --dw-success: var(--success);
+  --dw-success-bg: var(--success-bg);
+  --dw-danger: var(--danger);
+  --dw-danger-bg: var(--danger-bg);
+  --dw-warning: #b45309;
+  --dw-warning-bg: color-mix(in srgb, var(--dw-warning) 14%, transparent);
+  --dw-ink: var(--text);
+  --dw-ink-muted: var(--text-muted);
+  --dw-ink-subtle: var(--text-tertiary);
+  --dw-input-bg: color-mix(in srgb, var(--surface) 88%, transparent);
+  --dw-hover-bg: color-mix(in srgb, var(--bg-hover) 72%, transparent);
+
+  position: absolute;
+  top: 12px;
+  inset-inline-end: 296px;
+  bottom: 100px;
+  z-index: 31;
+  width: 272px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.home.desktop-mode[data-wallpaper-tone='dark'] .dw-layer,
+[data-theme='dark'] .dw-layer {
+  --dw-glass-dark-base: 16 20 23;
+  --dw-glass-bg: color-mix(in srgb, rgb(var(--dw-glass-dark-base)) 64%, transparent);
+  --dw-glass-border: rgb(255 255 255 / 12%);
+  --dw-glass-highlight: rgb(255 255 255 / 10%);
+  --dw-shadow: 0 12px 30px rgb(0 0 0 / 38%);
+  --dw-shadow-pop: 0 18px 46px rgb(0 0 0 / 50%);
+  --dw-chip-bg: rgb(255 255 255 / 9%);
+  --dw-input-bg: rgb(255 255 255 / 7%);
+  --dw-hover-bg: rgb(255 255 255 / 10%);
+  --dw-ink: #f2f2f5;
+  --dw-ink-muted: rgb(242 242 245 / 72%);
+  --dw-ink-subtle: rgb(242 242 245 / 48%);
+  --dw-warning: #fbbf24;
+  --dw-warning-bg: rgb(251 191 36 / 16%);
+}
+
+@media (max-width: 720px) {
+  .dw-layer {
+    inset-inline-end: 12px;
+    width: min(272px, calc(100% - 24px));
+  }
+}
+
+/* ── Hub toggle pill & popover ───────────────────────── */
+
+.dw-hub-anchor {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+  width: 100%;
+  pointer-events: none;
+}
+
+.dw-hub-trigger {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--dw-glass-border);
+  background: var(--dw-glass-bg);
+  color: var(--dw-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(20px) saturate(1.5);
+  backdrop-filter: blur(20px) saturate(1.5);
+  box-shadow:
+    inset 0 1px 0 var(--dw-glass-highlight),
+    var(--dw-shadow);
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.dw-hub-trigger:hover {
+  background: var(--dw-hover-bg);
+  border-color: var(--dw-accent);
+}
+
+.dw-hub-trigger:focus-visible {
+  outline: 2px solid var(--dw-accent);
+  outline-offset: 2px;
+}
+
+.dw-hub-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--dw-accent-soft);
+  color: var(--dw-accent);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.dw-hub-popover {
+  pointer-events: auto;
+  position: absolute;
+  top: calc(100% + 6px);
+  inset-inline-end: 0;
+  width: 248px;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid var(--dw-glass-border);
+  background: var(--dw-glass-bg);
+  color: var(--dw-ink);
+  -webkit-backdrop-filter: blur(22px) saturate(1.5);
+  backdrop-filter: blur(22px) saturate(1.5);
+  box-shadow:
+    inset 0 1px 0 var(--dw-glass-highlight),
+    var(--dw-shadow-pop);
+  z-index: 5;
+}
+
+.dw-hub-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.dw-hub-pop-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dw-ink-muted);
+}
+
+.dw-hub-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 4px;
+  border-radius: 8px;
+}
+
+.dw-hub-row:hover {
+  background: var(--dw-hover-bg);
+}
+
+.dw-hub-row-label {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dw-ink);
+}
+
+/* ── Shared widget glass card ────────────────────────── */
+
+.dw-stack {
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding-inline-end: 1px;
+  pointer-events: none;
+}
+
+.dw-card {
+  pointer-events: auto;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: 14px;
+  border: 1px solid var(--dw-glass-border);
+  background: var(--dw-glass-bg);
+  color: var(--dw-ink);
+  -webkit-backdrop-filter: blur(20px) saturate(1.5);
+  backdrop-filter: blur(20px) saturate(1.5);
+  box-shadow:
+    inset 0 1px 0 var(--dw-glass-highlight),
+    var(--dw-shadow);
+}
+
+.dw-card.drag-over {
+  border-color: var(--dw-accent);
+  box-shadow:
+    inset 0 0 0 1px var(--dw-accent),
+    var(--dw-shadow);
+}
+
+.dw-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dw-card-title {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--dw-ink-muted);
+}
+
+.dw-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  background: var(--dw-chip-bg);
+  color: var(--dw-ink-muted);
+}
+
+.dw-badge-warn {
+  background: var(--dw-warning-bg);
+  color: var(--dw-warning);
+}
+
+.dw-badge-ok {
+  background: var(--dw-success-bg);
+  color: var(--dw-success);
+}
+
+.dw-badge-err {
+  background: var(--dw-danger-bg);
+  color: var(--dw-danger);
+}
+
+.dw-badge-accent {
+  background: var(--dw-accent-soft);
+  color: var(--dw-accent);
+}
+
+.dw-head-actions {
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dw-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--dw-glass-border);
+  background: var(--dw-chip-bg);
+  color: var(--dw-ink);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.dw-btn:hover:not(:disabled) {
+  background: var(--dw-hover-bg);
+  border-color: var(--dw-accent);
+}
+
+.dw-btn:focus-visible {
+  outline: 2px solid var(--dw-accent);
+  outline-offset: 1px;
+}
+
+.dw-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.dw-btn-primary {
+  background: var(--dw-accent-soft);
+  border-color: color-mix(in srgb, var(--dw-accent) 40%, transparent);
+  color: var(--dw-accent);
+}
+
+.dw-btn-danger {
+  color: var(--dw-danger);
+}
+
+.dw-btn-icon {
+  padding: 2px 5px;
+  min-width: 22px;
+  height: 22px;
+}
+
+/* ── Briefing Card ───────────────────────────────────── */
+
+.dw-briefing-summary {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--dw-ink);
+  overflow-wrap: anywhere;
+}
+
+.dw-briefing-empty {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--dw-ink-subtle);
+}
+
+.dw-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.dw-briefing-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+/* ── Quick Workflow Tiles ────────────────────────────── */
+
+.dw-wf-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dw-wf-tile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--dw-glass-border);
+  background: var(--dw-chip-bg);
+  color: var(--dw-ink);
+  text-align: start;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.dw-wf-tile:hover {
+  background: var(--dw-hover-bg);
+  border-color: color-mix(in srgb, var(--dw-accent) 36%, transparent);
+}
+
+.dw-wf-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.dw-wf-main:focus-visible {
+  outline: 2px solid var(--dw-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.dw-wf-name {
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dw-wf-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--dw-ink-subtle);
+}
+
+.dw-wf-notice {
+  margin: 0;
+  font-size: 11px;
+  color: var(--dw-ink-muted);
+}
+
+/* ── Drop Shelf ──────────────────────────────────────── */
+
+.dw-shelf-form {
+  display: flex;
+  gap: 5px;
+}
+
+.dw-shelf-input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--dw-glass-border);
+  background: var(--dw-input-bg);
+  color: var(--dw-ink);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.dw-shelf-input::placeholder {
+  color: var(--dw-ink-subtle);
+}
+
+.dw-shelf-input:focus {
+  border-color: var(--dw-accent);
+}
+
+.dw-shelf-banner {
+  padding: 5px 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 1.35;
+  background: var(--dw-chip-bg);
+  color: var(--dw-ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.dw-shelf-banner.is-error {
+  background: var(--dw-danger-bg);
+  color: var(--dw-danger);
+}
+
+.dw-shelf-banner.is-ok {
+  background: var(--dw-success-bg);
+  color: var(--dw-success);
+}
+
+.dw-shelf-dropzone {
+  padding: 8px;
+  border-radius: 9px;
+  border: 1px dashed var(--dw-glass-border);
+  text-align: center;
+  font-size: 11px;
+  color: var(--dw-ink-subtle);
+}
+
+.dw-shelf-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 220px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.dw-shelf-row {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--dw-glass-border);
+  background: var(--dw-chip-bg);
+}
+
+.dw-shelf-row-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dw-shelf-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dw-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dw-shelf-meta {
+  font-size: 10px;
+  color: var(--dw-ink-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.dw-shelf-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.dw-shelf-menu {
+  position: absolute;
+  top: 28px;
+  inset-inline-end: 6px;
+  z-index: 6;
+  min-width: 132px;
+  padding: 4px;
+  border-radius: 9px;
+  border: 1px solid var(--dw-glass-border);
+  background: var(--dw-glass-bg);
+  -webkit-backdrop-filter: blur(20px) saturate(1.5);
+  backdrop-filter: blur(20px) saturate(1.5);
+  box-shadow: var(--dw-shadow-pop);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dw-hub-trigger,
+  .dw-btn,
+  .dw-wf-tile {
+    transition: none;
+  }
+}
