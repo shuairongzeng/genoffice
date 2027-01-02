@@ -76,6 +76,7 @@ import {
   SplitGridPagesDialog,
   StaticTextDialog,
 } from './PageOpsDialogs'
+import { mutateBookmark, resolveOutlineForEdit as resolveOutlineForEditImpl } from './bookmark-helpers'
 import { FormContextMenu, ThumbContextMenu } from './PdfContextMenus'
 import { PdfOcrToast, PdfSignatureBanner, PdfStatusBar } from './PdfStatusBar'
 import {
@@ -128,7 +129,6 @@ import { type AttachmentRow } from './AttachmentsPanel'
 import type { OutlineNode } from './OutlinePanel'
 import {
   buildHeadingOutline,
-  destTop,
   remapOutlinePages,
   remapOutlineTree,
 } from './heading-outline'
@@ -7535,77 +7535,7 @@ export default function App() {
   /** The original tree as the write model: every node gains pageIndex (0-based)
       resolved through doc.getPageIndex; a named destination or url-only entry
       cannot be rebuilt exactly, so it marks the whole edit unresolvable. */
-  const resolveOutlineForEdit = async (
-    nodes: OutlineNode[],
-  ): Promise<{
-    tree: {
-      title: string
-      pageIndex: number
-      top?: number | null
-      children?: { title: string; pageIndex: number; top?: number | null }[]
-    }[]
-    unresolvable: boolean
-  }> => {
-    let unresolvable = false
-    const walk = async (
-      list: OutlineNode[],
-    ): Promise<
-      {
-        title: string
-        pageIndex: number
-        top?: number | null
-        children?: { title: string; pageIndex: number; top?: number | null }[]
-      }[]
-    > => {
-      const out: {
-        title: string
-        pageIndex: number
-        top?: number | null
-        children?: { title: string; pageIndex: number; top?: number | null }[]
-      }[] = []
-      for (const node of list) {
-        let pageIndex: number | null = null
-        let top: number | null = null
-        if (Array.isArray(node.dest)) {
-          const ref = node.dest[0]
-          try {
-            pageIndex =
-              typeof ref === 'number'
-                ? ref
-                : await doc!.getPageIndex(ref as Parameters<PDFDocumentProxy['getPageIndex']>[0])
-            top = destTop(node.dest)
-          } catch {
-            pageIndex = null
-          }
-        } else if (typeof node.dest === 'string') {
-          try {
-            const arr = await doc!.getDestination(node.dest)
-            if (Array.isArray(arr)) {
-              const ref = arr[0]
-              pageIndex =
-                typeof ref === 'number'
-                  ? ref
-                  : await doc!.getPageIndex(ref as Parameters<PDFDocumentProxy['getPageIndex']>[0])
-              top = destTop(arr)
-            }
-          } catch {
-            pageIndex = null
-          }
-        }
-        if (node.url || pageIndex === null) unresolvable = true
-        out.push({
-          title: node.title,
-          ...(pageIndex !== null ? { pageIndex } : { pageIndex: 0 }),
-          ...(top !== null ? { top } : {}),
-          ...(node.items?.length ? { children: await walk(node.items) } : {}),
-        })
-      }
-      return out
-    }
-    if (!doc) return { tree: [], unresolvable: true }
-    const tree = await walk(nodes)
-    return { tree, unresolvable }
-  }
+  const resolveOutlineForEdit = (nodes: OutlineNode[]) => resolveOutlineForEditImpl(doc, nodes)
 
   const startBookmarkEdit = (): void => {
     // A committed (unsaved) tree reopens as is; the file's outline is only the
@@ -7641,40 +7571,6 @@ export default function App() {
       children: [],
     }
     setPendingOutline({ ...base, edited: true, tree: [...base.tree, { ...entry, children: [] }] })
-  }
-
-  type BookmarkNode = {
-    title: string
-    pageIndex: number
-    top?: number | null
-    children?: BookmarkNode[]
-  }
-
-  /** Mutate one node by index path ('0.1.0'); a null outcome deletes it */
-  const mutateBookmark = (
-    list: BookmarkNode[],
-    path: number[],
-    fn: (node: BookmarkNode) => BookmarkNode | null,
-  ): BookmarkNode[] => {
-    const [head, ...rest] = path
-    const next: BookmarkNode[] = []
-    list.forEach((node, index) => {
-      if (index !== head) {
-        next.push(node)
-        return
-      }
-      if (rest.length === 0) {
-        const outcome = fn(node)
-        if (outcome !== null) next.push(outcome)
-        return
-      }
-      next.push(
-        node.children?.length
-          ? { ...node, children: mutateBookmark(node.children, rest, fn) }
-          : node,
-      )
-    })
-    return next
   }
 
   const deleteBookmarkAt = (path: string): void => {
