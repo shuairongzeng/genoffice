@@ -67,4 +67,12 @@ describe('split-view strings and theme invariants', () => {
     expect(allFiles).not.toContain('tabbar.css')
     expect(existsSync(join(SHELL_RENDERER_DIR, 'tabbar.css'))).toBe(false)
   })
+
+  it('guards SplitViewHandle keyboard events against IME composition and binds window pointer fallback', () => {
+    const src = readFileSync(join(SHELL_RENDERER_DIR, 'SplitViewHandle.tsx'), 'utf8')
+    expect(src).toContain('e.defaultPrevented || e.nativeEvent?.isComposing')
+    expect(src).toContain("event.key !== 'Escape' || event.isComposing || event.defaultPrevented")
+    expect(src).toContain("window.addEventListener('pointerup', onWindowPointerUp, true)")
+    expect(src).toContain("window.addEventListener('pointercancel', onWindowPointerCancel, true)")
+  })
 })

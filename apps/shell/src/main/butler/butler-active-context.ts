@@ -314,11 +314,8 @@ export function createButlerActiveContextBridge(
     const splitTabs = (deps.getSplitTabs?.() ?? []).filter((p) => p?.id && !SKIPPED_TAB_KINDS.has(p.kind) && !seenSplitIds.has(p.id) && seenSplitIds.add(p.id)).slice(0, 2).map((p) => {
       const fp = typeof p.filePath === 'string' && !p.filePath.includes('\0') ? p.filePath.trim() : ''
       const granted = Boolean(fp && deps.isPathGranted(fp))
-      return {
-        id: p.id, kind: clipCodePointSafe(sanitizeFenceText(p.kind || 'unknown'), MAX_KIND_LEN).text,
-        title: clipCodePointSafe(redactActiveContextSecrets(sanitizeFenceText(p.title || 'Untitled')).text || 'Untitled', MAX_TITLE_LEN).text,
-        pathGranted: granted, ...(granted ? { filePath: clipCodePointSafe(redactActiveContextSecrets(sanitizeFenceText(fp)).text, MAX_PATH_LEN).text } : {}),
-      }
+      const rt = redactActiveContextSecrets(sanitizeFenceText(p.title || 'Untitled')); const rp = granted ? redactActiveContextSecrets(sanitizeFenceText(fp)) : null; redactedCount += rt.redactedCount + (rp?.redactedCount ?? 0)
+      return { id: p.id, kind: clipCodePointSafe(sanitizeFenceText(p.kind || 'unknown'), MAX_KIND_LEN).text, title: clipCodePointSafe(rt.text || 'Untitled', MAX_TITLE_LEN).text, pathGranted: granted, ...(rp ? { filePath: clipCodePointSafe(rp.text, MAX_PATH_LEN).text } : {}) }
     })
 
     return {

@@ -194,6 +194,13 @@ describe('TabManager split-view integration and Butler dual-pane context', () =>
     win.size = { x: 0, y: 0, width: 320, height: 600 }
     manager.setStageRect({ x: 0, y: 44, width: 320, height: 556 })
     expect(manager.getSplitState()!.ratio).toBeCloseTo(0.4, 6)
+    // A delayed setSplitRatio while narrow must preserve user intent instead of clobbering to 0.5.
+    manager.setSplitRatio(0.35, true)
+    expect(manager.getSplitState()!.ratio).toBeCloseTo(0.35, 6)
+    manager.setSplitRatio(0.01, true)
+    expect(manager.getSplitState()!.ratio).toBeCloseTo(0.25, 6)
+    manager.setSplitRatio(0.4, true)
+    expect(manager.getSplitState()!.ratio).toBeCloseTo(0.4, 6)
     const activeNarrowView = mockViews.find((v) => v.webContents.id === pdfView!.id)!
     const inactiveNarrowView = mockViews.find((v) => v.webContents.id === docView!.id)!
     expect(activeNarrowView.visible).toBe(true)
@@ -276,6 +283,7 @@ describe('TabManager split-view integration and Butler dual-pane context', () =>
     expect(snap?.splitTabs).toHaveLength(2)
     expect(snap?.splitTabs?.[0]?.pathGranted).toBe(true)
     expect(snap?.splitTabs?.[0]?.title).not.toContain('sk-1234567890')
+    expect(snap?.redactedCount).toBeGreaterThanOrEqual(1)
     expect(snap?.splitTabs?.[1]?.pathGranted).toBe(false)
     expect(snap?.splitTabs?.[1]?.filePath).toBeUndefined()
 

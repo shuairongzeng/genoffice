@@ -39,7 +39,7 @@ import { SPLIT_DEFAULT_RATIO, type SplitPaneSide, type SplitState } from '../sha
 import { COMPARE_CHANNELS, type CompareOpenOptions } from '../shared/compare-api'
 import { TERMINAL_CHANNELS, type TerminalOpenTabOpts } from '../shared/terminal-api'
 import { isSplitEligibleKind, pickSplitPair } from './split-geometry'
-import { clampSplitViewRatio, computeSplitViewLayout, SPLIT_DIVIDER_WIDTH, swapSplitViewPanes } from '../shared/split-view-layout'
+import { clampSplitViewRatio, computeSplitViewLayout, isNarrowSplitViewport, SPLIT_DIVIDER_WIDTH, swapSplitViewPanes } from '../shared/split-view-layout'
 import { intersectRect, isSettledRect } from '../shared/tab-drag-geometry'
 import { DOCK_ITEM_COUNT, DOCK_SEPARATOR_COUNT } from '../shared/desktop-geometry'
 import {
@@ -1423,7 +1423,7 @@ export class TabManager {
   setSplitRatio(ratio: number, commit = false): void {
     if (!this.split) return
     const bounds = this.contentBounds()
-    const available = isSettledRect(bounds) ? Math.max(0, bounds.width - SPLIT_DIVIDER_WIDTH) : undefined
+    const available = isSettledRect(bounds) && !isNarrowSplitViewport(bounds.width) ? Math.max(0, bounds.width - SPLIT_DIVIDER_WIDTH) : undefined
     this.split.ratio = clampSplitViewRatio(ratio, available)
     if (!this.split.suspended) this.layout()
     if (commit) {

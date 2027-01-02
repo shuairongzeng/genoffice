@@ -242,11 +242,11 @@ export function SplitViewHandle({
     }
   }, [cancelActiveDrag, narrow, splitActive])
 
-  // Listen for Escape / window blur only while dragging so zero idle listeners remain.
+  // Listen for Escape, blur, and window pointer release only while dragging.
   useEffect(() => {
     if (!dragging) return
     const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return
       event.preventDefault()
       event.stopPropagation()
       cancelActiveDrag(true)
@@ -254,13 +254,40 @@ export function SplitViewHandle({
     const onWindowBlur = () => {
       cancelActiveDrag(true)
     }
+    const onWindowPointerUp = (event: globalThis.PointerEvent) => {
+      if (pointerIdRef.current !== null && event.pointerId !== pointerIdRef.current) return
+      if (!draggingRef.current) return
+      draggingRef.current = false
+      cancelScheduledFrame()
+      releaseCaptureSafely()
+      const committed = resolveSplitViewResizeCommit(
+        dragStartRatioRef.current,
+        latestRatioRef.current,
+        false,
+        availableWidth,
+      )
+      latestRatioRef.current = committed
+      if (mountedRef.current) {
+        setDragging(false)
+        setDragRatio(null)
+      }
+      onRatioChange(committed, true)
+    }
+    const onWindowPointerCancel = (event: globalThis.PointerEvent) => {
+      if (pointerIdRef.current !== null && event.pointerId !== pointerIdRef.current) return
+      cancelActiveDrag(true)
+    }
     window.addEventListener('keydown', onWindowKeyDown, true)
     window.addEventListener('blur', onWindowBlur)
+    window.addEventListener('pointerup', onWindowPointerUp, true)
+    window.addEventListener('pointercancel', onWindowPointerCancel, true)
     return () => {
       window.removeEventListener('keydown', onWindowKeyDown, true)
       window.removeEventListener('blur', onWindowBlur)
+      window.removeEventListener('pointerup', onWindowPointerUp, true)
+      window.removeEventListener('pointercancel', onWindowPointerCancel, true)
     }
-  }, [cancelActiveDrag, dragging])
+  }, [availableWidth, cancelActiveDrag, cancelScheduledFrame, dragging, onRatioChange, releaseCaptureSafely])
 
   const flashKeyboardRatio = useCallback(() => {
     setShowKeyboardRatio(true)
@@ -355,6 +382,7 @@ export function SplitViewHandle({
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
+      if (e.defaultPrevented || e.nativeEvent?.isComposing) return
       if (e.key === 'Escape' && draggingRef.current) {
         e.preventDefault()
         e.stopPropagation()
