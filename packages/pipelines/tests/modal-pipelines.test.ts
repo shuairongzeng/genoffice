@@ -42,10 +42,13 @@ function textBlock(text: string, x0 = 0, y0 = 0, x1 = 100, y1 = 12): TextBlock {
     kind: 'text',
     box: { x0, y0, x1, y1 },
     align: 'left',
+    firstLineIndentPt: 0,
+    dir: 'ltr',
     lines: [
       {
         box: { x0, y0, x1, y1 },
-        baselineY: y0 + 2,
+        baseline: y0 + 2,
+        endsWithHyphen: false,
         spans: [
           {
             text,
@@ -55,6 +58,8 @@ function textBlock(text: string, x0 = 0, y0 = 0, x1 = 100, y1 = 12): TextBlock {
             italic: false,
             color: '000000',
             fontFamily: 'Arial',
+            dir: 'ltr',
+            script: 'latin',
           },
         ],
       },
@@ -120,6 +125,7 @@ describe('io safety helpers', () => {
     expect(() => sanitizeOutputPath('bad\0name.docx', base)).toThrow(PipelineError)
     expect(() => sanitizeOutputPath('CON.xlsx', base)).toThrow(PipelineError)
     expect(() => sanitizeOutputPath('NUL', base)).toThrow(PipelineError)
+    expect(() => sanitizeOutputPath('report.pptx:hidden', base)).toThrow(PipelineError)
     expect(sanitizeOutputPath('nested/report.docx', base)).toBe(join(base, 'nested/report.docx'))
   })
 
@@ -401,6 +407,17 @@ describe('markdown-to-slides pipeline', () => {
     const ac = new AbortController()
     ac.abort('cancelled mid markdown')
     await expect(convertMarkdownToSlides(md, { signal: ac.signal })).rejects.toSatisfy(isAbortError)
+
+    // Non-finite numeric options must fall back cleanly instead of producing NaN slide counts.
+    const nanSafe = await convertMarkdownToSlides(md, {
+      maxSlides: Number.NaN,
+      maxItemsPerSlide: Number.POSITIVE_INFINITY,
+      maxLinesPerSlide: Number.NaN,
+      splitLevel: Number.NaN,
+      buildPptx: false,
+    })
+    expect(Number.isFinite(nanSafe.stats.pages)).toBe(true)
+    expect(nanSafe.stats.pages).toBeGreaterThanOrEqual(3)
   })
 })
 
@@ -411,7 +428,8 @@ describe('pdf-tables-to-xlsx pipeline', () => {
         [
           ['Metric', 'Q1', 'Q2'],
           ['Revenue', '$1,250.00', '1850.5'],
-          ['Discount', '-42.5', '12%'],
+          ['Discount', 'merged', '-42.5'],
+          ['Rate', '12%', '0.5'],
           ['RiskFormula', '=1+1', "+cmd|' /C calc'!A0"],
           ['Sneaky', '-1+HYPERLINK("https://evil")', '@SUM(A1)'],
         ],
@@ -457,9 +475,12 @@ describe('pdf-tables-to-xlsx pipeline', () => {
     expect(sheet2Xml).toContain("'+cmd|")
     expect(sheet2Xml).toContain("'-1+HYPERLINK")
     expect(sheet2Xml).toContain("'@SUM(A1)")
-    // Ordinary numeric values remain numeric cells.
+    // Ordinary numeric values remain numeric cells, and vMerge emits mergeCells.
+    expect(sheet2Xml).toContain('<mergeCell ref="B2:B3"/>')
     expect(sheet2Xml).toContain('<v>1250</v>')
+    expect(sheet2Xml).toContain('<v>1850.5</v>')
     expect(sheet2Xml).toContain('<v>-42.5</v>')
+    expect(sheet2Xml).toContain('<v>0.12</v>')
 
     const sheet3Xml = await zip.file('xl/worksheets/sheet3.xml')!.async('string')
     expect(sheet3Xml).toContain('华东')

@@ -82,6 +82,11 @@ export function isWithinDirectory(baseDir: string, targetPath: string): boolean 
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
 }
 
+export function clampInt(value: number | undefined, fallback: number, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+  return Math.max(min, Math.min(max, Math.floor(value)))
+}
+
 /**
  * Validates and resolves an output file path. Rejects null bytes, Windows
  * reserved device names, and traversal attempts escaping `baseDir` when
@@ -103,6 +108,13 @@ export function sanitizeOutputPath(targetPath: string, baseDir?: string): string
     throw new PipelineError(
       'invalid_output_path',
       `Output filename uses a reserved system name: ${leaf}`,
+    )
+  }
+  // Reject NTFS alternate data stream syntax (e.g. "report.pptx:stream").
+  if (leaf.includes(':')) {
+    throw new PipelineError(
+      'invalid_output_path',
+      `Output filename must not contain a colon or stream suffix: ${leaf}`,
     )
   }
   if (resolvedBase) {
