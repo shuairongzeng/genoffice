@@ -151,9 +151,9 @@ export function sanitizeSnapshotRows(rawRows: readonly (readonly string[])[]): {
     row.map((cell) => {
       const value = typeof cell === 'string' ? cell : String(cell ?? '')
       let safe = value
-      if (startsLikeSpreadsheetFormula(value)) {
+      if (startsLikeSpreadsheetFormula(value) || /^[\r\n]/.test(value)) {
         formulaRiskCount += 1
-        safe = neutralizeCsvFormulaField(value)
+        safe = startsLikeSpreadsheetFormula(value) ? neutralizeCsvFormulaField(value) : `'${value}`
       }
       if (safe.length > LIVE_LINK_MAX_CELL_CHARS) {
         truncatedCells += 1
@@ -293,6 +293,11 @@ function mapFsError(error: unknown): SnapshotExtractFailure {
     status: 'error',
     message: String((error as Error)?.message ?? error),
   }
+}
+
+function isSameResolvedPath(a: string, b: string): boolean {
+  if (process.platform === 'win32') return a.toLowerCase() === b.toLowerCase()
+  return a === b
 }
 
 export class LiveLinkService {
@@ -467,7 +472,7 @@ export class LiveLinkService {
     // Re-check policy on the canonical symlink target so symlinks cannot escape allowed roots.
     if (
       this.pathPolicy &&
-      realTarget !== candidateResolved &&
+      !isSameResolvedPath(realTarget, candidateResolved) &&
       !this.pathPolicy.canRead({
         resolvedPath: realTarget,
         documentPath: opts?.documentPath,

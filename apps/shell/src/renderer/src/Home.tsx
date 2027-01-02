@@ -549,7 +549,7 @@ export function Home() {
       activeWorkTab.kind === 'whiteboard')
       ? activeWorkTab.kind
       : null
-  const activeLiveLinkDocKey = activeWorkTab ? activeWorkTab.filePath || activeWorkTab.id : null
+  const activeLiveLinkDocKey = activeWorkTab ? activeWorkTab.id : null
   const {
     onSplitToggle: handleSplitToggle,
     onSplitSwap: handleSplitSwap,

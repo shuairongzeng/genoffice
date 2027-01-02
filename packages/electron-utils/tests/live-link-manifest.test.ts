@@ -93,7 +93,7 @@ describe('live-link-manifest', () => {
       sourcePath: 'C:\\work\\financials.xlsx',
       sheetName: 'Summary',
       targetType: 'range',
-      range: 'b2:a1',
+      range: 'B2:A1',
       contentHash: SAMPLE_HASH,
       rows: [
         ['Region', 'Revenue'],

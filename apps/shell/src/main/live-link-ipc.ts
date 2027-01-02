@@ -2,6 +2,7 @@
  * Idempotent Electron IPC bindings for `LiveLinkService`.
  * Follows the same `removeHandler` + `handle` pattern as `compare-ipc.ts`.
  */
+import { realpathSync } from 'node:fs'
 import { dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import {
   isLiveLinkHostKind,
@@ -99,7 +100,14 @@ export function registerLiveLinkIpc(deps: LiveLinkIpcDeps): void {
     })
     if (picked.canceled || picked.filePaths.length === 0) return null
     const filePath = picked.filePaths[0]!
-    sharedPathGrants().grant(event.sender.id, [filePath])
+    const grants = [filePath]
+    try {
+      const canonical = realpathSync.native(filePath)
+      if (canonical !== filePath) grants.push(canonical)
+    } catch {
+      // ignore if path disappears between dialog return and realpath
+    }
+    sharedPathGrants().grant(event.sender.id, grants)
     return filePath
   })
 
