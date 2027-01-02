@@ -109,7 +109,16 @@ describe('drop-shelf-store', () => {
 
   it('rejects unsafe and missing file paths, and marks deleted staged files as missing', async () => {
     const store = createDropShelfStore(dir)
-    const unsafe = ['relative/file.txt', '\\\\server\\share\\a.txt', 'C:\\tmp\\bad\0name.txt']
+    const unsafe = [
+      'relative/file.txt',
+      '\\\\server\\share\\a.txt',
+      'C:\\tmp\\bad\0name.txt',
+      'C:\\tmp\\CON.txt',
+      'C:\\tmp\\NUL .docx',
+      'C:\\tmp\\com0.json',
+      'C:\\tmp\\lpt1 .md',
+      'C:\\tmp\\note.txt:stream',
+    ]
     for (const p of unsafe) {
       const res = await store.add({ kind: 'file', content: p })
       expect(res.ok, p).toBe(false)

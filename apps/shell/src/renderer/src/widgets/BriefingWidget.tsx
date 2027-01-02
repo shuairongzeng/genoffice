@@ -27,8 +27,10 @@ export function BriefingWidget({ lang, onOpenButler }: BriefingWidgetProps): Rea
   const [state, setState] = useState<ButlerAutopilotState | null>(null)
   const [busy, setBusy] = useState(false)
   const inFlightRef = useRef(false)
+  const mountedRef = useRef(true)
 
   useEffect(() => {
+    mountedRef.current = true
     let alive = true
     const api = window.aiOffice as Partial<HomeApi>
     api.butlerAutopilotState?.().then(
@@ -42,6 +44,7 @@ export function BriefingWidget({ lang, onOpenButler }: BriefingWidgetProps): Rea
     })
     return () => {
       alive = false
+      mountedRef.current = false
       off?.()
     }
   }, [])
@@ -56,12 +59,12 @@ export function BriefingWidget({ lang, onOpenButler }: BriefingWidgetProps): Rea
     setBusy(true)
     try {
       const res = await api.butlerAutopilotRunNow()
-      if (res?.state) setState(res.state)
+      if (mountedRef.current && res?.state) setState(res.state)
     } catch {
       // Keep previous briefing visible on transient IPC errors.
     } finally {
       inFlightRef.current = false
-      setBusy(false)
+      if (mountedRef.current) setBusy(false)
     }
   }, [state?.running])
 
@@ -99,7 +102,13 @@ export function BriefingWidget({ lang, onOpenButler }: BriefingWidgetProps): Rea
       onPointerDown={(event) => event.stopPropagation()}
       onContextMenu={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && isRunning) {
+        if (
+          event.key === 'Escape' &&
+          !event.defaultPrevented &&
+          !event.nativeEvent.isComposing &&
+          isRunning
+        ) {
+          event.preventDefault()
           event.stopPropagation()
           void handleCancel()
         }

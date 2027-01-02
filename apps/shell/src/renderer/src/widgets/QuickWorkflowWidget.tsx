@@ -50,13 +50,17 @@ export function QuickWorkflowWidget({ lang }: QuickWorkflowWidgetProps): ReactEl
   // Synchronous lock ref prevents duplicate runs on rapid double-clicks before state flushes.
   const inFlightRef = useRef<Set<string>>(new Set())
   const controllersRef = useRef<Map<string, AbortController>>(new Map())
+  const mountedRef = useRef(true)
 
   useEffect(() => {
+    mountedRef.current = true
     let alive = true
     const api = window.aiOffice as Partial<HomeApi>
     if (!api.workflowsList) {
       setWorkflows(FALLBACK_WORKFLOWS)
-      return
+      return () => {
+        mountedRef.current = false
+      }
     }
     api.workflowsList().then(
       (list) => {
@@ -69,6 +73,7 @@ export function QuickWorkflowWidget({ lang }: QuickWorkflowWidgetProps): ReactEl
     )
     return () => {
       alive = false
+      mountedRef.current = false
       for (const controller of controllersRef.current.values()) {
         controller.abort()
       }
@@ -77,6 +82,7 @@ export function QuickWorkflowWidget({ lang }: QuickWorkflowWidgetProps): ReactEl
   }, [])
 
   const updateTile = useCallback((recipeId: string, next: TileState) => {
+    if (!mountedRef.current) return
     setTileStates((prev) => ({ ...prev, [recipeId]: next }))
   }, [])
 
@@ -187,7 +193,13 @@ export function QuickWorkflowWidget({ lang }: QuickWorkflowWidgetProps): ReactEl
                 data-testid={`workflow-tile-${wf.id}`}
                 data-status={tile?.status ?? 'idle'}
                 onKeyDown={(event) => {
-                  if (event.key === 'Escape' && running) {
+                  if (
+                    event.key === 'Escape' &&
+                    !event.defaultPrevented &&
+                    !event.nativeEvent.isComposing &&
+                    running
+                  ) {
+                    event.preventDefault()
                     event.stopPropagation()
                     void handleCancel(wf.id)
                   }

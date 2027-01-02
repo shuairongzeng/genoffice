@@ -288,4 +288,36 @@ describe('DropShelfWidget', () => {
     await flush()
     expect(host.querySelector('[data-testid="shelf-banner"]')?.className).toContain('is-error')
   })
+
+  it('cancels drag-over state on Escape and ignores defaultPrevented Escape events', async () => {
+    window.aiOffice = {
+      dropShelfList: vi.fn(async () => []),
+      dropShelfAdd: vi.fn(async () => ({ ok: true, items: [] })),
+    } as unknown as Window['aiOffice']
+
+    await act(async () => {
+      root.render(createElement(DropShelfWidget, { lang: 'en' }))
+    })
+    await flush()
+
+    const shelf = host.querySelector<HTMLElement>('[data-testid="desktop-widget-shelf"]')!
+    await act(async () => {
+      shelf.dispatchEvent(new Event('dragenter', { bubbles: true, cancelable: true }))
+    })
+    expect(shelf.className).toContain('drag-over')
+
+    // A pre-canceled Escape (owned by an outer modal/menu) must not clear shelf drag state.
+    const canceledEsc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    canceledEsc.preventDefault()
+    await act(async () => {
+      window.dispatchEvent(canceledEsc)
+    })
+    expect(shelf.className).toContain('drag-over')
+
+    // A fresh Escape cleanly clears the drag highlight.
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    expect(shelf.className).not.toContain('drag-over')
+  })
 })

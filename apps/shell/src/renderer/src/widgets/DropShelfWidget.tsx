@@ -56,6 +56,7 @@ export function DropShelfWidget({ lang, onSendToButler }: DropShelfWidgetProps):
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
   const dragDepthRef = useRef(0)
   const bannerTimerRef = useRef(0)
+  const submittingRef = useRef(false)
   const inputRef = useRef<HTMLInputElement | null>(null)
 
   const showBanner = useCallback((text: string, tone: 'info' | 'ok' | 'error') => {
@@ -84,7 +85,8 @@ export function DropShelfWidget({ lang, onSendToButler }: DropShelfWidgetProps):
   useEffect(() => {
     if (!dragOver && openMenuId === null) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+      event.preventDefault()
       event.stopPropagation()
       if (openMenuId !== null) {
         setOpenMenuId(null)
@@ -123,8 +125,14 @@ export function DropShelfWidget({ lang, onSendToButler }: DropShelfWidgetProps):
   )
 
   const handleAddDraft = useCallback(async () => {
-    const ok = await submitItem({ content: draft })
-    if (ok) setDraft('')
+    if (submittingRef.current) return
+    submittingRef.current = true
+    try {
+      const ok = await submitItem({ content: draft })
+      if (ok) setDraft('')
+    } finally {
+      submittingRef.current = false
+    }
   }, [draft, submitItem])
 
   const handleDragEnter = (event: ReactDragEvent<HTMLElement>) => {
@@ -299,8 +307,13 @@ export function DropShelfWidget({ lang, onSendToButler }: DropShelfWidgetProps):
           aria-label={s.shelfPlaceholder}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return
-            if (event.key === 'Escape') {
+            if (event.nativeEvent.isComposing) {
+              // Prevent Enter from firing the surrounding form submit mid-composition.
+              if (event.key === 'Enter') event.preventDefault()
+              return
+            }
+            if (event.key === 'Escape' && !event.defaultPrevented) {
+              event.preventDefault()
               event.stopPropagation()
               setDraft('')
               inputRef.current?.blur()

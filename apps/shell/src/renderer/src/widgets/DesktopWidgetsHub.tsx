@@ -44,19 +44,21 @@ export function DesktopWidgetsHub({
   const [menuOpen, setMenuOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const anchorRef = useRef<HTMLDivElement | null>(null)
+  const onPinnedCountChangeRef = useRef(onPinnedCountChange)
+  onPinnedCountChangeRef.current = onPinnedCountChange
 
   const visibleCount = DESKTOP_WIDGET_IDS.filter((id) => state[id].visible).length
   const reservedCount = countReservedDesktopWidgets(state)
 
   useEffect(() => {
-    onPinnedCountChange?.(reservedCount)
-  }, [reservedCount, onPinnedCountChange])
+    onPinnedCountChangeRef.current?.(reservedCount)
+  }, [reservedCount])
 
   useEffect(() => {
     return () => {
-      onPinnedCountChange?.(0)
+      onPinnedCountChangeRef.current?.(0)
     }
-  }, [onPinnedCountChange])
+  }, [])
 
   useEffect(() => {
     writeWidgetsState(state)
@@ -65,7 +67,8 @@ export function DesktopWidgetsHub({
   useEffect(() => {
     if (!menuOpen) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+      event.preventDefault()
       event.stopPropagation()
       setMenuOpen(false)
       triggerRef.current?.focus()

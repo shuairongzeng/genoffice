@@ -103,6 +103,8 @@ const CONTROL_AND_SPACE_RE = /[\u0000-\u0020\u007f]+/g
 // eslint-disable-next-line no-control-regex -- explicitly rejecting ASCII control characters in paths
 const PATH_CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/
 const WINDOWS_ABS_RE = /^[a-zA-Z]:[\\/]/
+const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/i
+const WINDOWS_ADS_OR_BAD_CHAR_RE = /[<>:"|?*]/
 const ANY_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/
 
 /** Return true if a trimmed string starts with a dangerous URI scheme after de-obfuscation. */
@@ -133,7 +135,8 @@ export function sanitizeDropUrl(raw: string): string | null {
 
 /**
  * Validate file path syntax for the Drop Shelf without touching the filesystem.
- * Rejects relative paths, null/control bytes, UNC shares, and device paths.
+ * Rejects relative paths, null/control bytes, UNC shares, device paths,
+ * Windows reserved names (including trailing spaces/dots), and ADS colons.
  */
 export function isValidShelfFilePathSyntax(raw: string): boolean {
   if (typeof raw !== 'string') return false
@@ -141,8 +144,21 @@ export function isValidShelfFilePathSyntax(raw: string): boolean {
   if (!trimmed || trimmed.length > DROP_SHELF_MAX_PATH_CHARS) return false
   if (PATH_CONTROL_CHAR_RE.test(trimmed)) return false
   if (trimmed.startsWith('\\\\') || trimmed.startsWith('//')) return false
-  if (trimmed.startsWith('/')) return true
-  return WINDOWS_ABS_RE.test(trimmed)
+
+  const isWinAbs = WINDOWS_ABS_RE.test(trimmed)
+  if (!trimmed.startsWith('/') && !isWinAbs) return false
+
+  const body = isWinAbs ? trimmed.slice(2) : trimmed
+  if (WINDOWS_ADS_OR_BAD_CHAR_RE.test(body)) return false
+
+  const segments = body.split(/[\\/]+/).filter(Boolean)
+  for (const segment of segments) {
+    const cleaned = segment.replace(/[ .]+$/, '')
+    const dotIdx = cleaned.indexOf('.')
+    const stem = (dotIdx === -1 ? cleaned : cleaned.slice(0, dotIdx)).replace(/[ .]+$/, '')
+    if (WINDOWS_RESERVED_NAME_RE.test(stem)) return false
+  }
+  return true
 }
 
 /** Return true when `raw` looks like a local absolute path rather than plain prose. */
