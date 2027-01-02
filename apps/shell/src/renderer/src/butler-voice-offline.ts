@@ -645,7 +645,8 @@ export function createOfflineVoiceFallbackController(
     }
 
     // Tier 3: Windows SAPI PowerShell speech bridge (with safe Base64 payload + PID abort).
-    if (deps.sapi) {
+    // Skip process synthesis when muted so silent/automated runs fall straight to text bubble.
+    if (!muted && deps.sapi) {
       const sapiReqId = `sapi-${runId}-${nowFn()}`
       activeSapiRequestId = sapiReqId
       updateStatus(

@@ -25,7 +25,6 @@ export interface ButlerSapiSpawnedProcess {
   kill(signal?: NodeJS.Signals | number): boolean
   on(event: 'exit', listener: (code: number | null) => void): this
   on(event: 'error', listener: (err: Error) => void): this
-  once?(event: 'exit' | 'error', listener: (...args: never[]) => void): this
 }
 
 export interface ButlerSapiBridgeDeps {

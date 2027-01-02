@@ -33,9 +33,7 @@ export interface ButlerVoiceHudControlsProps {
 
 function getBridge(): Partial<ButlerVoiceHudPreloadBridge> | undefined {
   if (typeof window === 'undefined') return undefined
-  const api = window.aiOffice as Record<string, unknown> | undefined
-  if (!api) return undefined
-  return api.butlerVoiceHud as Partial<ButlerVoiceHudPreloadBridge> | undefined
+  return window.aiOffice?.butlerVoiceHud
 }
 
 export function ButlerVoiceHudControls(props: ButlerVoiceHudControlsProps): React.JSX.Element {
