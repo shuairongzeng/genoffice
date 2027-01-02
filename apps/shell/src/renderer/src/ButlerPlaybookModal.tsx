@@ -233,7 +233,7 @@ export function ButlerPlaybookModal({
   useEffect(() => {
     if (!open) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
       event.preventDefault()
       event.stopPropagation()
       if (testRunning) {

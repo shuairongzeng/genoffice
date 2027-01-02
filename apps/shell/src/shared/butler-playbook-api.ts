@@ -297,11 +297,52 @@ export function sanitizePlaybookText(raw: string, multiline = false): string {
 /** Detect prompt-injection markers inside playbook metadata or instructions. */
 export function detectPromptInjectionSignals(text: string): string[] {
   if (!text) return []
+  const normalized = text.normalize('NFKC')
   const hits: string[] = []
   for (const entry of PROMPT_INJECTION_PATTERNS) {
-    if (entry.re.test(text)) hits.push(entry.id)
+    if (entry.re.test(text) || entry.re.test(normalized)) hits.push(entry.id)
   }
   return hits
+}
+
+const RESERVED_WIN_DEVICE_RE = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/i
+
+function decodeWorkspaceHintBounded(raw: string): { readonly ok: boolean; readonly value: string } {
+  let current = raw
+  for (let pass = 0; pass < 3; pass += 1) {
+    let next = current
+    if (/%[0-9a-f]{2}/i.test(current)) {
+      try {
+        next = decodeURIComponent(current)
+      } catch {
+        return { ok: false, value: current }
+      }
+    }
+    if (next === current) break
+    current = next
+  }
+  return { ok: true, value: current }
+}
+
+function hasUnsafeWorkspaceSegment(pathText: string): string | null {
+  const segments = pathText.split(/[\\/]+/)
+  for (let i = 0; i < segments.length; i += 1) {
+    const seg = segments[i]
+    if (!seg) continue
+    if (seg === '..') {
+      return 'Workspace hint cannot contain path traversal ("..") segments'
+    }
+    // Reject colons outside a root Windows drive designator (e.g. "C:").
+    if (seg.includes(':') && !(i === 0 && /^[A-Za-z]:$/.test(seg))) {
+      return 'Workspace hint cannot contain NTFS alternate data streams or URI schemes'
+    }
+    const basePart = seg.includes('.') ? seg.slice(0, seg.indexOf('.')) : seg
+    const trimmedStem = basePart.replace(/[ .]+$/, '')
+    if (RESERVED_WIN_DEVICE_RE.test(trimmedStem)) {
+      return `Workspace hint cannot contain reserved Windows device name "${seg}"`
+    }
+  }
+  return null
 }
 
 /** Validate and normalize a workspace hint, rejecting path traversal and control bytes. */
@@ -325,16 +366,25 @@ export function sanitizeWorkspaceHint(raw: unknown): {
       error: `Workspace hint exceeds ${BUTLER_PLAYBOOK_MAX_WORKSPACE_LEN} characters`,
     }
   }
-  const segments = cleaned.split(/[\\/]+/)
-  if (segments.some((seg) => seg === '..')) {
-    return { ok: false, error: 'Workspace hint cannot contain path traversal ("..") segments' }
-  }
-  if (/%2e%2e/i.test(cleaned)) {
-    return { ok: false, error: 'Workspace hint cannot contain URL-encoded traversal sequences' }
-  }
   if (/^file:/i.test(cleaned) || /^[\\/]{2}[?.][\\/]/.test(cleaned)) {
     return { ok: false, error: 'Workspace hint cannot use file: URI or device path prefixes' }
   }
+  const rawErr = hasUnsafeWorkspaceSegment(cleaned)
+  if (rawErr) return { ok: false, error: rawErr }
+
+  const decoded = decodeWorkspaceHintBounded(cleaned)
+  if (!decoded.ok) {
+    return { ok: false, error: 'Workspace hint contains invalid percent-encoding' }
+  }
+  if (decoded.value.includes('\x00')) {
+    return { ok: false, error: 'Workspace hint cannot contain encoded null bytes' }
+  }
+  if (/^file:/i.test(decoded.value) || /^[\\/]{2}[?.][\\/]/.test(decoded.value)) {
+    return { ok: false, error: 'Workspace hint cannot use file: URI or device path prefixes' }
+  }
+  const decodedErr = hasUnsafeWorkspaceSegment(decoded.value)
+  if (decodedErr) return { ok: false, error: decodedErr }
+
   return { ok: true, value: cleaned }
 }
 
@@ -527,11 +577,18 @@ export function computePlaybookExcludedBuiltinTools(
   return [...combined].sort()
 }
 
-/** Escape delimiter tags so user playbook text cannot break out of its XML sandbox. */
+const SANDBOX_TAG_START_RE = /^<\/?\s*(?:specialist_playbook|system|developer|assistant|tool_call)(?=$|[\s>/"'=])/i
+
+/**
+ * Escape ASCII and NFKC-folded fullwidth delimiter tags (including unclosed
+ * tags) so user playbook text cannot break out of or spoof its XML sandbox.
+ */
 function escapeSandboxTags(text: string): string {
-  return text.replace(/(?:<|＜)\/?\s*specialist_playbook\b[^>\uff1e]*(?:>|＞)/gi, (m) =>
-    m.replace(/[<＜]/g, '&lt;').replace(/[>＞]/g, '&gt;'),
-  )
+  return text.replace(/[<＜][^<＜]{0,120}/g, (segment) => {
+    const folded = segment.normalize('NFKC')
+    if (!SANDBOX_TAG_START_RE.test(folded)) return segment
+    return segment.replace(/[<＜]/g, '&lt;').replace(/[>＞]/g, '&gt;')
+  })
 }
 
 /** Build the sandboxed prompt block injected into a matched specialist worker. */

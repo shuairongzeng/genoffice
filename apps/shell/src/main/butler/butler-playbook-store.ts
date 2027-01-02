@@ -702,6 +702,16 @@ export async function importButlerPlaybooksJson(
           skipped += 1
           continue
         }
+        const effectiveBuiltIns = mergeRoster(nextOverrides, [])
+        const builtInCollision =
+          effectiveBuiltIns.some(
+            (pb) => pb.id !== builtInTpl.id && normalizeNameKey(pb.name) === nameKey,
+          ) || nextCustoms.some((pb) => normalizeNameKey(pb.name) === nameKey)
+        if (builtInCollision) {
+          rejected += 1
+          warnings.push(`Rejected import rename for "${builtInTpl.id}": name "${name}" collides with an existing playbook.`)
+          continue
+        }
         const idx = nextOverrides.findIndex((ov) => ov.id === builtInTpl.id)
         if (isSamePlaybookContent(candidate, builtInTpl)) {
           if (idx >= 0) nextOverrides.splice(idx, 1)
@@ -717,7 +727,8 @@ export async function importButlerPlaybooksJson(
       const existingIdx = nextCustoms.findIndex(
         (pb) => (rawId && pb.id === rawId) || normalizeNameKey(pb.name) === nameKey,
       )
-      const builtInNameCollision = BUILTIN_BUTLER_PLAYBOOKS.some(
+      const effectiveBuiltIns = mergeRoster(nextOverrides, [])
+      const builtInNameCollision = effectiveBuiltIns.some(
         (tpl) => normalizeNameKey(tpl.name) === nameKey,
       )
       if (builtInNameCollision && existingIdx < 0) {
@@ -745,6 +756,16 @@ export async function importButlerPlaybooksJson(
         }
         if (!overwrite || isSamePlaybookContent(existing, candidate)) {
           skipped += 1
+          continue
+        }
+        const customRenameCollision =
+          builtInNameCollision ||
+          nextCustoms.some(
+            (pb, idx) => idx !== existingIdx && normalizeNameKey(pb.name) === nameKey,
+          )
+        if (customRenameCollision) {
+          rejected += 1
+          warnings.push(`Rejected import rename for "${existing.id}": name "${name}" collides with an existing playbook.`)
           continue
         }
         nextCustoms[existingIdx] = candidate
