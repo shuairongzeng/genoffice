@@ -462,6 +462,7 @@ import extractWorkerPath from './file-index/extract-worker?modulePath'
 import storeWorkerPath from './file-index/store-worker?modulePath'
 import type { IndexStore } from './file-index/index-store'
 import { FileIndexer } from './file-index/indexer'
+import { createKbIndexWatcher, type KbFolderWatcher } from './kb-folder-watcher'
 import { StoreClient } from './file-index/store-client'
 import { normalizeFileSearchSettings, SearchReranker } from './file-index/rerank'
 import { runHeadlessExport, type HeadlessExporters } from './headless-export'
@@ -4570,6 +4571,7 @@ const folderWatchers = new Map<string, FolderWatcher>()
 
 let fileIndexStore: IndexStore | null = null
 let fileIndexer: FileIndexer | null = null
+let kbFolderWatcher: KbFolderWatcher | null = null
 let searchReranker: SearchReranker | null = null
 
 /** the rerank handler's lazy singleton; null while no index store is up */
@@ -4654,6 +4656,11 @@ function ensureFolderWatchers(): void {
       }
     })
     folderWatchers.set(root, watcher)
+  }
+  if (!kbFolderWatcher) {
+    kbFolderWatcher = createKbIndexWatcher({ roots: [...wanted], getStore: () => fileIndexStore, onUpdated: broadcastIndexUpdated })
+  } else {
+    kbFolderWatcher.setRoots([...wanted])
   }
 }
 
@@ -5491,6 +5498,7 @@ function registerHomeIpc(): void {
     indexStore: () => fileIndexStore,
     refreshIndexer: () => fileIndexer?.refresh(),
     indexNow: (paths) => fileIndexer?.indexNow(paths) ?? Promise.resolve(),
+    getKbWatchOcrStatus: () => kbFolderWatcher?.getStatus() ?? null,
     readFileSearchSettings,
     ensureSearchReranker,
     openDocumentPath,
@@ -9531,6 +9539,8 @@ app.on('will-quit', () => {
   terminalManager?.disposeAll()
   terminalManager = null
   fileIndexer?.stop()
+  kbFolderWatcher?.dispose()
+  kbFolderWatcher = null
   fileIndexStore?.close()
   stopAuthWatch?.()
   for (const watcher of folderWatchers.values()) watcher.close()
