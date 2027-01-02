@@ -880,8 +880,8 @@ export function createButlerWorkflowScheduler(
         const minuteKey = formatWorkflowMinuteKey(startedAt)
         schedules.set(recipe.id, {
           ...prev,
-          lastRunDayKey: dayKey,
-          lastRunMinuteKey: minuteKey,
+          lastRunDayKey: finalStatus === 'ok' ? dayKey : prev.lastRunDayKey,
+          lastRunMinuteKey: finalStatus === 'ok' || finalStatus === 'cancelled' ? minuteKey : prev.lastRunMinuteKey,
           lastRunAt: startedAt,
           lastStatus: finalStatus,
         })
@@ -1017,7 +1017,11 @@ export function createButlerWorkflowScheduler(
     const nextMode = patch.mode ?? prev.mode
     const nextDailyTime = patch.dailyTime !== undefined ? patch.dailyTime.trim() : prev.dailyTime
     const nextInterval =
-      patch.intervalMinutes !== undefined ? Math.floor(patch.intervalMinutes) : prev.intervalMinutes
+      patch.intervalMinutes !== undefined
+        ? Number.isFinite(patch.intervalMinutes)
+          ? Math.floor(patch.intervalMinutes)
+          : Number.NaN
+        : prev.intervalMinutes
     const nextCron = patch.cronExpr !== undefined ? patch.cronExpr.trim() : prev.cronExpr
     const nextOverrides = patch.overrides !== undefined ? sanitizeOverrides(patch.overrides) : prev.overrides
 

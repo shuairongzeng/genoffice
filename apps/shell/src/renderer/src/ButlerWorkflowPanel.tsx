@@ -417,17 +417,17 @@ export function ButlerWorkflowDrawer({
           </div>
         </header>
 
-        <div className="bws-body">
-          {notice && (
-            <div
-              className={`bws-notice is-${notice.kind}`}
-              role={notice.kind === 'error' ? 'alert' : 'status'}
-              data-testid="bws-notice"
-            >
-              {notice.text}
-            </div>
-          )}
+        {notice && (
+          <div
+            className={`bws-notice is-${notice.kind}`}
+            role={notice.kind === 'error' ? 'alert' : 'status'}
+            data-testid="bws-notice"
+          >
+            {notice.text}
+          </div>
+        )}
 
+        <div className="bws-body">
           {/* 1. Recipe Cards */}
           <section className="bws-section" data-testid="bws-recipes-section">
             <h3 className="bws-section-title">{t('recipesTitle')}</h3>
@@ -448,7 +448,14 @@ export function ButlerWorkflowDrawer({
                     )}
                     <span className="bws-recipe-meta">
                       {recipe.steps.length} steps
-                      {sched?.enabled ? ` · ${sched.mode}` : ''}
+                      {sched?.enabled && (
+                        <>
+                          {' · '}
+                          <span className="bws-badge is-ok" data-testid={`bws-sched-badge-${recipe.id}`}>
+                            {sched.mode}
+                          </span>
+                        </>
+                      )}
                     </span>
                   </button>
                 )
@@ -792,8 +799,10 @@ export function ButlerWorkflowDrawer({
                         <strong>{run.recipeName}</strong>{' '}
                         <span className="bws-hint">({run.trigger})</span>
                       </span>
-                      <span className={`bws-badge is-${run.status}`}>
-                        {t(runStatusKey(run.status))}
+                      <span className="bws-actions">
+                        <span className={`bws-badge is-${run.status}`}>
+                          {t(runStatusKey(run.status))}
+                        </span>
                       </span>
                     </div>
                     <div className="bws-history-meta">

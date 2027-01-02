@@ -162,6 +162,14 @@ describe('butler-workflow-scheduler', () => {
       overrides: { outFile: '..\\evil.md' },
     })
     expect(badOverride.ok).toBe(false)
+
+    const nanInterval = await scheduler.saveSchedule({
+      recipeId: 'open-docs-summary',
+      enabled: true,
+      mode: 'interval',
+      intervalMinutes: Number.NaN,
+    })
+    expect(nanInterval.ok).toBe(false)
     scheduler.dispose()
   })
 
@@ -393,6 +401,47 @@ describe('butler-workflow-scheduler', () => {
     expect(rResumed.record?.resumedFromRunId).toBe(rCancelled.runId)
     expect(rResumed.record?.steps.find((s) => s.stepId === 'gather')?.resumedFromCache).toBe(true)
     expect(readFileSync(join(root, 'multi', 'out.md'), 'utf8')).toContain('Alpha.docx')
+    scheduler.dispose()
+  })
+
+  it('retries a failed daily schedule after backoff instead of skipping the whole day', async () => {
+    const root = makeWorkspace()
+    let nowMs = new Date(2027, 0, 5, 9, 0, 0).getTime()
+    let shouldFail = true
+    const scheduler = createButlerWorkflowScheduler({
+      statePath: butlerWorkflowStatePath(root),
+      workspaceRoot: root,
+      now: () => nowMs,
+      engineDeps: {
+        listOpenDocuments: () => {
+          if (shouldFail) throw new Error('Transient read error')
+          return [{ kind: 'docs', title: 'Recovered.docx' }]
+        },
+      },
+    })
+
+    await scheduler.saveSchedule({
+      recipeId: 'open-docs-summary',
+      enabled: true,
+      mode: 'daily',
+      dailyTime: '09:00',
+    })
+
+    const failTick = await scheduler.tick()
+    expect(failTick?.ok).toBe(false)
+    expect(failTick?.record?.status).toBe('error')
+
+    // Within 15-minute backoff window: must not hammer-retry.
+    nowMs += 5 * 60_000
+    expect(await scheduler.tick()).toBeNull()
+
+    // After 15-minute backoff expires: retries cleanly and succeeds!
+    shouldFail = false
+    nowMs += 11 * 60_000
+    const retryTick = await scheduler.tick()
+    expect(retryTick?.ok).toBe(true)
+    expect(retryTick?.record?.status).toBe('ok')
+    expect(await scheduler.tick()).toBeNull() // now settled for the day
     scheduler.dispose()
   })
 })

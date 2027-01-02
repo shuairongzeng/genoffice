@@ -140,8 +140,14 @@
 
 .bws-recipe-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+@media (max-width: 520px) {
+  .bws-recipe-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .bws-recipe-card {
@@ -190,8 +196,14 @@
 
 .bws-form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+@media (max-width: 520px) {
+  .bws-form-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .bws-field {
@@ -275,9 +287,8 @@
 }
 
 .bws-notice {
-  position: sticky;
-  top: 0;
-  z-index: 2;
+  flex-shrink: 0;
+  margin: 10px 18px 0;
   font-size: 12px;
   padding: 8px 10px;
   border-radius: 8px;
