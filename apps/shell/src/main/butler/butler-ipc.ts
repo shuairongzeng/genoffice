@@ -56,6 +56,7 @@ import {
   type ButlerMemoryMutationResult,
 } from '../../shared/butler-v2-api'
 import { HOME_CHANNELS } from '../../shared/home-api'
+import { registerButlerWorkflowIpc, type ButlerWorkflowScheduler } from './butler-workflow-scheduler'
 import type { ButlerActiveContextBridge } from './butler-active-context'
 import type { ButlerAutopilotService } from './butler-autopilot'
 import {
@@ -267,6 +268,7 @@ export interface ButlerIpcDeps {
   playbookPath?: () => string
   onPlaybooksChanged?: () => void
   autopilot?: ButlerAutopilotService
+  workflowScheduler?: ButlerWorkflowScheduler
   activeContextBridge?: ButlerActiveContextBridge
   voiceHudRuntime?: ButlerVoiceHudRuntime
   openDesk?: (payload?: ButlerOpenDeskPayload) => void
@@ -1044,4 +1046,5 @@ export function registerButlerIpc(deps: ButlerIpcDeps): void {
     onChanged: deps.onPlaybooksChanged,
   })
   registerButlerVoiceHudIpc({ isAuthorizedSender, ...deps.voiceHudRuntime })
+  registerButlerWorkflowIpc(deps.workflowScheduler, isAuthorizedSender)
 }

@@ -28,6 +28,14 @@ import type {
   ButlerAutopilotConfigPatch,
   ButlerAutopilotRunResult,
   ButlerAutopilotState,
+  ButlerWorkflowCancelResponse,
+  ButlerWorkflowDryRunResult,
+  ButlerWorkflowResumeRequest,
+  ButlerWorkflowRunRequest,
+  ButlerWorkflowRunResponse,
+  ButlerWorkflowSchedulePatch,
+  ButlerWorkflowScheduleSaveResponse,
+  ButlerWorkflowStudioSnapshot,
   ButlerDelegateResult,
   ButlerDeskSnapshot,
   ButlerDesktopActionRequest,
@@ -139,6 +147,14 @@ export type {
   ButlerAutopilotRunResult,
   ButlerAutopilotRunStatus,
   ButlerAutopilotState,
+  ButlerWorkflowCancelResponse,
+  ButlerWorkflowDryRunResult,
+  ButlerWorkflowResumeRequest,
+  ButlerWorkflowRunRequest,
+  ButlerWorkflowRunResponse,
+  ButlerWorkflowSchedulePatch,
+  ButlerWorkflowScheduleSaveResponse,
+  ButlerWorkflowStudioSnapshot,
   ButlerAutopilotTrigger,
   ButlerBriefing,
   ButlerBriefingItem,
@@ -1567,6 +1583,14 @@ export interface HomeApi {
   butlerPlaybookMatch?(query: ButlerPlaybookMatchQuery): Promise<ButlerPlaybookMatchResult>
   /** Global hotkey, offline SAPI fallback, and opt-in clipboard preview controls. */
   butlerVoiceHud?: ButlerVoiceHudPreloadBridge
+  /** Read Workflow Studio Lite recipes, schedules, active run, and history. */
+  butlerWorkflowState?(): Promise<ButlerWorkflowStudioSnapshot>
+  butlerWorkflowDryRun?(req: ButlerWorkflowRunRequest): Promise<ButlerWorkflowDryRunResult>
+  butlerWorkflowRun?(req: ButlerWorkflowRunRequest): Promise<ButlerWorkflowRunResponse>
+  butlerWorkflowResume?(req: ButlerWorkflowResumeRequest): Promise<ButlerWorkflowRunResponse>
+  butlerWorkflowCancel?(): Promise<ButlerWorkflowCancelResponse>
+  butlerWorkflowScheduleSave?(patch: ButlerWorkflowSchedulePatch): Promise<ButlerWorkflowScheduleSaveResponse>
+  onButlerWorkflowUpdated?(handler: (snapshot: ButlerWorkflowStudioSnapshot) => void): () => void
   /**
    * Publish one of the Home loop's run events (or a message-list snapshot)
    * over `home:ask-run-event`: main relays it to every OTHER renderer, so a
@@ -2780,6 +2804,13 @@ export const HOME_CHANNELS = {
   butlerPlaybookExport: 'home:butler-playbook-export',
   butlerPlaybookImport: 'home:butler-playbook-import',
   butlerPlaybookMatch: 'home:butler-playbook-match',
+  butlerWorkflowState: 'home:butler-workflow-state',
+  butlerWorkflowDryRun: 'home:butler-workflow-dry-run',
+  butlerWorkflowRun: 'home:butler-workflow-run',
+  butlerWorkflowResume: 'home:butler-workflow-resume',
+  butlerWorkflowCancel: 'home:butler-workflow-cancel',
+  butlerWorkflowScheduleSave: 'home:butler-workflow-schedule-save',
+  butlerWorkflowUpdated: 'home:butler-workflow-updated',
   /** renderer → main: the doc-mode dock overlay's hot-edge transitions —
    *  `enter` from the strip summons the dock (or cancels a pending hide),
    *  `leave` from the revealed dock arms the grace timer */

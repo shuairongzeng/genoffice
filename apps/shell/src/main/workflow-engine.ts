@@ -78,6 +78,9 @@ export interface WorkflowRunOptions {
     readonly preset?: string
     readonly docs?: readonly OpenDocSummaryInput[]
   }
+  readonly seedStepOutputs?: ReadonlyMap<string, Record<string, unknown>>
+  readonly onStepStart?: (stepId: string, action: WorkflowStep['action']) => void
+  readonly onStepFinish?: (result: WorkflowStepResult) => void
 }
 
 export interface WorkflowRunResult {
@@ -296,10 +299,17 @@ export async function runWorkflow(
         }
       }
 
+      if (options.seedStepOutputs?.has(stepId)) {
+        const cached = options.seedStepOutputs.get(stepId)!
+        stepOutputs.set(stepId, cached)
+        stepResults.push({ stepId, action: stepsById.get(stepId)!.action, status: 'skipped', durationMs: 0, output: cached })
+        continue
+      }
       const step = stepsById.get(stepId)!
       const params = applyOverrides(step, options.overrides)
       const timeoutMs = step.timeoutMs ?? WORKFLOW_DEFAULT_STEP_TIMEOUT_MS
       const stepStarted = Date.now()
+      options.onStepStart?.(step.id, step.action)
       const stepController = new AbortController()
       let timedOut = false
       const timer = setTimeout(() => {
@@ -335,25 +345,23 @@ export async function runWorkflow(
           },
         })
         stepOutputs.set(step.id, output)
-        stepResults.push({
-          stepId: step.id,
-          action: step.action,
-          status: 'ok',
-          durationMs: Math.max(0, Date.now() - stepStarted),
-          output,
-        })
+        const res: WorkflowStepResult = {
+          stepId: step.id, action: step.action, status: 'ok',
+          durationMs: Math.max(0, Date.now() - stepStarted), output,
+        }
+        stepResults.push(res)
+        options.onStepFinish?.(res)
       } catch (err) {
         cleanupParts()
         const isCancelled = options.signal?.aborted === true
         const status = timedOut ? 'timeout' : isCancelled ? 'cancelled' : 'error'
         const message = err instanceof Error ? err.message : String(err)
-        stepResults.push({
-          stepId: step.id,
-          action: step.action,
-          status,
-          durationMs: Math.max(0, Date.now() - stepStarted),
-          error: message,
-        })
+        const failRes: WorkflowStepResult = {
+          stepId: step.id, action: step.action, status,
+          durationMs: Math.max(0, Date.now() - stepStarted), error: message,
+        }
+        stepResults.push(failRes)
+        options.onStepFinish?.(failRes)
         return {
           status: isCancelled ? 'cancelled' : 'error',
           recipeId: recipe.id,

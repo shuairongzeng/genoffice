@@ -60,6 +60,8 @@ import { ButlerV2Drawer, type ButlerV2Tab } from './ButlerMemoryPanel'
 import { ButlerPlaybookModal, ButlerPlaybooksContext, PlaybookTaskBadge } from './ButlerPlaybookModal'
 import { getButlerPlaybookStrings } from './butler-playbook-strings'
 import type { ButlerPlaybook } from '../../shared/butler-playbook-api'
+import { ButlerWorkflowDrawer } from './ButlerWorkflowPanel'
+import { getWorkflowTranslator } from './butler-workflow-strings'
 import { getButlerV2Strings } from './butler-v2-strings'
 import { useI18n, type StringKey } from './locale'
 import './butler-desk.css'
@@ -1224,6 +1226,7 @@ export function ButlerDeskView({
   const [retryingTaskIds, setRetryingTaskIds] = useState<Set<string>>(() => new Set())
   const [openSteerTaskIds, setOpenSteerTaskIds] = useState<Set<string>>(() => new Set())
   const [v2DrawerOpen, setV2DrawerOpen] = useState(false)
+  const [workflowDrawerOpen, setWorkflowDrawerOpen] = useState(false)
   const [v2DrawerTab, setV2DrawerTab] = useState<ButlerV2Tab>('memory')
   const [v2ContextActive, setV2ContextActive] = useState(false)
   const [v2MemoryCount, setV2MemoryCount] = useState<number | null>(null)
@@ -2395,6 +2398,14 @@ export function ButlerDeskView({
             >
               {getButlerPlaybookStrings(lang).openBtn}
             </button>
+            <button
+              type="button"
+              className="butler-btn is-compact"
+              data-testid="bws-open-drawer-btn"
+              onClick={() => setWorkflowDrawerOpen(true)}
+            >
+              {getWorkflowTranslator(lang)('btnOpen')}
+            </button>
           </span>
           {(snapshot.feed.length > 0 || snapshot.missions.some((m) => !isMissionActive(m.status))) && (
             <button
@@ -2646,6 +2657,7 @@ export function ButlerDeskView({
         onClose={() => setPlaybookModalOpen(false)}
         onPlaybooksChanged={setPlaybooks}
       />
+      <ButlerWorkflowDrawer open={workflowDrawerOpen} onClose={() => setWorkflowDrawerOpen(false)} />
     </div>
     </ButlerPlaybooksContext.Provider>
   )

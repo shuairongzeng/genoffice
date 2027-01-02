@@ -82,6 +82,9 @@ import type {
   ButlerAutopilotConfigPatch,
   ButlerAutopilotRunResult,
   ButlerAutopilotState,
+  ButlerWorkflowCancelResponse, ButlerWorkflowDryRunResult, ButlerWorkflowResumeRequest,
+  ButlerWorkflowRunRequest, ButlerWorkflowRunResponse, ButlerWorkflowSchedulePatch,
+  ButlerWorkflowScheduleSaveResponse, ButlerWorkflowStudioSnapshot,
   ButlerDelegateResult,
   ButlerDeskSnapshot,
   ButlerHudState,
@@ -1305,6 +1308,17 @@ const homeApi: HomeApi = {
     clearClip: () => ipcRenderer.invoke(BUTLER_VOICE_HUD_CHANNELS.clipClear),
     speakOfflineSapi: (r) => ipcRenderer.invoke(BUTLER_VOICE_HUD_CHANNELS.sapiSpeak, r),
     stopOfflineSapi: (id) => ipcRenderer.invoke(BUTLER_VOICE_HUD_CHANNELS.sapiStop, id),
+  },
+  async butlerWorkflowState(): Promise<ButlerWorkflowStudioSnapshot> { return ipcRenderer.invoke(HOME_CHANNELS.butlerWorkflowState) },
+  async butlerWorkflowDryRun(req: ButlerWorkflowRunRequest): Promise<ButlerWorkflowDryRunResult> { return ipcRenderer.invoke(HOME_CHANNELS.butlerWorkflowDryRun, req) },
+  async butlerWorkflowRun(req: ButlerWorkflowRunRequest): Promise<ButlerWorkflowRunResponse> { return ipcRenderer.invoke(HOME_CHANNELS.butlerWorkflowRun, req) },
+  async butlerWorkflowResume(req: ButlerWorkflowResumeRequest): Promise<ButlerWorkflowRunResponse> { return ipcRenderer.invoke(HOME_CHANNELS.butlerWorkflowResume, req) },
+  async butlerWorkflowCancel(): Promise<ButlerWorkflowCancelResponse> { return ipcRenderer.invoke(HOME_CHANNELS.butlerWorkflowCancel) },
+  async butlerWorkflowScheduleSave(patch: ButlerWorkflowSchedulePatch): Promise<ButlerWorkflowScheduleSaveResponse> { return ipcRenderer.invoke(HOME_CHANNELS.butlerWorkflowScheduleSave, patch) },
+  onButlerWorkflowUpdated(handler) {
+    const listener = (_event: IpcRendererEvent, snapshot: ButlerWorkflowStudioSnapshot) => handler(snapshot)
+    ipcRenderer.on(HOME_CHANNELS.butlerWorkflowUpdated, listener)
+    return () => ipcRenderer.removeListener(HOME_CHANNELS.butlerWorkflowUpdated, listener)
   },
   async getButlerVoiceConfig(): Promise<ButlerVoiceConfig> {
     return normalizeButlerVoiceConfig(await ipcRenderer.invoke(HOME_CHANNELS.butlerVoiceGet))
