@@ -271,7 +271,7 @@ async function buildDocxBytes(outline: DocxReportOutline, signal?: AbortSignal):
 
   const nextDocXml = docXml.replace(
     /<w:body>[\s\S]*<\/w:body>/,
-    `<w:body>${bodyParts.join('')}${sectPr}</w:body>`,
+    () => `<w:body>${bodyParts.join('')}${sectPr}</w:body>`,
   )
   zip.file('word/document.xml', nextDocXml, { date: FIXED_CREATED_AT })
   assertNotAborted(signal, 'compressing DOCX package')

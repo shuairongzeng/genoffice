@@ -16,7 +16,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 
 const RETRYABLE_RENAME = new Set(['EPERM', 'EACCES', 'EBUSY'])
 const RENAME_RETRIES = 4
-const RESERVED_WIN_NAMES = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i
+const RESERVED_WIN_NAMES = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/i
 
 // Control characters outside tab/LF/CR, XML noncharacters, and lone surrogates
 // are invalid in XML 1.0 even when escaped.
@@ -104,17 +104,18 @@ export function sanitizeOutputPath(targetPath: string, baseDir?: string): string
     ? resolve(resolvedBase, targetPath)
     : resolve(targetPath)
   const leaf = basename(resolvedTarget)
-  if (RESERVED_WIN_NAMES.test(leaf)) {
-    throw new PipelineError(
-      'invalid_output_path',
-      `Output filename uses a reserved system name: ${leaf}`,
-    )
-  }
   // Reject NTFS alternate data stream syntax (e.g. "report.pptx:stream").
   if (leaf.includes(':')) {
     throw new PipelineError(
       'invalid_output_path',
       `Output filename must not contain a colon or stream suffix: ${leaf}`,
+    )
+  }
+  const stem = leaf.split('.')[0]?.replace(/[ .]+$/, '') ?? ''
+  if (RESERVED_WIN_NAMES.test(stem)) {
+    throw new PipelineError(
+      'invalid_output_path',
+      `Output filename uses a reserved system name: ${leaf}`,
     )
   }
   if (resolvedBase) {
@@ -194,19 +195,36 @@ export function atomicWriteFile(
 
 /**
  * Matches spreadsheet formula/DDE injection shapes. Mirrors
- * `packages/xlsx-gateway/src/domain/csv-formula-guard.ts` and also flags a
- * leading CR or bare DDE syntax (`cmd|...!...`). Ordinary numeric values such
- * as `-42.5`, `-$1,234.50`, `- item`, `@handle`, and `+86 138` pass untouched.
+ * `packages/xlsx-gateway/src/domain/csv-formula-guard.ts` and additionally
+ * guards leading `\r`/`\n`/Unicode whitespace/BOM, bare DDE (`cmd|...!...`),
+ * and signed arithmetic/cell-reference formulas (`+1+1`, `-1+2`, `+A1+B1`).
+ * Ordinary numeric values such as `-42.5`, `-$1,234.50`, `- item`, `@handle`,
+ * and `+86 138 0013 8000` pass untouched.
  */
 export function isFormulaInjectionRisk(field: string): boolean {
   if (!field) return false
-  const trimmed = field.replace(/^ +/, '')
+  // Flag leading control whitespace (tab/CR/LF) even after ASCII spaces/NBSP/BOM.
+  const withoutSpaces = field.replace(/^[ \u00A0\uFEFF]+/, '')
+  if (!withoutSpaces) return false
+  const firstRaw = withoutSpaces[0]
+  if (firstRaw === '=' || firstRaw === '\t' || firstRaw === '\r' || firstRaw === '\n') return true
+
+  const trimmed = field.replace(/^[\s\u00A0\uFEFF]+/, '')
+  if (!trimmed) return false
+  if (trimmed[0] === '=') return true
+  // Bare DDE payload without a leading sign, e.g. `cmd|' /C calc'!A0`.
+  if (/^[A-Za-z0-9_.-]+\|.*!/.test(trimmed)) return true
+
   const first = trimmed[0]
-  if (first === '=' || first === '\t' || first === '\r') return true
   if (first === '@' || first === '+' || first === '-') {
     const rest = trimmed.slice(1)
     if (/[A-Za-z_][A-Za-z0-9_.]*\(/.test(rest)) return true
     if (rest.includes('|') && rest.includes('!')) return true
+    // Signed formula expressions such as `+1+1`, `-1+2`, `+A1+B1`, or `+(1+1)`.
+    if (first === '+' || first === '-') {
+      if (/^\s*(?:\d+(?:\.\d+)?|[A-Za-z]+\d+)\s*[+\-*/^&=]/.test(rest)) return true
+      if (/^\s*\(/.test(rest)) return true
+    }
     return false
   }
   return false

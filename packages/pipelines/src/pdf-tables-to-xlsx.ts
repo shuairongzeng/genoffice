@@ -226,12 +226,18 @@ function buildTableSheet(
     ...(merges.length > 0 ? { merges } : {}),
   }
 
+  let maxCols = table.colWidthsPt.length
+  for (const row of table.rows) {
+    let rowCols = 0
+    for (const c of row) rowCols += Math.max(1, c.gridSpan)
+    if (rowCols > maxCols) maxCols = rowCols
+  }
   const meta: ExtractedTableMeta = {
     sheetName,
     sourcePage: pageNumber,
     tableIndexOnPage: tableIdx,
     rows: table.rows.length,
-    cols: Math.max(table.colWidthsPt.length, ...table.rows.map((r) => r.reduce((s, c) => s + Math.max(1, c.gridSpan), 0)), 0),
+    cols: maxCols,
     mergedCells: merges.length,
     neutralizedCells,
     ...(table.confidence !== undefined ? { confidence: Math.round(table.confidence * 1000) / 1000 } : {}),

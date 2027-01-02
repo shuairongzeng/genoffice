@@ -124,6 +124,10 @@ describe('io safety helpers', () => {
     expect(() => sanitizeOutputPath('sub/../../escape.xlsx', base)).toThrow(PipelineError)
     expect(() => sanitizeOutputPath('bad\0name.docx', base)).toThrow(PipelineError)
     expect(() => sanitizeOutputPath('CON.xlsx', base)).toThrow(PipelineError)
+    expect(() => sanitizeOutputPath('CON .xlsx', base)).toThrow(PipelineError)
+    expect(() => sanitizeOutputPath('NUL .pptx', base)).toThrow(PipelineError)
+    expect(() => sanitizeOutputPath('com0.json', base)).toThrow(PipelineError)
+    expect(() => sanitizeOutputPath('lpt1 .docx', base)).toThrow(PipelineError)
     expect(() => sanitizeOutputPath('NUL', base)).toThrow(PipelineError)
     expect(() => sanitizeOutputPath('report.pptx:hidden', base)).toThrow(PipelineError)
     expect(sanitizeOutputPath('nested/report.docx', base)).toBe(join(base, 'nested/report.docx'))
@@ -157,6 +161,13 @@ describe('io safety helpers', () => {
       '@SUM(A1)',
       '\t=1+1',
       '\r=1+1',
+      '\n=1+1',
+      '+1+1',
+      '-1+2',
+      '+A1+B1',
+      "cmd|' /C calc'!A0",
+      '\u00A0=1+1',
+      '\uFEFF=1+1',
     ]
     for (const payload of dangerous) {
       const res = neutralizeFormulaCell(payload)
@@ -316,6 +327,24 @@ describe('whiteboard pipelines', () => {
     const emptySlides = await convertWhiteboardToSlides({ title: 'Empty', shapes: [] })
     expect(emptySlides.stats.diagramKind).toBe('empty')
     expect(emptySlides.stats.pages).toBe(3)
+
+    // Replacement meta-sequences ($&, $', $`, $$) must not corrupt DOCX XML structure.
+    const dollarBoard = {
+      title: 'Finance $& Test',
+      nodes: [
+        { id: 'n1', text: "Cost $'evil$&here$$50" },
+        { id: 'n2', text: 'Price $`prefix' },
+      ],
+      edges: [{ from: 'n1', to: 'n2', label: '$&' }],
+    }
+    const dollarDocx = await convertWhiteboardToDocx(dollarBoard)
+    const dollarZip = await JSZip.loadAsync(dollarDocx.docx!)
+    const dollarXml = await dollarZip.file('word/document.xml')!.async('string')
+    expect(dollarXml.match(/<w:body>/g)?.length).toBe(1)
+    expect(dollarXml.match(/<\/w:document>/g)?.length).toBe(1)
+    expect(dollarXml).toContain('Finance $&amp; Test')
+    expect(dollarXml).toContain("Cost $'evil$&amp;here$$50")
+    expect(dollarXml).toContain('Price $`prefix')
 
     await expect(convertWhiteboardToSlides('{bad json')).rejects.toThrow(PipelineError)
   })
@@ -517,5 +546,22 @@ describe('pdf-tables-to-xlsx pipeline', () => {
     const ac = new AbortController()
     ac.abort('stop xlsx')
     await expect(convertIrPagesTablesToXlsx(ir, { signal: ac.signal })).rejects.toSatisfy(isAbortError)
+
+    // Leading newline + bare DDE payloads must be neutralized cleanly.
+    const sneakyIr = [makeIrPage(0, [makeTable([['A', 'B'], ['\n=1+1', "cmd|' /C calc'!A0"]])])]
+    const sneakyRes = await convertIrPagesTablesToXlsx(sneakyIr, { buildXlsx: false })
+    expect(sneakyRes.stats.neutralizedCells).toBe(2)
+
+    // Very large tables (150k rows) must not overflow the call stack when computing column counts.
+    const bigRow = [{ box: { x0: 0, y0: 0, x1: 100, y1: 12 }, gridSpan: 1, blocks: [] }]
+    const bigTable: TableBlock = {
+      kind: 'table',
+      box: { x0: 0, y0: 0, x1: 100, y1: 12 },
+      colWidthsPt: [100],
+      rows: Array.from({ length: 150_000 }, () => bigRow),
+    }
+    const bigRes = await convertIrPagesTablesToXlsx([makeIrPage(0, [bigTable])], { buildXlsx: false })
+    expect(bigRes.tables[0]?.rows).toBe(150_000)
+    expect(bigRes.tables[0]?.cols).toBe(1)
   })
 })
