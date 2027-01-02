@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { ipcMain, type WebContents } from 'electron'
 import {
   AI_CHECKPOINT_CHANNELS,
@@ -104,8 +105,18 @@ export function installAiCheckpoints(deps: {
 export function registerAiCheckpointIpc(deps: RegisterAiCheckpointIpcDeps): void {
   const activeOps = new Map<string, AbortController>()
 
+  const normalizeOpKey = (raw: unknown): string | null => {
+    if (typeof raw !== 'string') return null
+    const trimmed = raw.trim()
+    if (!trimmed) return null
+    return trimmed.length <= 80
+      ? trimmed
+      : `sha256:${createHash('sha256').update(trimmed).digest('hex')}`
+  }
+
   const trackOp = (opId: unknown): { key: string; controller: AbortController } => {
-    const key = typeof opId === 'string' && opId.trim() ? opId.trim().slice(0, 80) : `op-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    const key =
+      normalizeOpKey(opId) ?? `op-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     const prev = activeOps.get(key)
     if (prev) prev.abort(new Error('Superseded by newer request'))
     const controller = new AbortController()
@@ -230,7 +241,8 @@ export function registerAiCheckpointIpc(deps: RegisterAiCheckpointIpcDeps): void
   registerHandle(AI_CHECKPOINT_CHANNELS.cancel, (event, opId: unknown) => {
     if (!deps.isTrustedSender(event.sender)) return false
     if (typeof opId === 'string' && opId.trim()) {
-      const key = opId.trim().slice(0, 80)
+      const key = normalizeOpKey(opId)
+      if (!key) return false
       const ctrl = activeOps.get(key)
       if (!ctrl) return false
       ctrl.abort(new Error('Cancelled by user'))

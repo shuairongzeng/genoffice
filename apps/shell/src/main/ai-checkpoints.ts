@@ -239,17 +239,20 @@ async function readRegularFileBounded(
 ): Promise<{ data: Buffer; mtimeMs: number; size: number }> {
   throwIfAborted(signal)
   const ls = await lstat(filePath)
-  if (ls.isDirectory() || ls.isFIFO() || ls.isSocket() || ls.isBlockDevice() || ls.isCharacterDevice()) {
+  if (
+    ls.isSymbolicLink() ||
+    ls.isDirectory() ||
+    ls.isFIFO() ||
+    ls.isSocket() ||
+    ls.isBlockDevice() ||
+    ls.isCharacterDevice() ||
+    !ls.isFile()
+  ) {
     const err = new Error('Target path is not a regular file') as NodeJS.ErrnoException
     err.code = 'ENOTREG'
     throw err
   }
-  const st = ls.isSymbolicLink() ? await stat(filePath) : ls
-  if (!st.isFile()) {
-    const err = new Error('Target path is not a regular file') as NodeJS.ErrnoException
-    err.code = 'ENOTREG'
-    throw err
-  }
+  const st = ls
   if (st.size > maxBytes) {
     const err = new Error(`File exceeds snapshot size cap (${st.size} > ${maxBytes} bytes)`) as NodeJS.ErrnoException
     err.code = 'EFBIG'
@@ -318,11 +321,15 @@ export function detectBinaryFormat(buf: Uint8Array): { isBinary: boolean; format
     return { isBinary: true, formatHint: 'sqlite' }
   }
 
+  // Scan the entire buffer for NUL bytes so binary tails past 8 KiB are never misclassified as text.
+  for (let i = 0; i < buf.length; i += 1) {
+    if (buf[i] === 0) return { isBinary: true, formatHint: 'binary-null-bytes' }
+  }
+
   const sampleLen = Math.min(buf.length, 8192)
   let suspicious = 0
   for (let i = 0; i < sampleLen; i += 1) {
     const b = buf[i]!
-    if (b === 0) return { isBinary: true, formatHint: 'binary-null-bytes' }
     if (b < 0x09 || (b > 0x0d && b < 0x20 && b !== 0x1b)) {
       suspicious += 1
     }
@@ -690,14 +697,14 @@ export function computeChangeStatsAndDiff(
     hunks.push({ header, oldStart, oldCount, newStart, newCount, lines: hunkLines })
   }
 
-  // Handle pure CRLF/LF ending change where bytes differ but normalized lines match.
-  if (hunks.length === 0 && bytesBefore !== bytesAfter) {
+  // Handle pure CRLF/LF ending change (including equal-byte EOL swaps) where normalized lines match.
+  if (hunks.length === 0 && !beforeBuf.equals(afterBuf)) {
     unifiedLines.push(`@@ -1,${beforeLines.length} +1,${afterLines.length} @@`)
     unifiedLines.push(' (line endings changed; normalized text content is identical)')
   }
 
   const sectionsChanged =
-    hunks.length > 0 ? countChangedSections(hunks, beforeLines, afterLines) : bytesDelta !== 0 ? 1 : 0
+    hunks.length > 0 ? countChangedSections(hunks, beforeLines, afterLines) : !beforeBuf.equals(afterBuf) ? 1 : 0
 
   if (truncated) {
     unifiedLines.push('... (diff preview truncated)')
@@ -722,12 +729,16 @@ function isValidEntryShape(raw: unknown): raw is AiCheckpointEntry {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false
   const e = raw as Record<string, unknown>
   if (!isValidCheckpointId(e.id)) return false
-  if (typeof e.filePath !== 'string' || !e.filePath.trim()) return false
-  if (typeof e.canonicalPath !== 'string' || !e.canonicalPath.trim()) return false
+  if (!isSafePathInput(e.filePath)) return false
+  if (typeof e.canonicalPath !== 'string' || !e.canonicalPath.trim() || e.canonicalPath.includes('\u0000')) return false
   if (typeof e.fileName !== 'string') return false
   if (!isValidSha256(e.beforeHash)) return false
-  if (typeof e.beforeBytes !== 'number' || !Number.isFinite(e.beforeBytes) || e.beforeBytes < 0) return false
+  if (typeof e.beforeBytes !== 'number' || !Number.isSafeInteger(e.beforeBytes) || e.beforeBytes < 0) return false
+  if (e.afterBytes !== undefined && (typeof e.afterBytes !== 'number' || !Number.isSafeInteger(e.afterBytes) || e.afterBytes < 0)) return false
   if (typeof e.createdAt !== 'number' || !Number.isFinite(e.createdAt)) return false
+  if (e.lastAccessedAt !== undefined && (typeof e.lastAccessedAt !== 'number' || !Number.isFinite(e.lastAccessedAt))) return false
+  if (e.finalizedAt !== undefined && (typeof e.finalizedAt !== 'number' || !Number.isFinite(e.finalizedAt))) return false
+  if (e.rolledBackAt !== undefined && (typeof e.rolledBackAt !== 'number' || !Number.isFinite(e.rolledBackAt))) return false
   if (e.afterHash !== undefined && !isValidSha256(e.afterHash)) return false
   if (e.status !== 'pending' && e.status !== 'active' && e.status !== 'rolled_back') return false
   return true
@@ -792,6 +803,8 @@ export function createAiCheckpointStore(options: AiCheckpointStoreOptions): AiCh
       if (validEntries.length !== obj.entries.length) {
         recoveredFromCorruption = true
         recoveryNotice = `Dropped ${obj.entries.length - validEntries.length} corrupt checkpoint record(s) during index recovery.`
+        // Persist cleaned index immediately so corrupt records do not remain on disk.
+        await writeIndexInternal({ version: INDEX_VERSION, entries: validEntries }).catch(() => {})
       }
       return { version: INDEX_VERSION, entries: validEntries }
     } catch (error) {
@@ -824,12 +837,12 @@ export function createAiCheckpointStore(options: AiCheckpointStoreOptions): AiCh
   ): Promise<{ reused: boolean }> => {
     const path = blobPathFor(hash)
     try {
-      const st = await stat(path)
-      if (st.isFile() && st.size === data.byteLength) {
+      const existing = await readFile(path)
+      if (existing.byteLength === data.byteLength && sha256Hex(existing) === hash) {
         return { reused: true }
       }
     } catch {
-      // Blob absent; write it atomically below.
+      // Blob absent or unreadable; rewrite it atomically below.
     }
     await atomicWriteSecure(path, data, {
       signal,
@@ -908,7 +921,7 @@ export function createAiCheckpointStore(options: AiCheckpointStoreOptions): AiCh
     return out
   }
 
-  const gcAndEnforceLru = async (index: PersistedIndex): Promise<void> => {
+  const enforceLruInMemory = (index: PersistedIndex): void => {
     const computeTotalBlobBytes = (entries: readonly AiCheckpointEntry[]): number => {
       const seen = new Map<string, number>()
       for (const e of entries) {
@@ -941,7 +954,10 @@ export function createAiCheckpointStore(options: AiCheckpointStoreOptions): AiCh
       if (evictIdx < 0) break
       index.entries.splice(evictIdx, 1)
     }
+  }
 
+  // Delete unreferenced blobs ONLY after the updated index has been durably committed.
+  const gcUnreferencedBlobs = async (index: PersistedIndex): Promise<void> => {
     const keep = referencedHashes(index.entries)
     const blobs = await listAllBlobFiles()
     for (const blob of blobs) {
@@ -1074,8 +1090,9 @@ export function createAiCheckpointStore(options: AiCheckpointStoreOptions): AiCh
           throwIfAborted(signal)
           const index = await readIndexInternal()
           index.entries.push(entry)
-          await gcAndEnforceLru(index)
+          enforceLruInMemory(index)
           await writeIndexInternal(index, signal)
+          await gcUnreferencedBlobs(index)
         })
 
         return { ok: true, checkpoint: entry, deduplicated: false, blobReused }
@@ -1155,8 +1172,9 @@ export function createAiCheckpointStore(options: AiCheckpointStoreOptions): AiCh
             ...(summary ? { summary } : {}),
           }
           index.entries[idx] = next
-          await gcAndEnforceLru(index)
+          enforceLruInMemory(index)
           await writeIndexInternal(index, signal)
+          await gcUnreferencedBlobs(index)
           return next
         })
 
@@ -1415,13 +1433,13 @@ export function createAiCheckpointStore(options: AiCheckpointStoreOptions): AiCh
             if (!req.force) {
               return {
                 ok: false,
-                conflict: true,
-                reason: 'external_modification',
+                conflict: false,
+                reason: 'oversized_cannot_backup',
                 currentHash: null,
                 expectedHash: entry.afterHash,
                 checkpoint: entry,
                 error:
-                  'Target file grew past the 50 MiB safety backup cap after this AI turn. Force rollback only if you have backed it up manually.',
+                  'Target file grew past the 50 MiB safety backup cap after this AI turn. Cannot create a safety backup automatically; back it up manually before forcing rollback.',
               }
             }
           } else if (code !== 'ENOENT') {
@@ -1561,8 +1579,9 @@ export function createAiCheckpointStore(options: AiCheckpointStoreOptions): AiCh
           return { ok: false, error: 'Checkpoint is locked by an active operation' }
         }
         index.entries.splice(idx, 1)
-        await gcAndEnforceLru(index)
+        enforceLruInMemory(index)
         await writeIndexInternal(index)
+        await gcUnreferencedBlobs(index)
         return { ok: true }
       })
     },

@@ -260,4 +260,44 @@ describe('AiCheckpointBar UI', () => {
     resolveRollback?.({ ok: true, checkpoint: { ...SAMPLE_ENTRY, status: 'rolled_back' } })
     await flush()
   })
+
+  it('ignores stale settlement from a cancelled rollback when a second rollback is in flight (#7)', async () => {
+    const resolvers: Array<(r: AiCheckpointRollbackResult) => void> = []
+    const rollbackMock = vi.fn(
+      () =>
+        new Promise<AiCheckpointRollbackResult>((resolve) => {
+          resolvers.push(resolve)
+        }),
+    )
+    const api = makeMockApi({ rollback: rollbackMock, cancel: vi.fn(async () => true) })
+
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+    act(() => {
+      root!.render(createElement(AiCheckpointBar, { lang: 'en', initialEntries: [SAMPLE_ENTRY], apiOverride: api }))
+    })
+    await flush()
+
+    const rbBtn = host.querySelector('[data-testid="ai-cp-rollback-btn-cp-demo-1"]') as HTMLButtonElement
+    // Start rollback #1, cancel via Escape, then immediately start rollback #2.
+    act(() => rbBtn.click())
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    })
+    act(() => rbBtn.click())
+    expect(rollbackMock).toHaveBeenCalledTimes(2)
+    expect(rbBtn.disabled).toBe(true)
+
+    // Stale error settlement from rollback #1 must NOT clear busy state or show error banner.
+    resolvers[0]!({ ok: false, error: 'stale failure' })
+    await flush()
+    expect(rbBtn.disabled).toBe(true)
+    expect(host.querySelector('[data-testid="ai-checkpoint-status"]')).toBeNull()
+
+    // Settle rollback #2 cleanly.
+    resolvers[1]!({ ok: true, checkpoint: { ...SAMPLE_ENTRY, status: 'rolled_back' } })
+    await flush()
+    expect(rbBtn.disabled).toBe(false)
+  })
 })

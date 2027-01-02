@@ -65,14 +65,16 @@ export function AiCheckpointBar({
   const [diffLoadingId, setDiffLoadingId] = useState<string | null>(null)
   const [busyRollbackId, setBusyRollbackId] = useState<string | null>(null)
   const [conflictPrompt, setConflictPrompt] = useState<ConflictPromptState | null>(null)
-  const activeOpIdRef = useRef<string | null>(null)
+  const activeDiffOpIdRef = useRef<string | null>(null)
+  const activeRollbackOpIdRef = useRef<string | null>(null)
   const rollbackInFlightRef = useRef<boolean>(false)
   const opSeqRef = useRef<number>(0)
 
-  const nextOpId = useCallback((prefix: string): string => {
+  const nextOpId = useCallback((prefix: 'diff' | 'rb'): string => {
     opSeqRef.current += 1
     const id = `${prefix}-${Date.now()}-${opSeqRef.current}`
-    activeOpIdRef.current = id
+    if (prefix === 'diff') activeDiffOpIdRef.current = id
+    else activeRollbackOpIdRef.current = id
     return id
   }, [])
 
@@ -113,16 +115,23 @@ export function AiCheckpointBar({
   }, [api, initialEntries, refresh, onChanged])
 
   const cancelActive = useCallback(() => {
-    const opId = activeOpIdRef.current
-    if (opId && api) {
-      void api.cancel(opId).catch(() => {})
-      activeOpIdRef.current = null
-      rollbackInFlightRef.current = false
+    let cancelled = false
+    const diffOp = activeDiffOpIdRef.current
+    const rbOp = activeRollbackOpIdRef.current
+    if (diffOp && api) {
+      activeDiffOpIdRef.current = null
       setDiffLoadingId(null)
-      setBusyRollbackId(null)
-      return true
+      void api.cancel(diffOp).catch(() => {})
+      cancelled = true
     }
-    return false
+    if (rbOp && api) {
+      activeRollbackOpIdRef.current = null
+      rollbackInFlightRef.current = false
+      setBusyRollbackId(null)
+      void api.cancel(rbOp).catch(() => {})
+      cancelled = true
+    }
+    return cancelled
   }, [api])
 
   // Escape cancels an in-flight diff/rollback or closes the active preview/prompt.
@@ -161,16 +170,19 @@ export function AiCheckpointBar({
       setStatusNotice(null)
       try {
         const res = await api.diff(checkpointId, { opId })
-        if (res.aborted) return
+        if (activeDiffOpIdRef.current !== opId || res.aborted) return
         setDiffById((prev) => ({ ...prev, [checkpointId]: res }))
       } catch (error) {
+        if (activeDiffOpIdRef.current !== opId) return
         setStatusNotice({
           kind: 'danger',
           text: error instanceof Error ? error.message : s.fallbackError,
         })
       } finally {
-        if (activeOpIdRef.current === opId) activeOpIdRef.current = null
-        setDiffLoadingId((cur) => (cur === checkpointId ? null : cur))
+        if (activeDiffOpIdRef.current === opId) {
+          activeDiffOpIdRef.current = null
+          setDiffLoadingId((cur) => (cur === checkpointId ? null : cur))
+        }
       }
     },
     [api, openDiffId, diffById, nextOpId, s.fallbackError],
@@ -189,7 +201,7 @@ export function AiCheckpointBar({
           createSafetyBackup,
           opId,
         })
-        if (res.aborted) {
+        if (activeRollbackOpIdRef.current !== opId || res.aborted) {
           return
         }
         if (res.conflict && (res.reason === 'external_modification' || res.reason === 'target_missing')) {
@@ -216,14 +228,17 @@ export function AiCheckpointBar({
         await refresh()
         onChanged?.()
       } catch (error) {
+        if (activeRollbackOpIdRef.current !== opId) return
         setStatusNotice({
           kind: 'danger',
           text: error instanceof Error ? error.message : s.fallbackError,
         })
       } finally {
-        rollbackInFlightRef.current = false
-        if (activeOpIdRef.current === opId) activeOpIdRef.current = null
-        setBusyRollbackId((cur) => (cur === checkpointId ? null : cur))
+        if (activeRollbackOpIdRef.current === opId) {
+          activeRollbackOpIdRef.current = null
+          rollbackInFlightRef.current = false
+          setBusyRollbackId((cur) => (cur === checkpointId ? null : cur))
+        }
       }
     },
     [api, busyRollbackId, nextOpId, refresh, onChanged, s.backupSaved, s.fallbackError],

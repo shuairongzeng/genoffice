@@ -166,4 +166,54 @@ describe('ai-checkpoint-ipc handlers', () => {
     expect(res.aborted).toBe(true)
     expect(store.activeLocks()).toEqual([])
   })
+
+  it('keeps distinct >80-char opIds with the same prefix from colliding (#8)', async () => {
+    const f1 = join(workDir, 'prefix-a.md')
+    const f2 = join(workDir, 'prefix-b.md')
+    await writeFile(f1, 'file-a\n', 'utf8')
+    await writeFile(f2, 'file-b\n', 'utf8')
+
+    let enteredCount = 0
+    let bothEntered!: () => void
+    const ready = new Promise<void>((r) => {
+      bothEntered = r
+    })
+    let release!: () => void
+    const gate = new Promise<void>((r) => {
+      release = r
+    })
+    const store = createAiCheckpointStore({
+      storeDir,
+      beforeCommitHook: async (phase) => {
+        if (phase === 'snapshot') {
+          enteredCount += 1
+          if (enteredCount === 2) bothEntered()
+          await gate
+        }
+      },
+    })
+    registerAiCheckpointIpc({
+      store,
+      isTrustedSender: (wc) => wc === trustedSender,
+      broadcast: () => {},
+    })
+
+    const ok = makeEvent(trustedSender)
+    const sharedPrefix = 'p'.repeat(90)
+    const opA = `${sharedPrefix}-A`
+    const opB = `${sharedPrefix}-B`
+
+    const pA = handlers.get(AI_CHECKPOINT_CHANNELS.snapshot)!(ok, { filePath: f1, opId: opA }) as Promise<AiCheckpointSnapshotResult>
+    const pB = handlers.get(AI_CHECKPOINT_CHANNELS.snapshot)!(ok, { filePath: f2, opId: opB }) as Promise<AiCheckpointSnapshotResult>
+    await ready
+
+    // Cancelling opA must NOT cancel opB even though their first 80 chars match.
+    expect(handlers.get(AI_CHECKPOINT_CHANNELS.cancel)!(ok, opA)).toBe(true)
+    release()
+
+    const [rA, rB] = await Promise.all([pA, pB])
+    expect(rA.ok).toBe(false)
+    expect(rA.aborted).toBe(true)
+    expect(rB.ok).toBe(true)
+  })
 })

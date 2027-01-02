@@ -148,6 +148,7 @@ export interface AiCheckpointRollbackResult {
     | 'invalid_id'
     | 'not_found'
     | 'external_modification'
+    | 'oversized_cannot_backup'
     | 'target_missing'
     | 'blob_corrupt'
     | 'blob_missing'

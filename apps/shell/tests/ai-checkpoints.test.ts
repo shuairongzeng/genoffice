@@ -504,8 +504,8 @@ describe('ai-checkpoints store', () => {
 
     const blocked = await store.rollback({ checkpointId: snap.checkpoint!.id })
     expect(blocked.ok).toBe(false)
-    expect(blocked.conflict).toBe(true)
-    expect(blocked.reason).toBe('external_modification')
+    expect(blocked.conflict).toBe(false)
+    expect(blocked.reason).toBe('oversized_cannot_backup')
     expect((await stat(file)).size).toBe(2_048)
   })
 
@@ -565,5 +565,148 @@ describe('ai-checkpoints store', () => {
     await writeFile(file, 'ok\n', 'utf8')
     const snap = await safeStore.snapshot({ filePath: file })
     expect(snap.ok).toBe(true)
+  })
+
+  it('commits index before blob GC so an aborted index write never orphans existing blobs (#1)', async () => {
+    const f1 = join(workDir, 'keep-me.txt')
+    const f2 = join(workDir, 'abort-me.txt')
+    await writeFile(f1, 'precious-v1\n', 'utf8')
+    await writeFile(f2, 'candidate-v2\n', 'utf8')
+
+    const clean = createAiCheckpointStore({ storeDir, maxCount: 1 })
+    const s1 = await clean.snapshot({ filePath: f1, turnId: 't1' })
+    expect(s1.ok).toBe(true)
+
+    const ctrl = new AbortController()
+    const abortOnIndex = createAiCheckpointStore({
+      storeDir,
+      maxCount: 1,
+      beforeCommitHook: (phase) => {
+        if (phase === 'index') ctrl.abort(new Error('index commit aborted'))
+      },
+    })
+    const s2 = await abortOnIndex.snapshot({ filePath: f2, turnId: 't2', signal: ctrl.signal })
+    expect(s2.ok).toBe(false)
+    expect(s2.reason).toBe('aborted')
+
+    // Original entry and its blob must both remain intact and restorable.
+    expect((await clean.listBlobHashes())).toContain(s1.checkpoint!.beforeHash)
+    await writeFile(f1, 'changed\n', 'utf8')
+    const rb1 = await clean.rollback({ checkpointId: s1.checkpoint!.id })
+    expect(rb1.ok).toBe(true)
+    expect(await readFile(f1, 'utf8')).toBe('precious-v1\n')
+  })
+
+  it('verifies existing blob SHA-256 in writeBlobIfMissing instead of reusing same-size corrupt blob (#2)', async () => {
+    const file = join(workDir, 'tamper-reuse.txt')
+    const content = 'HELLO-WORLD-12345\n'
+    await writeFile(file, content, 'utf8')
+    const store = createAiCheckpointStore({ storeDir })
+
+    const s1 = await store.snapshot({ filePath: file, turnId: 't1' })
+    const hash = s1.checkpoint!.beforeHash
+    const blobPath = join(storeDir, 'blobs', hash.slice(0, 2), hash)
+    // Corrupt blob with exact same byte length.
+    await writeFile(blobPath, 'XXXXX-WORLD-12345\n', 'utf8')
+
+    const s2 = await store.snapshot({ filePath: file, turnId: 't2' })
+    expect(s2.ok).toBe(true)
+    expect(s2.blobReused).toBe(false)
+
+    await writeFile(file, 'after\n', 'utf8')
+    const rb2 = await store.rollback({ checkpointId: s2.checkpoint!.id })
+    expect(rb2.ok).toBe(true)
+    expect(await readFile(file, 'utf8')).toBe(content)
+  })
+
+  it('returns non-looping oversized_cannot_backup on EFBIG even when createSafetyBackup=true (#3)', async () => {
+    const file = join(workDir, 'oversized-after.bin')
+    await writeFile(file, 'small\n', 'utf8')
+    const store = createAiCheckpointStore({ storeDir, maxFileBytes: 1_024 })
+    const snap = await store.snapshot({ filePath: file, turnId: 't-big' })
+    await writeFile(file, 'after-ai\n', 'utf8')
+    await store.finalize(snap.checkpoint!.id)
+    await writeFile(file, Buffer.alloc(2_048, 0x5a))
+
+    const rb1 = await store.rollback({ checkpointId: snap.checkpoint!.id })
+    expect(rb1.ok).toBe(false)
+    expect(rb1.conflict).toBe(false)
+    expect(rb1.reason).toBe('oversized_cannot_backup')
+
+    const rb2 = await store.rollback({ checkpointId: snap.checkpoint!.id, createSafetyBackup: true })
+    expect(rb2.ok).toBe(false)
+    expect(rb2.conflict).toBe(false)
+    expect(rb2.reason).toBe('oversized_cannot_backup')
+    expect((await stat(file)).size).toBe(2_048)
+  })
+
+  it('scans past 8 KiB for NUL bytes in detectBinaryFormat (#4)', () => {
+    const mixed = Buffer.concat([Buffer.alloc(8192, 0x61), Buffer.from([0x00, 0x01, 0x02, 0xff])])
+    expect(detectBinaryFormat(mixed)).toEqual({ isBinary: true, formatHint: 'binary-null-bytes' })
+  })
+
+  it('rejects symlinks instead of clobbering them during rollback (#5)', async () => {
+    const { symlink } = await import('node:fs/promises')
+    const target = join(workDir, 'real-target.txt')
+    const link = join(workDir, 'link-target.txt')
+    await writeFile(target, 'real-v1\n', 'utf8')
+    try {
+      await symlink(target, link, 'file')
+    } catch {
+      // Skip on restricted Windows accounts without symlink privilege.
+      return
+    }
+    const store = createAiCheckpointStore({ storeDir })
+    const res = await store.snapshot({ filePath: link })
+    expect(res.ok).toBe(false)
+    expect(res.reason).toBe('not_regular_file')
+  })
+
+  it('rejects relative/unsafe filePath and persists cleaned index during partial recovery (#6/P7)', async () => {
+    await mkdir(storeDir, { recursive: true })
+    const validEntry = {
+      id: 'cp-valid-1',
+      filePath: join(workDir, 'ok.md'),
+      canonicalPath: join(workDir, 'ok.md').toLowerCase(),
+      fileName: 'ok.md',
+      beforeHash: 'a'.repeat(64),
+      beforeBytes: 10,
+      beforeMtimeMs: 1000,
+      isBinary: false,
+      status: 'active',
+      createdAt: 1000,
+      lastAccessedAt: 1000,
+    }
+    const badRelEntry = {
+      ...validEntry,
+      id: 'cp-bad-rel',
+      filePath: 'relative/escape.txt',
+      canonicalPath: 'relative/escape.txt',
+    }
+    await writeFile(
+      join(storeDir, 'index.json'),
+      JSON.stringify({ version: 1, entries: [badRelEntry, validEntry] }),
+      'utf8',
+    )
+
+    const store = createAiCheckpointStore({ storeDir })
+    const listed = await store.list()
+    expect(listed.recoveredFromCorruption).toBe(true)
+    expect(listed.entries.map((e) => e.id)).toEqual(['cp-valid-1'])
+
+    // Verify cleaned index was persisted to disk immediately.
+    const persisted = JSON.parse(await readFile(join(storeDir, 'index.json'), 'utf8')) as {
+      entries: Array<{ id: string }>
+    }
+    expect(persisted.entries.map((e) => e.id)).toEqual(['cp-valid-1'])
+  })
+
+  it('reports sectionsChanged=1 on pure equal-byte EOL swaps (P8)', () => {
+    const before = Buffer.from('a\r\nb\nc\n', 'utf8')
+    const after = Buffer.from('a\nb\r\nc\n', 'utf8')
+    const res = computeChangeStatsAndDiff(before, after, { fileName: 'eol.txt' })
+    expect(res.stats.bytesDelta).toBe(0)
+    expect(res.stats.sectionsChanged).toBe(1)
+    expect(res.unifiedText).toContain('line endings changed')
   })
 })
