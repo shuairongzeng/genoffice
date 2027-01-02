@@ -69,6 +69,8 @@ import {
 } from './butler-memory-store'
 import type { ButlerMissionEngine } from './butler-mission-engine'
 import { readButlerPrefs, writeButlerPrefs } from './butler-prefs-store'
+import { registerButlerVoiceHudIpc } from './butler-voice-hud-ipc'
+import type { ButlerVoiceHudRuntime } from './butler-voice-hud-runtime'
 import {
   readButlerVoiceConfig,
   writeButlerVoiceConfig,
@@ -263,6 +265,7 @@ export interface ButlerIpcDeps {
   memoryPath?: () => string
   autopilot?: ButlerAutopilotService
   activeContextBridge?: ButlerActiveContextBridge
+  voiceHudRuntime?: ButlerVoiceHudRuntime
   openDesk?: (payload?: ButlerOpenDeskPayload) => void
   voiceService?: ButlerVoiceService
   showHud?: () => void
@@ -1031,4 +1034,5 @@ export function registerButlerIpc(deps: ButlerIpcDeps): void {
       return deps.activeContextBridge.getState()
     },
   )
+  registerButlerVoiceHudIpc({ isAuthorizedSender, ...deps.voiceHudRuntime })
 }
