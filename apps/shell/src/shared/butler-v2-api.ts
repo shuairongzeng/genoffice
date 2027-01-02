@@ -363,6 +363,14 @@ export interface ButlerActiveContextConfigPatch {
   readonly maxExcerptChars?: number
 }
 
+export interface ButlerSplitPaneContext {
+  readonly id: string
+  readonly kind: string
+  readonly title: string
+  readonly pathGranted: boolean
+  readonly filePath?: string
+}
+
 export interface ButlerActiveContextSnapshot {
   readonly captureId: string
   readonly capturedAt: number
@@ -375,6 +383,7 @@ export interface ButlerActiveContextSnapshot {
   readonly excerptTruncated: boolean
   readonly redactedCount: number
   readonly stale: boolean
+  readonly splitTabs?: readonly ButlerSplitPaneContext[]
 }
 
 export interface ButlerActiveContextState {

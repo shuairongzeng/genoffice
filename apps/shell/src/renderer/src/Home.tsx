@@ -45,7 +45,7 @@ import { dockCustomLabel, dockCustomIcon, dockCustomTile } from './dock-custom'
 import { DockFlyGhost, useDockFlyGhost, type DockGhostFrom } from './dock-ghost'
 import { desktopAppOpen, isOpenableDocument } from './desktop-items'
 import { HomeTabs, useSplitCompareActions } from './HomeTabs'
-import { SplitDivider } from './SplitDivider'
+import { SplitViewHandle } from './SplitViewHandle'
 import { KbAskPanel } from './KbAskPanel'
 import { FileBadge } from './file-badge'
 import { placeFolderMenu } from './folder-menu-position'
@@ -3877,12 +3877,16 @@ export function Home() {
          *  carving anything off */}
         <div className="home-stage" ref={stageRef}>
           {docTabActive && splitState && !splitState.suspended && (
-            <SplitDivider
+            <SplitViewHandle
               ratio={splitState.ratio}
               activePane={splitState.activePane}
               containerRef={stageRef}
+              splitActive={true}
+              lang={lang}
               onRatioChange={handleSplitRatioChange}
               onFocusPane={handleSplitFocusPane}
+              onSwap={handleSplitSwap}
+              onClose={handleSplitToggle}
             />
           )}
           {desktopMode ? (

@@ -1,0 +1,228 @@
+/* Dual-pane split-view divider handle and controls.
+ * Strictly uses GenOffice theme CSS tokens (zero raw hex/rgb color literals). */
+
+.split-view-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 30;
+}
+
+.split-view-focus-bar {
+  position: absolute;
+  top: 0;
+  height: 2px;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+.split-view-focus-bar.is-active {
+  background: var(--accent);
+}
+
+.split-view-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: col-resize;
+  pointer-events: auto;
+  user-select: none;
+  touch-action: none;
+  background: transparent;
+}
+
+.split-view-divider:focus-visible {
+  outline: none;
+}
+
+.split-view-divider-line {
+  position: relative;
+  width: 2px;
+  height: 100%;
+  background: var(--border-strong);
+  transition:
+    width var(--transition-fast),
+    background var(--transition-fast);
+}
+
+.split-view-divider-grip {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 36px;
+  border-radius: var(--radius-30);
+  transform: translate(-50%, -50%);
+  background: var(--border-strong);
+  opacity: 0;
+  transition:
+    opacity var(--transition-fast),
+    background var(--transition-fast);
+}
+
+.split-view-divider:hover .split-view-divider-line,
+.split-view-divider.is-dragging .split-view-divider-line,
+.split-view-divider:focus-visible .split-view-divider-line {
+  width: 3px;
+  background: var(--accent);
+}
+
+.split-view-divider:hover .split-view-divider-grip,
+.split-view-divider.is-dragging .split-view-divider-grip,
+.split-view-divider:focus-visible .split-view-divider-grip {
+  opacity: 1;
+  background: var(--accent);
+}
+
+.split-view-controls {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-8);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-pill);
+  pointer-events: auto;
+  opacity: 0;
+  transition:
+    opacity var(--transition-fast),
+    border-color var(--transition-fast);
+  white-space: nowrap;
+}
+
+.split-view-divider:hover .split-view-controls,
+.split-view-divider:focus-within .split-view-controls,
+.split-view-divider.is-dragging .split-view-controls,
+.split-view-controls:hover,
+.split-view-controls:focus-within {
+  opacity: 1;
+  border-color: var(--border-strong);
+}
+
+.split-view-ratio-badge {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 3px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-6);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--shadow-btn-hover);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.split-view-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-6);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.split-view-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.split-view-btn:active {
+  background: var(--pressed);
+}
+
+.split-view-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.split-view-btn.is-danger:hover {
+  background: var(--danger-bg);
+  color: var(--danger);
+  border-color: var(--danger-border);
+}
+
+.split-view-narrow-banner {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-8);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: var(--text-caption);
+  box-shadow: var(--shadow-pill);
+  pointer-events: auto;
+  max-width: calc(100% - 24px);
+}
+
+.split-view-narrow-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.split-view-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-6);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: var(--text-caption);
+  cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.split-view-toggle-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border-hover);
+}
+
+.split-view-toggle-btn.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.split-view-toggle-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
