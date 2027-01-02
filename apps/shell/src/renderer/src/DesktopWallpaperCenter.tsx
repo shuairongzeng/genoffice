@@ -62,23 +62,12 @@ const LABEL_PRESETS = [
 /** a valid label color: '' (automatic) or #rgb / #rrggbb, mirroring the store */
 const LABEL_HEX_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/
 
-/** the shipped wallpapers, as tools/gen-wallpapers.mjs's manifest lists them */
-export const BUILTIN_WALLPAPERS = [
-  { id: 'brand-aurora', nameKey: 'wpNameAurora' },
-  { id: 'starfield-night', nameKey: 'wpNameStarfield' },
-  { id: 'warm-dusk', nameKey: 'wpNameDusk' },
-  { id: 'dot-grid-dark', nameKey: 'wpNameDots' },
-  { id: 'minimal-light', nameKey: 'wpNameMinimal' },
-  { id: 'teal-deep', nameKey: 'wpNameTeal' },
-] as const satisfies ReadonlyArray<{ id: string; nameKey: keyof DesktopStrings }>
-
-/** the two animated wallpapers: the live CSS aurora and the starfield PNG */
-export const ANIMATED_WALLPAPERS = ['default', 'builtin:starfield-night'] as const
-
-/** static builtin wallpapers cycled by the carousel and displayed in the gallery */
-export const STATIC_WALLPAPERS = BUILTIN_WALLPAPERS.filter(
-  ({ id }) => id !== 'starfield-night',
-).map(({ id }) => `builtin:${id}`)
+import {
+  ANIMATED_WALLPAPERS,
+  BUILTIN_WALLPAPERS,
+  STATIC_WALLPAPERS,
+} from './desktop-wallpapers'
+export { ANIMATED_WALLPAPERS, BUILTIN_WALLPAPERS, STATIC_WALLPAPERS }
 
 function customWallpaperDisplayName(id: string): string {
   const raw = id.slice('custom:'.length)

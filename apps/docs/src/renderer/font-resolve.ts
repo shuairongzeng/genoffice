@@ -163,6 +163,14 @@ declare global {
 
 const reported = new Set<string>()
 
+function isDevMode(): boolean {
+  // Avoid `import.meta.env` so esbuild CJS bundles never emit `empty-import-meta`.
+  return (
+    typeof process !== 'undefined' &&
+    (process.env?.NODE_ENV === 'development' || process.env?.NODE_ENV === 'test')
+  )
+}
+
 /** Shadow mode: the old table answers, disagreements are recorded for the cutover audit */
 export function recordResolveDiff(name: string, legacy: number, face: ResolvedFace | null): void {
   const key = faceKey(name)
@@ -176,5 +184,5 @@ export function recordResolveDiff(name: string, legacy: number, face: ResolvedFa
     source: face?.source ?? null,
   }
   ;(globalThis.__fontResolveDiff ??= []).push(diff)
-  if (import.meta.env?.DEV) console.warn('[font-resolve] shadow disagreement', diff)
+  if (isDevMode()) console.warn('[font-resolve] shadow disagreement', diff)
 }

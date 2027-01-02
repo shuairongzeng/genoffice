@@ -796,17 +796,9 @@ const config = {
       from: '../../node_modules/@rhwp/core/rhwp_bg.wasm',
       to: 'wasm/rhwp_bg.wasm',
     },
-    // platform system-OCR helpers for scanned-page recovery (each exists only
-    // on its own build platform; electron-builder skips absent sources and the
-    // engine resolver degrades to the bitmap fallback when missing)
-    {
-      from: '../../packages/pdf2docx/ocr-helper/vision-ocr',
-      to: 'ocr/vision-ocr',
-    },
-    {
-      from: '../../packages/pdf2docx/ocr-helper/win-ocr.exe',
-      to: 'ocr/win-ocr.exe',
-    },
+    // Platform system-OCR helpers (vision-ocr on macOS, win-ocr.exe on Windows)
+    // live in mac.extraResources / win.extraResources so cross-platform builds
+    // never log "file source doesn't exist" for the other platform's binary.
     {
       from: '../../node_modules/@genspark/cli',
       to: 'gsk/node_modules/@genspark/cli',
@@ -930,6 +922,11 @@ const config = {
         from: '../sheets/native/xlsx-engine/target/release/xlsx-sidecar',
         to: 'native/xlsx-sidecar',
       },
+      // macOS local-OCR helper for scanned-page recovery (compiled by ensurePlatformHelpers)
+      {
+        from: '../../packages/pdf2docx/ocr-helper/vision-ocr',
+        to: 'ocr/vision-ocr',
+      },
     ],
   },
   win: {
@@ -949,6 +946,11 @@ const config = {
       {
         from: WIN_CLIPBOARD_HELPER,
         to: 'native/win-clipboard-helper.exe',
+      },
+      // Windows local-OCR helper for scanned-page recovery (compiled by ensurePlatformHelpers)
+      {
+        from: '../../packages/pdf2docx/ocr-helper/win-ocr.exe',
+        to: 'ocr/win-ocr.exe',
       },
       // Windows Explorer "New" menu blank documents, registered by
       // build/installer.nsh (ShellNew → $INSTDIR\resources\shell-new) —
@@ -1011,6 +1013,11 @@ const config = {
       {
         from: '../sheets/native/xlsx-engine/target/release/xlsx-sidecar',
         to: 'native/xlsx-sidecar',
+      },
+      // macOS local-OCR helper for scanned-page recovery (compiled by ensurePlatformHelpers)
+      {
+        from: '../../packages/pdf2docx/ocr-helper/vision-ocr',
+        to: 'ocr/vision-ocr',
       },
     ],
   },

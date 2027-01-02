@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
   CSSProperties,
   DragEvent as ReactDragEvent,
@@ -36,13 +36,17 @@ import {
   partitionDesktopItems,
   removeItemsFromBoxes,
 } from './desktop-boxes'
-import { DesktopPropsDialog, IconPropsDialog } from './DesktopProperties'
 import type { DesktopPropsTarget } from './DesktopProperties'
-import {
-  ANIMATED_WALLPAPERS,
-  DesktopWallpaperCenter,
-  STATIC_WALLPAPERS,
-} from './DesktopWallpaperCenter'
+const DesktopPropsDialog = lazy(() =>
+  import('./DesktopProperties').then((m) => ({ default: m.DesktopPropsDialog })),
+)
+const IconPropsDialog = lazy(() =>
+  import('./DesktopProperties').then((m) => ({ default: m.IconPropsDialog })),
+)
+import { ANIMATED_WALLPAPERS, STATIC_WALLPAPERS } from './desktop-wallpapers'
+const DesktopWallpaperCenter = lazy(() =>
+  import('./DesktopWallpaperCenter').then((m) => ({ default: m.DesktopWallpaperCenter })),
+)
 import { FileBadge } from './file-badge'
 import { placeFolderMenu, submenuFlipsOutOfView } from './folder-menu-position'
 import { computeSubmenuTopOffset, isMovingTowardSubmenu, type Point2D } from './menu-hover-intent'
@@ -4202,48 +4206,54 @@ export function DesktopView({
         )}
       </div>
       {propsTarget !== null && (
-        <IconPropsDialog
-          key={propsTarget.path}
-          target={propsTarget}
-          lang={lang}
-          strings={s}
-          onClose={() => setPropsTarget(null)}
-        />
+        <Suspense fallback={null}>
+          <IconPropsDialog
+            key={propsTarget.path}
+            target={propsTarget}
+            lang={lang}
+            strings={s}
+            onClose={() => setPropsTarget(null)}
+          />
+        </Suspense>
       )}
       {desktopPropsOpen && (
-        <DesktopPropsDialog
-          strings={s}
-          fileCount={icons.reduce(
-            (sum, icon) =>
-              sum +
-              (icon.kind === 'file'
-                ? 1
-                : icon.kind === 'stack'
-                  ? (icon.stackItems?.length ?? 0)
-                  : 0),
-            0,
-          )}
-          folderCount={icons.filter((icon) => icon.kind === 'folder').length}
-          recentsMode={recentsMode}
-          useStacks={useStacks}
-          hiddenRecentsCount={prefs.hiddenRecentPaths?.length ?? 0}
-          onChangeRecentsMode={(mode) => applyPrefs({ recentsMode: mode })}
-          onToggleUseStacks={(next) => applyPrefs({ useStacks: next })}
-          onRestoreHiddenRecents={restoreHiddenRecents}
-          onClose={() => setDesktopPropsOpen(false)}
-          onOpenSettings={() => onOpenSettings({ section: 'desktop' })}
-        />
+        <Suspense fallback={null}>
+          <DesktopPropsDialog
+            strings={s}
+            fileCount={icons.reduce(
+              (sum, icon) =>
+                sum +
+                (icon.kind === 'file'
+                  ? 1
+                  : icon.kind === 'stack'
+                    ? (icon.stackItems?.length ?? 0)
+                    : 0),
+              0,
+            )}
+            folderCount={icons.filter((icon) => icon.kind === 'folder').length}
+            recentsMode={recentsMode}
+            useStacks={useStacks}
+            hiddenRecentsCount={prefs.hiddenRecentPaths?.length ?? 0}
+            onChangeRecentsMode={(mode) => applyPrefs({ recentsMode: mode })}
+            onToggleUseStacks={(next) => applyPrefs({ useStacks: next })}
+            onRestoreHiddenRecents={restoreHiddenRecents}
+            onClose={() => setDesktopPropsOpen(false)}
+            onOpenSettings={() => onOpenSettings({ section: 'desktop' })}
+          />
+        </Suspense>
       )}
       {wpCenterOpen && (
-        <DesktopWallpaperCenter
-          strings={s}
-          prefs={prefs}
-          applyPrefs={applyPrefs}
-          applyWallpaper={applyWallpaper}
-          wallpaperImages={wallpaperImages}
-          fitApplies={fitApplies}
-          onClose={() => setWpCenterOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <DesktopWallpaperCenter
+            strings={s}
+            prefs={prefs}
+            applyPrefs={applyPrefs}
+            applyWallpaper={applyWallpaper}
+            wallpaperImages={wallpaperImages}
+            fitApplies={fitApplies}
+            onClose={() => setWpCenterOpen(false)}
+          />
+        </Suspense>
       )}
       {confirmRemove !== null && (
         <div

@@ -46,7 +46,6 @@ import { DockFlyGhost, useDockFlyGhost, type DockGhostFrom } from './dock-ghost'
 import { desktopAppOpen, isOpenableDocument } from './desktop-items'
 import { HomeTabs, useSplitCompareActions } from './HomeTabs'
 import { SplitDivider } from './SplitDivider'
-import { KbAskPanel } from './KbAskPanel'
 import { FileBadge } from './file-badge'
 import { placeFolderMenu } from './folder-menu-position'
 import type {
@@ -97,7 +96,6 @@ import {
 } from './app-glyphs'
 import { TodoCard } from './todo-card'
 import { DesktopWindow } from './DesktopWindow'
-import { DesktopMediaPlayerWindow } from './DesktopMediaPlayerWindow'
 import {
   INITIAL_DESKTOP_WM_STATE,
   desktopWmReducer,
@@ -146,6 +144,10 @@ const FilePreviewPane = lazy(() =>
 )
 const TerminalDrawer = lazy(() =>
   import('./terminal/TerminalDrawer').then((m) => ({ default: m.TerminalDrawer })),
+)
+const KbAskPanel = lazy(() => import('./KbAskPanel').then((m) => ({ default: m.KbAskPanel })))
+const DesktopMediaPlayerWindow = lazy(() =>
+  import('./DesktopMediaPlayerWindow').then((m) => ({ default: m.DesktopMediaPlayerWindow })),
 )
 import { sessionKeyOf, type SessionTarget } from './ask-session-binding'
 import { FolderPicker } from './FolderPicker'
@@ -3538,24 +3540,25 @@ export function Home() {
             const visible = desktopMode && !docTabActive
             if (win.kind === 'player') {
               return (
-                <DesktopMediaPlayerWindow
-                  key={win.id}
-                  windowId={win.id}
-                  zIndex={zIndex}
-                  lang={lang}
-                  visible={visible}
-                  focused={focused}
-                  stage={effectivePlayerStage}
-                  mode={win.mode}
-                  autoHideHeaderOnMaximize={autoHideTopBarEnabled}
-                  loadRequest={playerLoadReq}
-                  command={playerCmd}
-                  onFocus={() => dispatchWm({ type: 'focus', id: win.id })}
-                  onModeChange={handlePlayerModeChange}
-                  onClose={() => dispatchWm({ type: 'close', id: win.id })}
-                  onOpenInTab={handleOpenMediaInTab}
-                  onPlaybackChange={setPlayerPlayback}
-                />
+                <Suspense key={win.id} fallback={null}>
+                  <DesktopMediaPlayerWindow
+                    windowId={win.id}
+                    zIndex={zIndex}
+                    lang={lang}
+                    visible={visible}
+                    focused={focused}
+                    stage={effectivePlayerStage}
+                    mode={win.mode}
+                    autoHideHeaderOnMaximize={autoHideTopBarEnabled}
+                    loadRequest={playerLoadReq}
+                    command={playerCmd}
+                    onFocus={() => dispatchWm({ type: 'focus', id: win.id })}
+                    onModeChange={handlePlayerModeChange}
+                    onClose={() => dispatchWm({ type: 'close', id: win.id })}
+                    onOpenInTab={handleOpenMediaInTab}
+                    onPlaybackChange={setPlayerPlayback}
+                  />
+                </Suspense>
               )
             }
             const onFocus = () => dispatchWm({ type: 'focus', id: win.id })
@@ -3985,29 +3988,31 @@ export function Home() {
         onNextPet={cycleNextPet}
         onOpenPetSettings={() => setSettingsRequest({ section: 'aiPet' })}
       >
-        <KbAskPanel
-          petId={petPrefs.petId}
-          onOpenPath={(path, text, page) =>
-            void window.aiOffice.openPath(
-              path,
-              text || page !== undefined
-                ? { ...(text ? { text } : {}), ...(page !== undefined ? { page } : {}) }
-                : undefined,
-            )
-          }
-          onGoToRecents={() => changeView('recent')}
-          onOpenModelSettings={() => setSettingsRequest({ section: 'aiModel' })}
-          onOpenScopeSettings={() => setSettingsRequest({ section: 'general' })}
-          pendingQuery={pendingAskQuery}
-          onPendingQueryConsumed={() => setPendingAskQuery(null)}
-          focusSignal={focusComposerSeq}
-          onCollapse={() => applyDockPrefs({ collapsed: true })}
-          onOpenKbCenter={showKbCenter}
-          onOpenSessionsCenter={showSessionsCenter}
-          requestedSession={requestedSession}
-          onRequestedSessionConsumed={() => setRequestedSession(null)}
-          onPetActivityChange={setPetRunState}
-        />
+        <Suspense fallback={null}>
+          <KbAskPanel
+            petId={petPrefs.petId}
+            onOpenPath={(path, text, page) =>
+              void window.aiOffice.openPath(
+                path,
+                text || page !== undefined
+                  ? { ...(text ? { text } : {}), ...(page !== undefined ? { page } : {}) }
+                  : undefined,
+              )
+            }
+            onGoToRecents={() => changeView('recent')}
+            onOpenModelSettings={() => setSettingsRequest({ section: 'aiModel' })}
+            onOpenScopeSettings={() => setSettingsRequest({ section: 'general' })}
+            pendingQuery={pendingAskQuery}
+            onPendingQueryConsumed={() => setPendingAskQuery(null)}
+            focusSignal={focusComposerSeq}
+            onCollapse={() => applyDockPrefs({ collapsed: true })}
+            onOpenKbCenter={showKbCenter}
+            onOpenSessionsCenter={showSessionsCenter}
+            requestedSession={requestedSession}
+            onRequestedSessionConsumed={() => setRequestedSession(null)}
+            onPetActivityChange={setPetRunState}
+          />
+        </Suspense>
       </AiDock>
       {confirmDialog}
       {confirmDelete && (

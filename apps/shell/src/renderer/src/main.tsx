@@ -3,7 +3,6 @@ import { createRoot } from 'react-dom/client'
 import { htmlDir, htmlLang } from '@genoffice/i18n'
 import { AppFrame } from './AppFrame'
 import { LocaleProvider } from './locale'
-import { AskPanelEntry, isAskPanelView } from './panel-entry'
 import { DockEntry, isDockView } from './dock-entry'
 import { TopBarEntry, isTopBarView } from './topbar-entry'
 import '@genoffice/ui/tokens.css'
@@ -16,7 +15,6 @@ import '@genoffice/ui/ai-panel.css'
 import '@genoffice/ui/ai-confirm-card.css'
 import '@genoffice/ui/scrollbar.css'
 import './home.css'
-import { ButlerHudEntry, isButlerHudView } from './butler-hud-entry'
 import { applyAiPanelPrefs, installScreenTips } from '@genoffice/ui'
 import { loadStrings } from './strings'
 
@@ -39,7 +37,7 @@ const isTerminal = params.get('view') === 'terminal'
 // surface W2's native overlay view above documents loads. Like the manual,
 // it shares this boot (language, theme, panel prefs) but renders none of
 // the workbench around it.
-const isAskPanel = isAskPanelView()
+const isAskPanel = params.get('view') === 'ask-panel'
 // The dock's standalone mount (?view=dock): the fisheye dock alone, the
 // surface the doc-mode native overlay loads above covering documents. Like
 // the ask panel it shares this boot but renders none of the workbench —
@@ -48,7 +46,7 @@ const isAskPanel = isAskPanelView()
 // surface's contract; its shape is main's state machine)
 const isDock = isDockView()
 const isTopBar = isTopBarView()
-const isButlerHud = isButlerHudView()
+const isButlerHud = params.get('view') === 'butler-hud'
 
 const snap =
   !isHelp &&
@@ -104,6 +102,12 @@ void bootPrefsPromise.then(async ([lang, onboardingSeen, theme]) => {
   // fetch only the current language's dictionary before first paint; switching
   // later loads the new one before the re-render
   await loadStrings(lang)
+  const ButlerHudEntry = React.lazy(() =>
+    import('./butler-hud-entry').then((m) => ({ default: m.ButlerHudEntry })),
+  )
+  const AskPanelEntry = React.lazy(() =>
+    import('./panel-entry').then((m) => ({ default: m.AskPanelEntry })),
+  )
   const HelpScreen = React.lazy(() =>
     import('./i18n/help/HelpScreen').then((m) => ({ default: m.HelpScreen })),
   )
@@ -120,13 +124,17 @@ void bootPrefsPromise.then(async ([lang, onboardingSeen, theme]) => {
     <React.StrictMode>
       <LocaleProvider initial={lang}>
         {isAskPanel ? (
-          <AskPanelEntry />
+          <React.Suspense fallback={null}>
+            <AskPanelEntry />
+          </React.Suspense>
         ) : isDock ? (
           <DockEntry />
         ) : isTopBar ? (
           <TopBarEntry />
         ) : isButlerHud ? (
-          <ButlerHudEntry />
+          <React.Suspense fallback={null}>
+            <ButlerHudEntry />
+          </React.Suspense>
         ) : isCompare ? (
           <React.Suspense fallback={<div className="boot" />}>
             <CompareView />
