@@ -21,6 +21,8 @@ import {
 } from './tools/session-tools'
 import { createOpenDocumentTools, type OpenDocumentsControl } from './tools/open-documents-tools'
 import { createDesktopTools } from './tools/desktop-tools'
+import { createWhiteboardTools, createWhiteboardStore, type WhiteboardStore, type WhiteboardToolsDeps } from './tools/whiteboard-tools'
+import { createBrowserTools, createBrowserStore, type BrowserStore, type BrowserToolsDeps } from './tools/browser-tools'
 import type { DesktopControlDeps } from '../desktop-control'
 
 /**
@@ -70,6 +72,10 @@ export interface McpRuntimeDeps {
   auditFilePath?: string
   /** fired whenever the live audit stream or pending approvals change */
   onAuditChanged?: (snapshot: McpAuditSnapshot) => void
+  /** optional overrides for local-only whiteboard MCP tools */
+  whiteboardControl?: Partial<WhiteboardToolsDeps>
+  /** optional overrides for local-only browser MCP tools */
+  browserControl?: Partial<BrowserToolsDeps>
 }
 
 export interface McpSettings {
@@ -96,6 +102,8 @@ let deps: McpRuntimeDeps | null = null
 let service: McpServerService | null = null
 let logger: McpLogger | null = null
 let auditLog: McpAuditLog | null = null
+let wbStore: WhiteboardStore = createWhiteboardStore()
+let brStore: BrowserStore = createBrowserStore()
 let currentSettings: McpSettings = {
   enabled: false,
   port: DEFAULT_MCP_PORT,
@@ -110,6 +118,8 @@ export function configureMcpRuntime(runtimeDeps: McpRuntimeDeps): void {
     persistPath: runtimeDeps.auditFilePath,
     onChange: runtimeDeps.onAuditChanged,
   })
+  wbStore = runtimeDeps.whiteboardControl?.store ?? createWhiteboardStore()
+  brStore = runtimeDeps.browserControl?.store ?? createBrowserStore()
 }
 
 export function getMcpAuditSnapshot(): McpAuditSnapshot {
@@ -236,6 +246,8 @@ function buildTools(): McpToolDefinition[] {
     // CLI's `desktop` domain reaches over the control socket; only registered
     // where a desktop exists (headless runs pass no desktopControl)
     ...(deps.desktopControl ? createDesktopTools(deps.desktopControl) : []),
+    ...createWhiteboardTools({ defaultSaveDir: deps.defaultSaveDir, ...deps.whiteboardControl, store: wbStore }),
+    ...createBrowserTools({ defaultSaveDir: deps.defaultSaveDir, ...deps.browserControl, store: brStore }),
   ]
 }
 
@@ -315,6 +327,8 @@ export function mcpStatus(): McpStatus {
       // read_pdf is headless and always registered, so the family is always
       // visible (read-only until the pdf editor is driven)
       'pdf',
+      'whiteboard',
+      'browser',
     ],
   }
 }

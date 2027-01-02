@@ -42,6 +42,7 @@ const SECRET_VALUE_PATTERNS: readonly RegExp[] = [
   /\bgh[pousr]_[A-Za-z0-9]{16,}/g,
   /\bAIza[A-Za-z0-9_-]{20,}/g,
   /\bxox[baprs]-[A-Za-z0-9-]{10,}/g,
+  /(https?:\/\/[^:/\s@]+:)([^@\s]+)(@)/gi,
   /([?&](?:api[-_]?key|token|access[-_]?token|refresh[-_]?token|id[-_]?token|secret|password|key)=)([^&\s]+)/gi,
   /((?:api[-_]?key|password|passwd|secret|access[-_]?token|refresh[-_]?token|id[-_]?token|client[-_]?secret|authorization|token)\s*[:=]\s*["']?)([^\s"',;}{]+)/gi,
 ]
@@ -60,6 +61,10 @@ const ALWAYS_MUTATING_TOOLS = new Set<string>([
   'desktop_arrange',
   'desktop_todo_add',
   'desktop_workflow_run',
+  'whiteboard_create',
+  'whiteboard_apply_ops',
+  'whiteboard_export',
+  'browser_capture_screenshot',
 ])
 
 export function isHighImpactMutatingTool(toolName: string, args: Record<string, unknown>): boolean {
@@ -82,7 +87,9 @@ export function redactStringSecrets(input: string): string {
   let out = input
   for (const pattern of SECRET_VALUE_PATTERNS) {
     pattern.lastIndex = 0
-    if (pattern.source.startsWith('([?&]') || pattern.source.startsWith('((?:api')) {
+    if (pattern.source.startsWith('(https?:')) {
+      out = out.replace(pattern, `$1${REDACTED}$3`)
+    } else if (pattern.source.startsWith('([?&]') || pattern.source.startsWith('((?:api')) {
       out = out.replace(pattern, `$1${REDACTED}`)
     } else if (/Bearer/i.test(pattern.source)) {
       out = out.replace(pattern, `Bearer ${REDACTED}`)

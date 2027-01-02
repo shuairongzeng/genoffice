@@ -25,7 +25,10 @@ export interface McpToolDefinition {
   /** zod raw shape, as the SDK expects (not a z.object()) */
   inputSchema?: ZodRawShape
   /** return value is serialized as JSON text; a thrown error becomes isError */
-  handler: (args: Record<string, unknown>) => Promise<unknown> | unknown
+  handler: (
+    args: Record<string, unknown>,
+    extra?: { signal?: AbortSignal },
+  ) => Promise<unknown> | unknown
 }
 
 export interface McpServerOptions {
@@ -142,7 +145,7 @@ export class McpServerService {
             }
           }
           try {
-            const result = await tool.handler(safeArgs)
+            const result = await tool.handler(safeArgs, extra)
             const elapsed = Date.now() - started
             if (audit && entryId) {
               const text = stringifyResult(result)
