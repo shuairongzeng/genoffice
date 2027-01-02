@@ -15,7 +15,6 @@ import {
   type SavedAnnotCounts,
 } from './annotation-catalog'
 import {
-  AUTO_OCR_PAGE_CAP,
   isScannedText,
   OcrTextLayer,
   renderPageForOcr,
@@ -57,51 +56,34 @@ import type { DesignField, FormDesignTool } from './FormDesignLayer'
 import { collectDetectInput, detectFormFields } from './form-detect'
 import { checkboxWidgetAt, markRectForBox, printedBoxAt } from './form-mark-target'
 
-type Arrange =
-  | 'left'
-  | 'right'
-  | 'top'
-  | 'bottom'
-  | 'centerH'
-  | 'centerV'
-  | 'distributeH'
-  | 'distributeV'
-  | 'sameWidth'
-  | 'sameHeight'
-  | 'sameSize'
-
-const PASTE_OFFSET_PTS = 12
-/** Auto-detect stops here so a long scanned form cannot flood the document with fields */
-const DETECT_FIELD_CAP = 300
-
-const REDACT_PATTERN_LABELS: Record<RedactPattern, StringKey> = {
-  phone: 'redactPatternPhone',
-  email: 'redactPatternEmail',
-  'credit-card': 'redactPatternCreditCard',
-  ssn: 'redactPatternSsn',
-  date: 'redactPatternDate',
-  iban: 'redactPatternIban',
-}
-
-/** Field names still taken once pending widget removals are applied (a fully removed field frees its name) */
-function liveFieldNames(
-  catalog: FormCatalog | null,
-  edits: Map<string, FormWidgetEditInput>,
-): string[] {
-  if (!catalog) return []
-  const alive = new Set<string>()
-  for (const w of catalog.widgets) if (!edits.get(w.id)?.remove) alive.add(w.fieldName)
-  const names = [
-    ...[...catalog.fields.keys()].filter((name) => alive.has(name)),
-    ...catalog.otherFieldNames,
-  ]
-  // Every ancestor of a dotted name is a field group: generators and validation treat it as taken
-  const groups = names.flatMap((name) => {
-    const parts = name.split('.')
-    return parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('.'))
-  })
-  return [...names, ...groups]
-}
+import {
+  type Arrange,
+  PASTE_OFFSET_PTS,
+  DETECT_FIELD_CAP,
+  REDACT_PATTERN_LABELS,
+  liveFieldNames,
+  computeArrangedBoxes,
+  DRAW_TOOLS,
+  RIBBON_TABS,
+  type RibbonTab,
+  type WrittenSteps,
+  MAX_WRITTEN_STEPS,
+} from './app-helpers'
+import {
+  MergePagesDialog,
+  PageRangeDialog,
+  PageSizeDialog,
+  SplitGridPagesDialog,
+  StaticTextDialog,
+} from './PageOpsDialogs'
+import { FormContextMenu, ThumbContextMenu } from './PdfContextMenus'
+import { PdfOcrToast, PdfSignatureBanner, PdfStatusBar } from './PdfStatusBar'
+import {
+  AttachmentsSidebarPane,
+  CommentsSidebarPane,
+  CompareSidebarPane,
+  OutlineSidebarPane,
+} from './PdfSidebars'
 import {
   buildFormCatalog,
   documentFormFeatures,
@@ -140,11 +122,9 @@ import {
 } from './view-state'
 import type { PdfViewState, ZoomAnchor } from './view-state'
 import { LinkLayer } from './LinkLayer'
-import { OutlinePanel } from './OutlinePanel'
-import { CommentsPanel, type CommentEntry } from './CommentsPanel'
-import { ComparePanel } from './ComparePanel'
+import { type CommentEntry } from './CommentsPanel'
 import { compareDocuments, type CompareResult, type PageText } from './compare-text'
-import { AttachmentsPanel, type AttachmentRow } from './AttachmentsPanel'
+import { type AttachmentRow } from './AttachmentsPanel'
 import type { OutlineNode } from './OutlinePanel'
 import {
   buildHeadingOutline,
@@ -167,7 +147,7 @@ import { BatesDialog } from './BatesDialog'
 import { buildBatesInserts, type BatesConfig } from './bates'
 import { MeasureScaleDialog } from './MeasureScaleDialog'
 import { formatLength, type MeasureScale } from './measure'
-import { SignaturesDialog, overallSignatureStatus } from './SignaturesDialog'
+import { SignaturesDialog } from './SignaturesDialog'
 import { SignatureDialog, fileToCanvas } from './SignatureDialog'
 import type { SignatureData } from './SignatureDialog'
 import { signatureDrawingForField } from './signature-field'
@@ -256,7 +236,6 @@ import {
   SIDEBAR_CHROME,
   clampSidebarW,
   loadSidebarW,
-  PAPER_SIZES,
   STROKE_WIDTH,
   NOTE_MARGIN_W,
   parsePageRanges,
@@ -334,19 +313,12 @@ import {
   IconSquiggly,
   IconStrike,
   IconEditText,
-  IconInk,
   IconRect,
-  IconEllipse,
-  IconArrow,
-  IconNote,
-  IconCaret,
-  IconPolygon,
   IconSign,
   IconCertSign,
   IconSignatures,
   IconProtect,
   IconBates,
-  IconMeasure,
   IconPreviousField,
   IconNextField,
   IconCompleteForm,
@@ -417,39 +389,6 @@ import {
 } from './icons'
 
 GlobalWorkerOptions.workerSrc = workerUrl
-
-const DRAW_TOOLS = [
-  { tool: 'ink' as const, icon: IconInk, key: 'drawInk' as const },
-  { tool: 'measure' as const, icon: IconMeasure, key: 'drawMeasure' as const },
-  { tool: 'rect' as const, icon: IconRect, key: 'drawRect' as const },
-  { tool: 'ellipse' as const, icon: IconEllipse, key: 'drawEllipse' as const },
-  { tool: 'arrow' as const, icon: IconArrow, key: 'drawArrow' as const },
-  { tool: 'polygon' as const, icon: IconPolygon, key: 'drawPolygon' as const },
-  { tool: 'caret' as const, icon: IconCaret, key: 'drawCaret' as const },
-  { tool: 'note' as const, icon: IconNote, key: 'drawNote' as const },
-]
-
-// ── ribbon tabs (docs-style tab strip over a fixed 80px band) ──
-const RIBBON_TABS = [
-  { id: 'home', labelKey: 'ribbonTabHome' },
-  { id: 'annotate', labelKey: 'ribbonTabAnnotate' },
-  { id: 'edit', labelKey: 'ribbonTabEdit' },
-  { id: 'page', labelKey: 'ribbonTabPage' },
-  { id: 'view', labelKey: 'ribbonTabView' },
-] as const
-type RibbonTab = (typeof RIBBON_TABS)[number]['id'] | 'fillForm' | 'formDesign'
-
-/** The file's bytes before and after a change written to it at once */
-interface WrittenStep {
-  before: Uint8Array
-  after: Uint8Array
-}
-interface WrittenSteps {
-  undo: WrittenStep[]
-  redo: WrittenStep[]
-}
-/** Each step holds the whole file twice: a long history of them would hold that much memory */
-const MAX_WRITTEN_STEPS = 10
 
 export default function App() {
   const { lang, t } = useI18n()
@@ -4463,65 +4402,10 @@ export default function App() {
       if (fields.length < 2) continue
       const geom = pageGeom(pageIndex)
       const boxes = fields.map((f) => ({ f, b: pdfRectToCss(geom, f.rect, 1) }))
-      const anchor = boxes[0]!.b
-      const minL = Math.min(...boxes.map((x) => x.b.left))
-      const maxR = Math.max(...boxes.map((x) => x.b.left + x.b.width))
-      const minT = Math.min(...boxes.map((x) => x.b.top))
-      const maxB = Math.max(...boxes.map((x) => x.b.top + x.b.height))
-      const next = boxes.map(({ b }) => ({ ...b }))
-      switch (how) {
-        case 'left':
-          next.forEach((b) => (b.left = minL))
-          break
-        case 'right':
-          next.forEach((b) => (b.left = maxR - b.width))
-          break
-        case 'top':
-          next.forEach((b) => (b.top = minT))
-          break
-        case 'bottom':
-          next.forEach((b) => (b.top = maxB - b.height))
-          break
-        case 'centerH':
-          next.forEach((b) => (b.left = (minL + maxR) / 2 - b.width / 2))
-          break
-        case 'centerV':
-          next.forEach((b) => (b.top = (minT + maxB) / 2 - b.height / 2))
-          break
-        case 'sameWidth':
-          next.forEach((b) => (b.width = anchor.width))
-          break
-        case 'sameHeight':
-          next.forEach((b) => (b.height = anchor.height))
-          break
-        case 'sameSize':
-          next.forEach((b) => {
-            b.width = anchor.width
-            b.height = anchor.height
-          })
-          break
-        case 'distributeH':
-        case 'distributeV': {
-          if (next.length < 3) break
-          const horizontal = how === 'distributeH'
-          const order = next
-            .map((_, i) => i)
-            .sort((i, j) =>
-              horizontal ? next[i]!.left - next[j]!.left : next[i]!.top - next[j]!.top,
-            )
-          const total = next.reduce((acc, b) => acc + (horizontal ? b.width : b.height), 0)
-          const span = horizontal ? maxR - minL : maxB - minT
-          const gap = (span - total) / (next.length - 1)
-          let cursor = horizontal ? minL : minT
-          for (const i of order) {
-            const b = next[i]!
-            if (horizontal) b.left = cursor
-            else b.top = cursor
-            cursor += (horizontal ? b.width : b.height) + gap
-          }
-          break
-        }
-      }
+      const next = computeArrangedBoxes(
+        boxes.map(({ b }) => b),
+        how,
+      )
       const size = dispSize(pageIndex)
       next.forEach((b, i) => {
         const [ax, ay] = viewToPdf(geom, b.left, b.top)
@@ -9749,174 +9633,75 @@ export default function App() {
         )}
         <div className="app-content">
           {digitalSignatures.length > 0 && (
-            <div className={`pdf-sig-banner ${overallSignatureStatus(digitalSignatures)}`}>
-              <IconSignatures />
-              <span>
-                {t(
-                  {
-                    valid: 'sigBannerValid',
-                    untrusted: 'sigBannerUntrusted',
-                    warning: 'sigBannerWarning',
-                    invalid: 'sigBannerInvalid',
-                  }[overallSignatureStatus(digitalSignatures)] as 'sigBannerValid',
-                )}
-              </span>
-              <button className="pdf-modal-btn" onClick={() => setSignaturesDlg(true)}>
-                {t('sigBannerView')}
-              </button>
-            </div>
+            <PdfSignatureBanner
+              t={t}
+              signatures={digitalSignatures}
+              onView={() => setSignaturesDlg(true)}
+            />
           )}
           <div className="pdf-body">
             {sidebar === 'outline' && outline && (
-              <div className="pdf-thumbs pdf-outline-pane" style={{ width: sidebarW }}>
-                <div className="pdf-outline-header">
-                  <span>{t('outline')}</span>
-                  {!outlineGenerated && (
-                    <button
-                      type="button"
-                      className="rb-icon"
-                      aria-label={t('outlineEdit')}
-                      data-tip={t('outlineEdit')}
-                      disabled={status !== 'ready' || readOnly}
-                      onClick={() =>
-                        pendingOutline?.editing ? finishBookmarkEdit() : startBookmarkEdit()
-                      }
-                    >
-                      <span style={{ fontSize: 12, fontWeight: 600 }} aria-hidden="true">
-                        {pendingOutline?.editing ? '✓' : '✎'}
-                      </span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="rb-icon"
-                    aria-label={t('aiCollapsePanel')}
-                    data-tip={t('aiCollapsePanel')}
-                    onClick={() => setSidebar(null)}
-                  >
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="m14 6-6 6 6 6" />
-                    </svg>
-                  </button>
-                </div>
-                <OutlinePanel
-                  outline={outline}
-                  note={outlineGenerated ? t('outlineGenerated') : undefined}
-                  label={t('outline')}
-                  emptyLabel={t('searchNoResults')}
-                  onGoToDest={(dest) => void goToDest(dest)}
-                  pending={pendingOutline?.tree ?? null}
-                  editing={pendingOutline?.editing ?? false}
-                  labels={{
-                    add: t('outlineAdd'),
-                    rename: t('outlineRename'),
-                    delete: t('outlineDelete'),
-                  }}
-                  onGoToPage={(pageIndex) => scrollToPage(visList.indexOf(pageIndex) + 1)}
-                  onAdd={addBookmarkForCurrentPage}
-                  onRename={renameBookmarkAt}
-                  onDelete={deleteBookmarkAt}
-                />
-              </div>
+              <OutlineSidebarPane
+                t={t}
+                width={sidebarW}
+                outline={outline}
+                outlineGenerated={outlineGenerated}
+                canEdit={status === 'ready' && !readOnly}
+                pending={pendingOutline?.tree ?? null}
+                editing={pendingOutline?.editing ?? false}
+                onToggleEdit={() =>
+                  pendingOutline?.editing ? finishBookmarkEdit() : startBookmarkEdit()
+                }
+                onClose={() => setSidebar(null)}
+                onGoToDest={(dest) => void goToDest(dest)}
+                onGoToPage={(pageIndex) => scrollToPage(visList.indexOf(pageIndex) + 1)}
+                onAdd={addBookmarkForCurrentPage}
+                onRename={renameBookmarkAt}
+                onDelete={deleteBookmarkAt}
+              />
             )}
             {sidebar === 'comments' && (
-              <div className="pdf-thumbs pdf-outline-pane" style={{ width: sidebarW }}>
-                <div className="pdf-outline-header">
-                  <span>{t('commentsPanel')}</span>
-                  <button
-                    type="button"
-                    className="rb-icon"
-                    aria-label={t('aiCollapsePanel')}
-                    data-tip={t('aiCollapsePanel')}
-                    onClick={() => setSidebar(null)}
-                  >
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="m14 6-6 6 6 6" />
-                    </svg>
-                  </button>
-                </div>
-                <CommentsPanel
-                  t={t}
-                  entries={commentEntries ?? []}
-                  loading={commentsLoading || commentEntries === null}
-                  onOpen={(e) => {
-                    scrollToPage(visList.indexOf(e.origIdx) + 1)
-                    setNoteDraft(null)
-                    setActiveNote({ origIdx: e.origIdx, rootKey: e.root.key })
-                  }}
-                />
-              </div>
+              <CommentsSidebarPane
+                t={t}
+                width={sidebarW}
+                entries={commentEntries ?? []}
+                loading={commentsLoading || commentEntries === null}
+                onClose={() => setSidebar(null)}
+                onOpen={(e) => {
+                  scrollToPage(visList.indexOf(e.origIdx) + 1)
+                  setNoteDraft(null)
+                  setActiveNote({ origIdx: e.origIdx, rootKey: e.root.key })
+                }}
+              />
             )}
             {sidebar === 'compare' && (
-              <div className="pdf-thumbs" style={{ width: sidebarW }}>
-                <div className="pdf-outline-header">
-                  <span>{t('compare')}</span>
-                  <button
-                    type="button"
-                    className="rb-icon"
-                    aria-label={t('aiCollapsePanel')}
-                    onClick={() => setSidebar(null)}
-                  >
-                    ×
-                  </button>
-                </div>
-                <ComparePanel
-                  t={t}
-                  result={compareResult}
-                  otherName={compareName}
-                  busy={compareBusy}
-                  onPick={() => void runCompare()}
-                  onSwap={() => {
-                    const swapped = !compareSwapped
-                    setCompareSwapped(swapped)
-                    const sides = compareSidesRef.current
-                    setCompareResult(sides ? compareSides(sides.mine, sides.theirs, swapped) : null)
-                  }}
-                  onGoToPage={(pageNo) => scrollToPage(pageNo)}
-                />
-              </div>
+              <CompareSidebarPane
+                t={t}
+                width={sidebarW}
+                result={compareResult}
+                otherName={compareName}
+                busy={compareBusy}
+                onClose={() => setSidebar(null)}
+                onPick={() => void runCompare()}
+                onSwap={() => {
+                  const swapped = !compareSwapped
+                  setCompareSwapped(swapped)
+                  const sides = compareSidesRef.current
+                  setCompareResult(sides ? compareSides(sides.mine, sides.theirs, swapped) : null)
+                }}
+                onGoToPage={(pageNo) => scrollToPage(pageNo)}
+              />
             )}
             {sidebar === 'attachments' && (
-              <div className="pdf-thumbs" style={{ width: sidebarW }}>
-                <div className="pdf-outline-header">
-                  <span>{t('attachments')}</span>
-                  <button
-                    type="button"
-                    className="rb-icon"
-                    aria-label={t('aiCollapsePanel')}
-                    onClick={() => setSidebar(null)}
-                  >
-                    ×
-                  </button>
-                </div>
-                <AttachmentsPanel
-                  t={t}
-                  rows={attachmentRows()}
-                  onAdd={() => void addAttachment()}
-                  onExport={(row) => void exportAttachment(row)}
-                  onToggleRemove={toggleAttachmentRemove}
-                />
-              </div>
+              <AttachmentsSidebarPane
+                t={t}
+                width={sidebarW}
+                rows={attachmentRows()}
+                onClose={() => setSidebar(null)}
+                onAdd={() => void addAttachment()}
+                onExport={(row) => void exportAttachment(row)}
+                onToggleRemove={toggleAttachmentRemove}
+              />
             )}
             {sidebar === 'thumbs' && (
               <div
@@ -11898,171 +11683,88 @@ export default function App() {
               </div>
             )}
             {ocrRun && (
-              <div className="pdf-toast pdf-toast-notice" role="status">
-                <span>
-                  {ocrRun.stop === null
-                    ? t('ocrRunning', { done: ocrRun.done, total: ocrRun.total })
-                    : ocrRun.stop === 'cap'
-                      ? t('ocrPageCap', {
-                          done: ocrRun.done,
-                          total: ocrRun.total,
-                          limit: AUTO_OCR_PAGE_CAP,
-                        })
-                      : t('ocrStopped', { done: ocrRun.done, total: ocrRun.total })}
-                </span>
-                {ocrRun.stop === null ? (
-                  <button type="button" onClick={() => ocrAbortRef.current?.abort()}>
-                    {t('cancel')}
-                  </button>
-                ) : (
-                  <>
-                    {ocrPending !== null && (
-                      <button
-                        type="button"
-                        onClick={() => startOcrPass(ocrPending, ocrRun?.done ?? 0)}
-                      >
-                        {t('ocrContinue')}
-                      </button>
-                    )}
-                    <button type="button" onClick={() => setOcrRun(null)}>
-                      {t('ok')}
-                    </button>
-                  </>
-                )}
-              </div>
+              <PdfOcrToast
+                t={t}
+                done={ocrRun.done}
+                total={ocrRun.total}
+                stop={ocrRun.stop}
+                hasPending={ocrPending !== null}
+                onAbort={() => ocrAbortRef.current?.abort()}
+                onContinue={() => {
+                  if (ocrPending !== null) startOcrPass(ocrPending, ocrRun.done)
+                }}
+                onDismiss={() => setOcrRun(null)}
+              />
             )}
             {thumbMenu && (
-              <div
-                ref={thumbMenuRef}
-                className="thumb-menu file-menu"
-                style={{ left: thumbMenu.x, top: thumbMenu.y }}
-              >
-                {!menuInGap && (
-                  <>
-                    <button
-                      onClick={() => {
-                        rotatePage(menuOrig, -90)
-                        setThumbMenu(null)
-                      }}
-                    >
-                      {t('rotateLeft')}
-                    </button>
-                    <button
-                      onClick={() => {
-                        rotatePage(menuOrig, 90)
-                        setThumbMenu(null)
-                      }}
-                    >
-                      {t('rotateRight')}
-                    </button>
-                    <button
-                      disabled={pageCount <= 1}
-                      onClick={() => {
-                        deletePage(menuOrig)
-                        setThumbMenu(null)
-                      }}
-                    >
-                      {t('deletePage')}
-                    </button>
-                    <button
-                      onClick={() => {
-                        setThumbMenu(null)
-                        void extractPage(menuOrig)
-                      }}
-                    >
-                      {t('extractPage')}
-                    </button>
-                  </>
-                )}
-                <button
-                  onClick={() => {
-                    setThumbMenu(null)
-                    void insertPdf(menuInsertAfter)
-                  }}
-                >
-                  {t('insertPdf')}
-                </button>
-                <button
-                  onClick={() => {
-                    setThumbMenu(null)
-                    insertBlankPage(menuInsertAfter)
-                  }}
-                >
-                  {t('insertBlankPage')}
-                </button>
-              </div>
+              <ThumbContextMenu
+                t={t}
+                menuRef={thumbMenuRef}
+                x={thumbMenu.x}
+                y={thumbMenu.y}
+                inGap={menuInGap}
+                pageCount={pageCount}
+                onRotateLeft={() => {
+                  rotatePage(menuOrig, -90)
+                  setThumbMenu(null)
+                }}
+                onRotateRight={() => {
+                  rotatePage(menuOrig, 90)
+                  setThumbMenu(null)
+                }}
+                onDelete={() => {
+                  deletePage(menuOrig)
+                  setThumbMenu(null)
+                }}
+                onExtract={() => {
+                  setThumbMenu(null)
+                  void extractPage(menuOrig)
+                }}
+                onInsertPdf={() => {
+                  setThumbMenu(null)
+                  void insertPdf(menuInsertAfter)
+                }}
+                onInsertBlank={() => {
+                  setThumbMenu(null)
+                  insertBlankPage(menuInsertAfter)
+                }}
+              />
             )}
             {formMenu && (
-              <div
-                ref={formMenuRef}
-                className="thumb-menu file-menu"
-                style={{ left: formMenu.x, top: formMenu.y }}
-              >
-                {formMenu.fieldId && (
-                  <>
-                    <button
-                      disabled={selectedFormFieldIds.length !== 1}
-                      onClick={() => {
-                        setFormMenu(null)
-                        setSelectedFormFieldId(formMenu.fieldId)
-                      }}
-                    >
-                      {t('formDesignProperties')}
-                    </button>
-                    <button
-                      onClick={() => {
-                        setFormMenu(null)
-                        copySelectedFormFields()
-                      }}
-                    >
-                      {t('formDesignCopy')}
-                    </button>
-                    <button
-                      onClick={() => {
-                        setFormMenu(null)
-                        duplicateSelectedFormFields()
-                      }}
-                    >
-                      {t('formDesignDuplicate')}
-                    </button>
-                  </>
-                )}
-                <button
-                  disabled={formClipboardRef.current.length === 0}
-                  onClick={() => {
-                    setFormMenu(null)
-                    pasteFormFields(formMenu.pageIndex)
-                  }}
-                >
-                  {t('formDesignPaste')}
-                </button>
-                {formMenu.fieldId && (
-                  <>
-                    <div className="thumb-menu-sep" />
-                    {arrangeItems.map(([how, label, min]) => (
-                      <button
-                        key={how}
-                        disabled={selectedFormFieldIds.length < min}
-                        onClick={() => {
-                          setFormMenu(null)
-                          arrangeSelected(how)
-                        }}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                    <div className="thumb-menu-sep" />
-                    <button
-                      onClick={() => {
-                        setFormMenu(null)
-                        deleteSelectedFormFields()
-                      }}
-                    >
-                      {t('formDesignDelete')}
-                    </button>
-                  </>
-                )}
-              </div>
+              <FormContextMenu
+                t={t}
+                menuRef={formMenuRef}
+                x={formMenu.x}
+                y={formMenu.y}
+                hasField={!!formMenu.fieldId}
+                selectedCount={selectedFormFieldIds.length}
+                hasClipboard={formClipboardRef.current.length > 0}
+                arrangeItems={arrangeItems}
+                onProperties={() => {
+                  setFormMenu(null)
+                  setSelectedFormFieldId(formMenu.fieldId)
+                }}
+                onCopy={() => {
+                  setFormMenu(null)
+                  copySelectedFormFields()
+                }}
+                onDuplicate={() => {
+                  setFormMenu(null)
+                  duplicateSelectedFormFields()
+                }}
+                onPaste={() => {
+                  setFormMenu(null)
+                  pasteFormFields(formMenu.pageIndex)
+                }}
+                onArrange={(how) => {
+                  setFormMenu(null)
+                  arrangeSelected(how)
+                }}
+                onDelete={() => {
+                  setFormMenu(null)
+                  deleteSelectedFormFields()
+                }}
+              />
             )}
             {stampDlg && (
               <StampDialog t={t} onCancel={() => setStampDlg(false)} onApply={applyStamps} />
@@ -12221,309 +11923,119 @@ export default function App() {
               />
             )}
             {staticTextDialog && (
-              <div
-                className="pdf-modal-mask"
-                onClick={() => {
+              <StaticTextDialog
+                t={t}
+                titleKey={
+                  staticTextPurpose === 'insert'
+                    ? textInsertEditId
+                      ? 'editInsertedText'
+                      : 'insertTextTitle'
+                    : staticTextEditTarget
+                      ? 'formEditText'
+                      : 'formAddTextTitle'
+                }
+                text={staticText}
+                size={staticTextSize}
+                color={staticTextColor}
+                colorOpen={staticTextColorOpen}
+                align={staticTextAlign}
+                colorFieldRef={staticColorFieldRef}
+                onTextChange={setStaticText}
+                onSizeChange={setStaticTextSize}
+                onColorToggle={() => setStaticTextColorOpen((open) => !open)}
+                onColorPick={setStaticTextColor}
+                onColorClose={() => setStaticTextColorOpen(false)}
+                onAlignPick={setStaticTextAlign}
+                onCancel={() => {
                   setStaticTextDialog(false)
                   setStaticTextEditTarget(null)
                   setTextInsertEditId(null)
                 }}
-              >
-                <div className="pdf-modal" onClick={(e) => e.stopPropagation()}>
-                  <div className="pdf-modal-title">
-                    {t(
-                      staticTextPurpose === 'insert'
-                        ? textInsertEditId
-                          ? 'editInsertedText'
-                          : 'insertTextTitle'
-                        : staticTextEditTarget
-                          ? 'formEditText'
-                          : 'formAddTextTitle',
-                    )}
-                  </div>
-                  <textarea
-                    className="pdf-modal-textarea"
-                    value={staticText}
-                    placeholder={t('formAddTextPlaceholder')}
-                    autoFocus
-                    onChange={(e) => setStaticText(e.target.value)}
-                  />
-                  <label className="pdf-field">
-                    <span>{t('formTextSize')}</span>
-                    <input
-                      className="pdf-modal-input"
-                      type="number"
-                      min={6}
-                      max={72}
-                      value={staticTextSize}
-                      onChange={(e) =>
-                        setStaticTextSize(Math.min(72, Math.max(6, Number(e.target.value) || 14)))
-                      }
-                    />
-                  </label>
-                  <div className="pdf-field-grid">
-                    <div ref={staticColorFieldRef} className="pdf-field pdf-color-field">
-                      <span>{t('formTextColor')}</span>
-                      <button
-                        type="button"
-                        className="pdf-color-trigger"
-                        aria-expanded={staticTextColorOpen}
-                        onClick={() => setStaticTextColorOpen((open) => !open)}
-                      >
-                        <span
-                          className="pdf-color-trigger-swatch"
-                          style={{ background: staticTextColor }}
-                        />
-                        <span>{staticTextColor.toUpperCase()}</span>
-                      </button>
-                      {staticTextColorOpen && (
-                        <ColorPickerPopover
-                          value={staticTextColor}
-                          onPick={setStaticTextColor}
-                          onClose={() => setStaticTextColorOpen(false)}
-                        />
-                      )}
-                    </div>
-                    <label className="pdf-field">
-                      <span>{t('formTextAlign')}</span>
-                      <Dropdown
-                        className="pdf-modal-dd"
-                        ariaLabel={t('formTextAlign')}
-                        value={staticTextAlign}
-                        options={[
-                          { value: 'left', label: t('formAlignLeft') },
-                          { value: 'center', label: t('formAlignCenter') },
-                          { value: 'right', label: t('formAlignRight') },
-                        ]}
-                        onPick={setStaticTextAlign}
-                      />
-                    </label>
-                  </div>
-                  <div className="pdf-modal-actions">
-                    <button
-                      className="pdf-modal-btn"
-                      onClick={() => {
-                        setStaticTextDialog(false)
-                        setStaticTextEditTarget(null)
-                        setTextInsertEditId(null)
-                      }}
-                    >
-                      {t('cancel')}
-                    </button>
-                    <button
-                      className="pdf-modal-btn primary"
-                      disabled={!staticText.trim()}
-                      onClick={confirmStaticFormText}
-                    >
-                      {t('ok')}
-                    </button>
-                  </div>
-                </div>
-              </div>
+                onConfirm={confirmStaticFormText}
+              />
             )}
             {extractDlg && (
-              <div className="pdf-modal-mask" onClick={() => setExtractDlg(false)}>
-                <div className="pdf-modal" onClick={(e) => e.stopPropagation()}>
-                  <div className="pdf-modal-title">{t('extractRangeTitle')}</div>
-                  <input
-                    className={`pdf-modal-input${extractInvalid ? ' invalid' : ''}`}
-                    value={extractInput}
-                    placeholder={t('extractRangeHint', { total: pageCount })}
-                    autoFocus
-                    onChange={(e) => {
-                      setExtractInput(e.target.value)
-                      setExtractInvalid(false)
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') confirmExtract()
-                      else if (e.key === 'Escape') setExtractDlg(false)
-                    }}
-                  />
-                  <div className="pdf-modal-actions">
-                    <button className="pdf-modal-btn" onClick={() => setExtractDlg(false)}>
-                      {t('cancel')}
-                    </button>
-                    <button className="pdf-modal-btn primary" onClick={confirmExtract}>
-                      {t('ok')}
-                    </button>
-                  </div>
-                </div>
-              </div>
+              <PageRangeDialog
+                t={t}
+                titleKey="extractRangeTitle"
+                hintKey="extractRangeHint"
+                pageCount={pageCount}
+                value={extractInput}
+                invalid={extractInvalid}
+                onChange={(v) => {
+                  setExtractInput(v)
+                  setExtractInvalid(false)
+                }}
+                onCancel={() => setExtractDlg(false)}
+                onConfirm={confirmExtract}
+              />
             )}
             {splitDlg && (
-              <div className="pdf-modal-mask" onClick={() => setSplitDlg(false)}>
-                <div className="pdf-modal" onClick={(e) => e.stopPropagation()}>
-                  <div className="pdf-modal-title">{t('splitDlgTitle')}</div>
-                  <input
-                    className={`pdf-modal-input${splitInvalid ? ' invalid' : ''}`}
-                    value={splitInput}
-                    placeholder={t('splitDlgHint', { total: pageCount })}
-                    autoFocus
-                    onChange={(e) => {
-                      setSplitInput(e.target.value)
-                      setSplitInvalid(false)
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') confirmSplit()
-                      else if (e.key === 'Escape') setSplitDlg(false)
-                    }}
-                  />
-                  <div className="pdf-modal-actions">
-                    <button className="pdf-modal-btn" onClick={() => setSplitDlg(false)}>
-                      {t('cancel')}
-                    </button>
-                    <button className="pdf-modal-btn primary" onClick={confirmSplit}>
-                      {t('ok')}
-                    </button>
-                  </div>
-                </div>
-              </div>
+              <PageRangeDialog
+                t={t}
+                titleKey="splitDlgTitle"
+                hintKey="splitDlgHint"
+                pageCount={pageCount}
+                value={splitInput}
+                invalid={splitInvalid}
+                onChange={(v) => {
+                  setSplitInput(v)
+                  setSplitInvalid(false)
+                }}
+                onCancel={() => setSplitDlg(false)}
+                onConfirm={confirmSplit}
+              />
             )}
             <PrintDialog print={print} />
             {mergePagesDlg && (
-              <div className="pdf-modal-mask" onClick={() => setMergePagesDlg(false)}>
-                <div className="pdf-modal" onClick={(e) => e.stopPropagation()}>
-                  <div className="pdf-modal-title">{t('mergePages')}</div>
-                  <div className="pdf-modal-hint">{t('mergePagesHint', { total: pageCount })}</div>
-                  <label className="pdf-modal-row">
-                    <span>{t('mergePagesCount')}</span>
-                    <input
-                      className={`pdf-modal-input${mergeCountInvalid ? ' invalid' : ''}`}
-                      value={mergeCount}
-                      autoFocus
-                      onChange={(e) => {
-                        setMergeCount(e.target.value)
-                        setMergeCountInvalid(false)
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') confirmMergePages()
-                        else if (e.key === 'Escape') setMergePagesDlg(false)
-                      }}
-                    />
-                  </label>
-                  <div className="pdf-modal-row">
-                    <span>{t('mergePagesSeq')}</span>
-                    <label className="pdf-modal-check">
-                      <input
-                        type="radio"
-                        name="merge-seq"
-                        checked={mergeDirection === 'horizontal'}
-                        onChange={() => setMergeDirection('horizontal')}
-                      />
-                      {t('seqHorizontal')}
-                    </label>
-                    <label className="pdf-modal-check">
-                      <input
-                        type="radio"
-                        name="merge-seq"
-                        checked={mergeDirection === 'vertical'}
-                        onChange={() => setMergeDirection('vertical')}
-                      />
-                      {t('seqVertical')}
-                    </label>
-                  </div>
-                  <label className="pdf-modal-check">
-                    <input
-                      type="checkbox"
-                      checked={mergeSeparator}
-                      onChange={(e) => setMergeSeparator(e.target.checked)}
-                    />
-                    {t('mergePagesSeparator')}
-                  </label>
-                  <div className="pdf-modal-actions">
-                    <button className="pdf-modal-btn" onClick={() => setMergePagesDlg(false)}>
-                      {t('cancel')}
-                    </button>
-                    <button className="pdf-modal-btn primary" onClick={confirmMergePages}>
-                      {t('ok')}
-                    </button>
-                  </div>
-                </div>
-              </div>
+              <MergePagesDialog
+                t={t}
+                pageCount={pageCount}
+                count={mergeCount}
+                countInvalid={mergeCountInvalid}
+                direction={mergeDirection}
+                separator={mergeSeparator}
+                onCountChange={(v) => {
+                  setMergeCount(v)
+                  setMergeCountInvalid(false)
+                }}
+                onDirectionChange={setMergeDirection}
+                onSeparatorChange={setMergeSeparator}
+                onCancel={() => setMergePagesDlg(false)}
+                onConfirm={confirmMergePages}
+              />
             )}
             {replaceDlg && (
-              <div className="pdf-modal-mask" onClick={() => setReplaceDlg(false)}>
-                <div className="pdf-modal" onClick={(e) => e.stopPropagation()}>
-                  <div className="pdf-modal-title">{t('replacePages')}</div>
-                  <input
-                    className={`pdf-modal-input${replaceInvalid ? ' invalid' : ''}`}
-                    value={replaceInput}
-                    placeholder={t('replaceRangeHint', { total: pageCount })}
-                    autoFocus
-                    onChange={(e) => {
-                      setReplaceInput(e.target.value)
-                      setReplaceInvalid(false)
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') confirmReplace()
-                      else if (e.key === 'Escape') setReplaceDlg(false)
-                    }}
-                  />
-                  <div className="pdf-modal-actions">
-                    <button className="pdf-modal-btn" onClick={() => setReplaceDlg(false)}>
-                      {t('cancel')}
-                    </button>
-                    <button className="pdf-modal-btn primary" onClick={confirmReplace}>
-                      {t('ok')}
-                    </button>
-                  </div>
-                </div>
-              </div>
+              <PageRangeDialog
+                t={t}
+                titleKey="replacePages"
+                hintKey="replaceRangeHint"
+                pageCount={pageCount}
+                value={replaceInput}
+                invalid={replaceInvalid}
+                onChange={(v) => {
+                  setReplaceInput(v)
+                  setReplaceInvalid(false)
+                }}
+                onCancel={() => setReplaceDlg(false)}
+                onConfirm={confirmReplace}
+              />
             )}
             {pageSizeDlg && (
-              <div className="pdf-modal-mask" onClick={() => setPageSizeDlg(false)}>
-                <div className="pdf-modal" onClick={(e) => e.stopPropagation()}>
-                  <div className="pdf-modal-title">{t('pageSize')}</div>
-                  <div className="pdf-modal-hint">{t('pageSizeHint', { total: pageCount })}</div>
-                  <div className="pdf-modal-actions merge-pages-options">
-                    {PAPER_SIZES.slice(0, 3).map((p) => (
-                      <button
-                        key={p.label}
-                        className="pdf-modal-btn"
-                        onClick={() => applyPageSize(p.w, p.h)}
-                      >
-                        {p.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="pdf-modal-actions merge-pages-options">
-                    {PAPER_SIZES.slice(3).map((p) => (
-                      <button
-                        key={p.label}
-                        className="pdf-modal-btn"
-                        onClick={() => applyPageSize(p.w, p.h)}
-                      >
-                        {p.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="pdf-modal-actions">
-                    <button className="pdf-modal-btn" onClick={() => setPageSizeDlg(false)}>
-                      {t('cancel')}
-                    </button>
-                  </div>
-                </div>
-              </div>
+              <PageSizeDialog
+                t={t}
+                pageCount={pageCount}
+                onApply={applyPageSize}
+                onCancel={() => setPageSizeDlg(false)}
+              />
             )}
             {splitPagesDlg && (
-              <div className="pdf-modal-mask" onClick={() => setSplitPagesDlg(false)}>
-                <div className="pdf-modal" onClick={(e) => e.stopPropagation()}>
-                  <div className="pdf-modal-title">{t('splitPages')}</div>
-                  <div className="pdf-modal-hint">{t('splitPagesHint', { total: pageCount })}</div>
-                  <div className="pdf-modal-actions merge-pages-options">
-                    {([2, 4, 9] as const).map((n) => (
-                      <button key={n} className="pdf-modal-btn" onClick={() => runSplitPages(n)}>
-                        {t('splitNLabel', { n })}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="pdf-modal-actions">
-                    <button className="pdf-modal-btn" onClick={() => setSplitPagesDlg(false)}>
-                      {t('cancel')}
-                    </button>
-                  </div>
-                </div>
-              </div>
+              <SplitGridPagesDialog
+                t={t}
+                pageCount={pageCount}
+                onSelect={runSplitPages}
+                onCancel={() => setSplitPagesDlg(false)}
+              />
             )}
             {pageCropDlg && (
               <CropDialog
@@ -12546,41 +12058,15 @@ export default function App() {
             )}
           </div>
 
-          <footer className="status-bar">
-            <div className="status-left">
-              <span className="status-item">
-                {t('appPageOf', { current: currentPage, total: pageCount })}
-              </span>
-            </div>
-            <div className="status-right">
-              <button
-                className="zoom-btn"
-                data-tip={t('zoomOut')}
-                aria-label={t('zoomOut')}
-                onClick={zoomOut}
-              >
-                −
-              </button>
-              <input
-                className="zoom-slider"
-                type="range"
-                min={MIN_SCALE * 100}
-                max={MAX_SCALE * 100}
-                step={5}
-                value={Math.round(scale * 100)}
-                onChange={(e) => applyScale(Number(e.target.value) / 100, null)}
-              />
-              <button
-                className="zoom-btn"
-                data-tip={t('zoomIn')}
-                aria-label={t('zoomIn')}
-                onClick={zoomIn}
-              >
-                +
-              </button>
-              <span className="zoom-value">{Math.round(scale * 100)}%</span>
-            </div>
-          </footer>
+          <PdfStatusBar
+            t={t}
+            currentPage={currentPage}
+            pageCount={pageCount}
+            scale={scale}
+            onZoomOut={zoomOut}
+            onZoomIn={zoomIn}
+            onScaleChange={(next) => applyScale(next, null)}
+          />
         </div>
       </div>
     </div>
