@@ -20,6 +20,8 @@ export default defineConfig({
         '../pptx-render/src/preset-geometry.ts',
       ),
       '@genoffice/pptx-render': resolve(here, '../pptx-render/src/index.ts'),
+      '@genoffice/docx-engine': resolve(here, '../docx-engine/src/index.ts'),
+      '@genoffice/pdf2docx': resolve(here, '../pdf2docx/src/index.ts'),
     },
   },
   test: {
