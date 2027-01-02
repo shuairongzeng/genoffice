@@ -192,6 +192,7 @@
   border-radius: var(--radius-8);
   background: var(--bg-content);
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 .live-link-card-head {
@@ -287,6 +288,12 @@
   display: flex;
   flex-direction: column;
   font-family: var(--gs-font-sans);
+}
+
+.live-link-view .live-link-drawer {
+  max-height: none;
+  overflow-y: visible;
+  padding-bottom: 24px;
 }
 
 .live-link-view-header {
