@@ -777,3 +777,6 @@ export function parseKbDeleteRequest(raw: unknown): { path: string; confirmed: b
   }
   return { path, confirmed: req.confirmed === true }
 }
+
+export type { KbWatchOcrStatus } from '../shared/kb-watch-ocr'
+export { emptyKbWatchOcrStatus } from '../shared/kb-watch-ocr'

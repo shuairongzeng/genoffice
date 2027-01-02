@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Lang } from '@genoffice/i18n'
 import type { HomeApi, KbRecallHit, KbSourceEntry, KbSourcesReport } from '../../shared/home-api'
 import { KB_CENTER_STRINGS } from './kb-center-strings'
+import { KbWatchOcrBadge } from './KbWatchOcrBadge'
 
 /**
  * The Knowledge Base center: a Home surface — the recents/starred
@@ -147,6 +148,7 @@ export function KbCenterView({
         <button type="button" className="kb-center-scope-link" onClick={onOpenScopeSettings}>
           {s.scopeSettings}
         </button>
+        <KbWatchOcrBadge lang={lang} status={report?.watchOcr} />
       </header>
 
       <section className="kb-center-sources" aria-label={s.sourcesTitle}>

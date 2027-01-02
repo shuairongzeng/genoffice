@@ -1,0 +1,38 @@
+.kb-watch-ocr-bar {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--text-secondary, var(--text));
+}
+
+.kb-watch-ocr-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  line-height: 1.4;
+}
+
+.kb-watch-ocr-pill.is-active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.kb-watch-ocr-pill.is-fallback {
+  opacity: 0.72;
+}
+
+.kb-watch-ocr-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}

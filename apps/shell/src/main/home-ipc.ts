@@ -173,6 +173,8 @@ export interface HomeFileIpcHost {
   refreshIndexer: () => void
   /** bring specific first-sight files into the index now (star/open paths) */
   indexNow: (paths: readonly string[]) => Promise<void>
+  /** optional live snapshot from the KB folder watcher & local OCR pipeline */
+  getKbWatchOcrStatus?: () => import('../shared/kb-watch-ocr').KbWatchOcrStatus | null
   readFileSearchSettings: () => FileSearchSettings
   ensureSearchReranker: () => SearchReranker | null
   // routing and new-file creation stay owned by index.ts
@@ -734,6 +736,7 @@ export function registerHomeFileIpc(host: HomeFileIpcHost): void {
       pending: progress?.pending ?? 0,
       sources,
       truncated,
+      watchOcr: host.getKbWatchOcrStatus?.() ?? undefined,
     }
   })
 

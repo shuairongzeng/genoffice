@@ -310,6 +310,8 @@ export interface KbSourcesReport {
   sources: KbSourceEntry[]
   /** the entry cap cut the file list (the index holds more than it showed) */
   truncated: boolean
+  /** live folder watcher and offline local OCR status snapshot */
+  watchOcr?: KbWatchOcrStatus
 }
 
 /** one recall-test hit: the path plus the matched excerpt */
@@ -320,6 +322,7 @@ export interface KbRecallHit {
   snippet: string
 }
 import type { FoundSkill, ForeignSkillCandidate, InstalledPlugin } from './found-skill'
+import type { KbWatchOcrStatus } from './kb-watch-ocr'
 import type { DocumentTabKind, TabKind } from './tabs-api'
 import type { EditorCommandId } from './editor-commands'
 import type { SplitPaneSide, SplitState } from './split-api'
