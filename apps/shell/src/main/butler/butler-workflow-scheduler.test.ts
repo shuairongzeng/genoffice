@@ -121,7 +121,13 @@ describe('butler-workflow-scheduler', () => {
     expect(badJson.ok).toBe(false)
     expect(badJson.issues[0]?.code).toBe('malformed_json')
 
-    const oversized = await scheduler.dryRun({ customRecipeJson: ' '.repeat(260 * 1024) })
+    const oversizedWhitespace = await scheduler.dryRun({ customRecipeJson: ' '.repeat(260 * 1024) })
+    expect(oversizedWhitespace.ok).toBe(false)
+    expect(oversizedWhitespace.issues[0]?.code).toBe('json_too_large')
+
+    const oversized = await scheduler.dryRun({
+      customRecipeJson: JSON.stringify({ schemaVersion: 1, id: 'big', name: 'x'.repeat(260 * 1024), steps: [] }),
+    })
     expect(oversized.ok).toBe(false)
     expect(oversized.issues[0]?.code).toBe('json_too_large')
 

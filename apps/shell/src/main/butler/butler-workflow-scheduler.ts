@@ -571,7 +571,7 @@ export function createButlerWorkflowScheduler(
   }
 
   const resolveValidatedRecipe = (req: ButlerWorkflowRunRequest) => {
-    if (req.customRecipeJson !== undefined && req.customRecipeJson.trim().length > 0) {
+    if (req.customRecipeJson !== undefined && req.customRecipeJson.length > 0) {
       return parseWorkflowRecipeJson(req.customRecipeJson, { rootDir: workspaceRoot })
     }
     const recipeId = req.recipeId?.trim() ?? ''
@@ -611,7 +611,7 @@ export function createButlerWorkflowScheduler(
     }
 
     const recipeInput =
-      req.customRecipeJson !== undefined && req.customRecipeJson.trim().length > 0
+      req.customRecipeJson !== undefined && req.customRecipeJson.length > 0
         ? req.customRecipeJson
         : baseValidation.recipe.id
 
@@ -789,7 +789,7 @@ export function createButlerWorkflowScheduler(
     }
 
     const recipeInput =
-      opts.req.customRecipeJson && opts.req.customRecipeJson.trim().length > 0
+      opts.req.customRecipeJson && opts.req.customRecipeJson.length > 0
         ? opts.req.customRecipeJson
         : recipe.id
 
