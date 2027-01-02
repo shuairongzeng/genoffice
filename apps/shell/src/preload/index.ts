@@ -131,6 +131,7 @@ import {
   normalizeButlerVoiceConfig,
   type ButlerTtsFormat,
 } from '../shared/butler-voice-api'
+import { BUTLER_VOICE_HUD_CHANNELS, type ButlerHotkeyEvent } from '../shared/butler-voice-hud-api'
 import { PI_AGENT_CHANNELS } from '../shared/pi-agent-api'
 import type {
   PiAgentCommandInfo,
@@ -1294,6 +1295,17 @@ const homeApi: HomeApi = {
   butlerPlaybookExport: () => ipcRenderer.invoke(HOME_CHANNELS.butlerPlaybookExport),
   butlerPlaybookImport: (req) => ipcRenderer.invoke(HOME_CHANNELS.butlerPlaybookImport, req),
   butlerPlaybookMatch: (query) => ipcRenderer.invoke(HOME_CHANNELS.butlerPlaybookMatch, query),
+  butlerVoiceHud: {
+    getHotkeyStatus: () => ipcRenderer.invoke(BUTLER_VOICE_HUD_CHANNELS.hotkeyStatus),
+    setHotkeyConfig: (p) => ipcRenderer.invoke(BUTLER_VOICE_HUD_CHANNELS.hotkeySet, p),
+    releaseHotkey: (r) => ipcRenderer.invoke(BUTLER_VOICE_HUD_CHANNELS.hotkeyRelease, r),
+    onHotkeyEvent: (h) => { const fn = (_e: IpcRendererEvent, ev: ButlerHotkeyEvent): void => h(ev); ipcRenderer.on(BUTLER_VOICE_HUD_CHANNELS.hotkeyEvent, fn); return () => ipcRenderer.removeListener(BUTLER_VOICE_HUD_CHANNELS.hotkeyEvent, fn) },
+    previewClip: (o) => ipcRenderer.invoke(BUTLER_VOICE_HUD_CHANNELS.clipPreview, o),
+    attachClip: (promptText, clipId) => ipcRenderer.invoke(BUTLER_VOICE_HUD_CHANNELS.clipAttach, { promptText, clipId }),
+    clearClip: () => ipcRenderer.invoke(BUTLER_VOICE_HUD_CHANNELS.clipClear),
+    speakOfflineSapi: (r) => ipcRenderer.invoke(BUTLER_VOICE_HUD_CHANNELS.sapiSpeak, r),
+    stopOfflineSapi: (id) => ipcRenderer.invoke(BUTLER_VOICE_HUD_CHANNELS.sapiStop, id),
+  },
   async getButlerVoiceConfig(): Promise<ButlerVoiceConfig> {
     return normalizeButlerVoiceConfig(await ipcRenderer.invoke(HOME_CHANNELS.butlerVoiceGet))
   },

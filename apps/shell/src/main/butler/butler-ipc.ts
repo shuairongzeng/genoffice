@@ -70,6 +70,8 @@ import {
 import type { ButlerMissionEngine } from './butler-mission-engine'
 import { registerButlerPlaybookIpc } from './butler-playbook-ipc'
 import { readButlerPrefs, writeButlerPrefs } from './butler-prefs-store'
+import { registerButlerVoiceHudIpc } from './butler-voice-hud-ipc'
+import type { ButlerVoiceHudRuntime } from './butler-voice-hud-runtime'
 import {
   readButlerVoiceConfig,
   writeButlerVoiceConfig,
@@ -266,6 +268,7 @@ export interface ButlerIpcDeps {
   onPlaybooksChanged?: () => void
   autopilot?: ButlerAutopilotService
   activeContextBridge?: ButlerActiveContextBridge
+  voiceHudRuntime?: ButlerVoiceHudRuntime
   openDesk?: (payload?: ButlerOpenDeskPayload) => void
   voiceService?: ButlerVoiceService
   showHud?: () => void
@@ -1040,4 +1043,5 @@ export function registerButlerIpc(deps: ButlerIpcDeps): void {
     isAuthorizedSender,
     onChanged: deps.onPlaybooksChanged,
   })
+  registerButlerVoiceHudIpc({ isAuthorizedSender, ...deps.voiceHudRuntime })
 }

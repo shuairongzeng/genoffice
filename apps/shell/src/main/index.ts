@@ -420,6 +420,7 @@ import {
   createButlerWorkerExtension,
 } from './butler/butler-orchestrator-extension'
 import { createButlerHudWindow, type ButlerHudWindow } from './butler/butler-hud-window'
+import { createButlerVoiceHudRuntime, type ButlerVoiceHudRuntime } from './butler/butler-voice-hud-runtime'
 import { registerButlerIpc } from './butler/butler-ipc'
 import {
   readButlerPrefs,
@@ -1007,6 +1008,7 @@ let butlerHud: ButlerHudWindow | null = null
 let activeButlerMissionEngine: ButlerMissionEngine | null = null
 let activeButlerAutopilot: ButlerAutopilotService | null = null
 let activeButlerVoiceService: ButlerVoiceService | null = null
+let activeButlerVoiceHudRuntime: ButlerVoiceHudRuntime | null = null
 let stopButlerVoiceWatch: (() => void) | null = null
 
 function summonButler(): boolean {
@@ -5133,6 +5135,15 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
     cloneStorePath: () => butlerVoiceClonePath(app.getPath('userData')),
   })
   activeButlerVoiceService = butlerVoiceService
+  const butlerVoiceHudRuntime = createButlerVoiceHudRuntime({
+    userDataDir: app.getPath('userData'),
+    hud: hudWindow,
+    reservedAccelerators: () => {
+      const sp = systemPresence?.settings()
+      return sp && sp.hotkey.enabled ? [sp.hotkey.accelerator] : []
+    },
+  })
+  activeButlerVoiceHudRuntime = butlerVoiceHudRuntime
   const openButlerSession = (sessionKey: string): void => {
     const sep = sessionKey.indexOf(':')
     const projectId = sep > 0 ? sessionKey.slice(0, sep) : 'default'
@@ -5844,6 +5855,7 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
     playbookPath: () => butlerPlaybookFile,
     autopilot: butlerAutopilotService,
     activeContextBridge: butlerActiveContextBridge,
+    voiceHudRuntime: butlerVoiceHudRuntime,
     openDesk: openButlerDesk,
     voiceService: butlerVoiceService,
     showHud: () => {
@@ -6255,6 +6267,8 @@ app.on('will-quit', () => {
   systemPresence = null
   stopButlerVoiceWatch?.()
   stopButlerVoiceWatch = null
+  activeButlerVoiceHudRuntime?.dispose()
+  activeButlerVoiceHudRuntime = null
   activeButlerVoiceService?.dispose()
   activeButlerVoiceService = null
   butlerHud?.dispose()

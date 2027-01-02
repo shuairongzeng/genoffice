@@ -51,6 +51,7 @@ import {
   type ButlerMicCaptureHandle,
   type ButlerSpeechState,
 } from './butler-voice'
+import { ButlerVoiceHudControls, isVoiceHudDismissPhrase, type ButlerVoiceClipPreview } from './ButlerVoiceHudControls'
 import { useI18n, type StringKey } from './locale'
 import './butler-hud.css'
 
@@ -209,6 +210,8 @@ export function ButlerHudEntry(): React.JSX.Element {
     code: ButlerSubmitError
     message?: string
   } | null>(null)
+  const [clipPreview, setClipPreview] = useState<ButlerVoiceClipPreview | null>(null)
+  const clipPreviewRef = useRef<ButlerVoiceClipPreview | null>(null); clipPreviewRef.current = clipPreview
 
   const aliveRef = useRef(true)
   const spokenDayKeyRef = useRef<string | null>(null)
@@ -295,7 +298,7 @@ export function ButlerHudEntry(): React.JSX.Element {
         prefsRef.current.name,
         voiceConfigRef.current.wakeAliases,
       )
-      if (parsed.kind === 'dismiss') {
+      if (parsed.kind === 'dismiss' || isVoiceHudDismissPhrase(trimmed)) {
         playWakeEarcon('cancel')
         stopButlerSpeech()
         getAiOfficeApi()?.reportButlerVoiceArbitration?.({ endLiveCall: true })
@@ -321,7 +324,9 @@ export function ButlerHudEntry(): React.JSX.Element {
     setSubmitting(true)
     setSubmitError(null)
     try {
-      const result = await api.butlerSubmit(trimmed)
+      const apiClip = clipPreviewRef.current && api.butlerVoiceHud?.attachClip ? await api.butlerVoiceHud.attachClip(trimmed, clipPreviewRef.current.clipId) : null
+      if (apiClip?.attached) { clipPreviewRef.current = null; setClipPreview(null) }
+      const result = await api.butlerSubmit(apiClip?.attached ? apiClip.text : trimmed)
       if (!aliveRef.current) return false
       if (result.ok) {
         lastCommandRef.current = trimmed
@@ -1620,6 +1625,7 @@ export function ButlerHudEntry(): React.JSX.Element {
           </div>
         )}
 
+        <ButlerVoiceHudControls lang={lang} activeListening={activeListening} clip={clipPreview} onClipChange={setClipPreview} onEscapeStop={() => stopButlerSpeech()} onHotkeyEvent={(ev) => { if (ev.type === 'ptt-hold' && ev.autoListen) void startActiveListen({ wakeAck: false, keepConversation: true }); if (ev.type === 'ptt-release') stopActiveListen(Boolean(ev.flushPending)) }} />
         <div className="butler-hud-footer">
           <div className="butler-hud-footer-left">
             {sentinelActive && (

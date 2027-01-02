@@ -1,0 +1,182 @@
+/* Butler Voice HUD ergonomics strip: global hotkey status, offline voice fallback,
+ * and opt-in clipboard preview chip. Strictly uses design tokens from tokens.css. */
+
+.butler-vhud-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 12px 8px;
+  border-top: 1px solid color-mix(in srgb, var(--border-subtle) 85%, transparent);
+  background: color-mix(in srgb, var(--surface-subtle) 45%, transparent);
+}
+
+.butler-vhud-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.butler-vhud-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.butler-vhud-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.butler-vhud-pill[data-tone='active'] {
+  border-color: color-mix(in srgb, var(--color-brand-secondary) 44%, transparent);
+  background: color-mix(in srgb, var(--color-brand-secondary) 12%, transparent);
+  color: var(--color-brand-secondary);
+}
+
+.butler-vhud-pill[data-tone='offline'] {
+  border-color: color-mix(in srgb, var(--color-ai-action) 42%, transparent);
+  background: color-mix(in srgb, var(--color-ai-action) 12%, transparent);
+  color: var(--color-ai-action);
+}
+
+.butler-vhud-pill[data-tone='conflict'] {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.butler-vhud-pill[data-tone='ok'] {
+  border-color: var(--success-border);
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.butler-vhud-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.butler-vhud-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.butler-vhud-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.butler-vhud-btn:focus-visible {
+  outline: 2px solid var(--color-brand-secondary);
+  outline-offset: 1px;
+}
+
+.butler-vhud-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.butler-vhud-clip-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--color-brand-secondary) 32%, var(--border));
+  background: color-mix(in srgb, var(--color-brand-secondary) 6%, var(--surface));
+}
+
+.butler-vhud-clip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.butler-vhud-clip-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+
+.butler-vhud-clip-excerpt {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.38;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 54px;
+  overflow: hidden;
+}
+
+.butler-vhud-bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--color-ai-action) 34%, var(--border));
+  background: color-mix(in srgb, var(--color-ai-action) 8%, var(--surface));
+}
+
+.butler-vhud-bubble-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--color-ai-action);
+}
+
+.butler-vhud-bubble-text {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.butler-vhud-notice {
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+}

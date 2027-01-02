@@ -277,6 +277,7 @@ export interface DocumentAgentUndoResult {
 /** the `browser:ask-about` push's payload: the annotation the "ask AI" entry sent */
 export type BrowserAskAboutPayload = BrowserPageAnnotation
 export type { RunEvent, RunSummary } from '@genoffice/project-store'
+import type { ButlerVoiceHudPreloadBridge } from './butler-voice-hud-api'
 import type { AiPanelPrefs } from '@genoffice/ui/ai-panel-prefs'
 import type { AiPermissionMode } from '@genoffice/ui/ai-permission-mode'
 export type { AiPermissionMode }
@@ -1564,6 +1565,8 @@ export interface HomeApi {
   butlerPlaybookExport?(): Promise<ButlerPlaybookExportResult>
   butlerPlaybookImport?(req: ButlerPlaybookImportRequest): Promise<ButlerPlaybookImportResult>
   butlerPlaybookMatch?(query: ButlerPlaybookMatchQuery): Promise<ButlerPlaybookMatchResult>
+  /** Global hotkey, offline SAPI fallback, and opt-in clipboard preview controls. */
+  butlerVoiceHud?: ButlerVoiceHudPreloadBridge
   /**
    * Publish one of the Home loop's run events (or a message-list snapshot)
    * over `home:ask-run-event`: main relays it to every OTHER renderer, so a
