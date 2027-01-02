@@ -16,7 +16,7 @@
  */
 import { execFile, type ChildProcess, type ExecFileException } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { readFile, stat } from 'node:fs/promises'
+import { readFile, open, stat } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -406,6 +406,8 @@ export class KbLocalOcrService {
   private completedCount = 0
   private fallbackCount = 0
   private errorCount = 0
+  private noLanguageDetected = false
+  private lastKnownHelperPath: string | null = null
   private disposed = false
 
   constructor(opts: KbLocalOcrOptions = {}) {
@@ -420,15 +422,25 @@ export class KbLocalOcrService {
   }
 
   getHelperPath(): string | null {
-    return resolveWinOcrHelperPath({
+    const resolved = resolveWinOcrHelperPath({
       helperPath: this.helperPathOverride,
       disableAutoDiscovery: this.disableAutoDiscovery,
       platform: this.platform,
     })
+    if (resolved !== this.lastKnownHelperPath) {
+      this.lastKnownHelperPath = resolved
+      this.noLanguageDetected = false
+    }
+    return resolved
   }
 
   isAvailable(): boolean {
-    return this.getHelperPath() !== null
+    return this.getHelperPath() !== null && !this.noLanguageDetected
+  }
+
+  /** Clear cached no-language detection so the next call re-probes win-ocr.exe. */
+  resetAvailability(): void {
+    this.noLanguageDetected = false
   }
 
   getActiveChildPids(): number[] {
@@ -444,7 +456,7 @@ export class KbLocalOcrService {
   snapshot(): KbOcrServiceSnapshot {
     const helperPath = this.getHelperPath()
     return {
-      available: helperPath !== null,
+      available: helperPath !== null && !this.noLanguageDetected,
       helperPath,
       active: this.activeCount,
       queued: this.waitQueue.length,
@@ -556,14 +568,16 @@ export class KbLocalOcrService {
         }
       }
       const helperPath = this.getHelperPath()
-      if (!helperPath) {
+      if (!helperPath || this.noLanguageDetected) {
         this.fallbackCount += 1
         return {
           ok: false,
           status: 'ocr-unavailable',
           text: '',
           lines: [],
-          error: 'local OCR helper binary not found',
+          error: this.noLanguageDetected
+            ? 'no OCR language installed'
+            : 'local OCR helper binary not found',
           durationMs: Date.now() - startMs,
         }
       }
@@ -664,6 +678,7 @@ export class KbLocalOcrService {
               const code = (err as { code?: number | string }).code
               const errMsg = stderr?.toString('utf8').trim() || err.message
               if (code === 4) {
+                this.noLanguageDetected = true
                 this.fallbackCount += 1
                 finish({
                   ok: false,
@@ -837,9 +852,17 @@ export class KbLocalOcrService {
           error: 'OCR canceled',
         }
       }
-      const head = await readFile(pdfPath)
-      const headBytes = new Uint8Array(head.buffer, head.byteOffset, head.byteLength)
-      if (!validatePdfHeader(headBytes)) {
+      // Read only the first 1024 bytes to validate %PDF- without loading large PDFs into RAM.
+      const headBuf = Buffer.alloc(1024)
+      let bytesRead = 0
+      const fh = await open(pdfPath, 'r')
+      try {
+        const readRes = await fh.read(headBuf, 0, headBuf.length, 0)
+        bytesRead = readRes.bytesRead
+      } finally {
+        await fh.close().catch(() => undefined)
+      }
+      if (!validatePdfHeader(new Uint8Array(headBuf.buffer, headBuf.byteOffset, bytesRead))) {
         this.errorCount += 1
         return {
           ok: false,

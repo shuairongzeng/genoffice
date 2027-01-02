@@ -261,7 +261,11 @@ export class KbFolderWatcher {
   }
 
   private emitStatus(): void {
-    this.onStatusChange?.(this.getStatus())
+    try {
+      this.onStatusChange?.(this.getStatus())
+    } catch {
+      // A failing UI/listener callback must never break watcher lifecycle or dispose().
+    }
   }
 
   /** Replace the watched root set cleanly; idempotent for unchanged roots. */
@@ -578,9 +582,13 @@ export class KbFolderWatcher {
     let sha256: string
     try {
       sha256 = await computeFileSha256(filePath, signal)
-    } catch {
+    } catch (err) {
       if (signal.aborted || this.disposed) {
         summary.aborted = true
+        return
+      }
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        await this.removeTracked([filePath], summary)
         return
       }
       summary.errors += 1

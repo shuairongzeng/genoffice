@@ -291,6 +291,62 @@ describe('kb-local-ocr helpers & safety', () => {
     expect(res.text).toContain('#page=2\nScanned contract clause')
     service.dispose()
   })
+
+  it('latches exit code 4 (no OCR language) to avoid repeated spawns and supports resetAvailability', async () => {
+    const dir = await makeTempDir('kb-ocr-nolang-')
+    const fakeHelper = join(dir, 'win-ocr.exe')
+    await writeFile(fakeHelper, 'stub')
+
+    const { impl, calls } = makeMockExecFile((_args, _stdin, child) => {
+      const err = Object.assign(new Error('no OCR language'), { code: 4 })
+      child._finish(err, Buffer.alloc(0), Buffer.from('no OCR recognizer language available'))
+    })
+
+    const service = new KbLocalOcrService({ helperPath: fakeHelper, execFileImpl: impl })
+    expect(service.isAvailable()).toBe(true)
+
+    const r1 = await service.ocrBuffer(VALID_PNG_BYTES)
+    expect(r1.status).toBe('ocr-unavailable')
+    expect(service.isAvailable()).toBe(false)
+    expect(calls).toHaveLength(1)
+
+    const r2 = await service.ocrBuffer(VALID_PNG_BYTES)
+    expect(r2.status).toBe('ocr-unavailable')
+    expect(calls).toHaveLength(1) // Short-circuited without spawning again
+
+    service.resetAvailability()
+    expect(service.isAvailable()).toBe(true)
+    const r3 = await service.ocrBuffer(VALID_PNG_BYTES)
+    expect(r3.status).toBe('ocr-unavailable')
+    expect(calls).toHaveLength(2)
+    service.dispose()
+  })
+
+  it('kills in-flight batch and cancels queued OCR tasks on dispose()', async () => {
+    const dir = await makeTempDir('kb-ocr-batch-dispose-')
+    const fakeHelper = join(dir, 'win-ocr.exe')
+    await writeFile(fakeHelper, 'stub')
+
+    const { impl } = makeMockExecFile(() => {
+      // Never completes until killed by dispose().
+    })
+    const service = new KbLocalOcrService({
+      helperPath: fakeHelper,
+      concurrency: 2,
+      timeoutMs: 10_000,
+      execFileImpl: impl,
+    })
+
+    const batchPromise = Promise.all(
+      Array.from({ length: 6 }, () => service.ocrBuffer(VALID_PNG_BYTES)),
+    )
+    await new Promise((r) => setTimeout(r, 40))
+    service.dispose()
+    const results = await batchPromise
+    expect(results.every((r) => !r.ok && r.status === 'aborted')).toBe(true)
+    expect(service.getActiveChildPids()).toEqual([])
+    expect(service.snapshot().queued).toBe(0)
+  })
 })
 
 describe('kb-folder-watcher incremental sync & adversarial guards', () => {
@@ -479,6 +535,65 @@ describe('kb-folder-watcher incremental sync & adversarial guards', () => {
 
     const digest = await computeFileSha256(join(root, 'corrupt.png'))
     expect(digest).toMatch(/^[0-9a-f]{64}$/)
+  })
+
+  it('cancels pending debounced sync cleanly on dispose() mid-debounce', async () => {
+    const root = await makeTempDir('kb-watch-mid-debounce-')
+    const upsert = vi.fn(async () => undefined)
+    const watcher = new KbFolderWatcher({
+      roots: [root],
+      debounceMs: 150,
+      pollIntervalMs: 0,
+      extractText: async (p) => await readFile(p, 'utf8'),
+      upsert,
+      remove: async () => undefined,
+      onStatusChange: () => {
+        throw new Error('listener failure must not break watcher')
+      },
+    })
+
+    await writeFile(join(root, 'pending-doc.txt'), 'never indexed after dispose')
+    await new Promise((r) => setTimeout(r, 30))
+    watcher.dispose()
+    await new Promise((r) => setTimeout(r, 260))
+    expect(upsert).not.toHaveBeenCalled()
+    expect(watcher.activeWatcherCount()).toBe(0)
+  })
+
+  it('auto-syncs newly created files via real fs.watch debounce', async () => {
+    const root = await makeTempDir('kb-watch-live-')
+    const upserted: string[] = []
+    const watcher = new KbFolderWatcher({
+      roots: [root],
+      debounceMs: 60,
+      pollIntervalMs: 0,
+      extractText: async (p) => await readFile(p, 'utf8'),
+      upsert: async (meta) => {
+        upserted.push(meta.path)
+      },
+      remove: async () => undefined,
+    })
+
+    const target = join(root, 'live-note.txt')
+    await writeFile(target, 'live watch payload')
+    const deadline = Date.now() + 2500
+    while (upserted.length === 0 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 40))
+    }
+    expect(upserted).toContain(target)
+    expect(watcher.getStatus().pendingEvents).toBe(0)
+    watcher.dispose()
+  })
+
+  it('rejects corrupt PDFs cleanly without crashing or loading full file', async () => {
+    const root = await makeTempDir('kb-watch-badpdf-')
+    const badPdf = join(root, 'corrupt.pdf')
+    await writeFile(badPdf, 'not a real pdf binary stream')
+    const service = new KbLocalOcrService({ disableAutoDiscovery: true })
+    const res = await service.ocrPdfPages(badPdf, ['[Page 1]\n'])
+    expect(res.ok).toBe(false)
+    expect(res.status).toBe('corrupt-pdf')
+    service.dispose()
   })
 })
 
