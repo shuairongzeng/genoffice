@@ -24,7 +24,7 @@ const DEFAULT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const DEFAULT_CACHE_DIR_REL = '.cache/tsbuildinfo'
 const DEFAULT_CONCURRENCY = Math.max(
   1,
-  Math.min(typeof availableParallelism === 'function' ? availableParallelism() : cpus().length, 8),
+  Math.min(typeof availableParallelism === 'function' ? availableParallelism() : cpus().length, 4),
 )
 
 /**
@@ -652,6 +652,7 @@ export async function runTypecheckFast(rawOpts, { signal: externalSignal, log } 
 
       const launchNext = () => {
         if (controller.signal.aborted) {
+          skipRemaining(failFastTriggered ? 'Skipped after --fail-fast' : 'Aborted by signal')
           finishIfIdle()
           return
         }

@@ -1014,11 +1014,6 @@ const config = {
         from: '../sheets/native/xlsx-engine/target/release/xlsx-sidecar',
         to: 'native/xlsx-sidecar',
       },
-      // macOS local-OCR helper for scanned-page recovery (compiled by ensurePlatformHelpers)
-      {
-        from: '../../packages/pdf2docx/ocr-helper/vision-ocr',
-        to: 'ocr/vision-ocr',
-      },
     ],
   },
   // Same "@genoffice/shell" problem as executableName above: the default deb
