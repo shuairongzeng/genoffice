@@ -135,4 +135,21 @@ describe('butler-voice-context-clip', () => {
     expect(second.reason).toBe('missing')
     expect(second.text).toBe('Summarize this')
   })
+
+  it('does not inflate redaction count for key=value secrets and handles secrets past 64KB safely', () => {
+    const single = redactClipboardSecrets(`api_key=${FAKE_OPENAI_KEY}`)
+    expect(single.text).toBe('api_key=[REDACTED]')
+    expect(single.redactedCount).toBe(1)
+
+    const farSecretPayload = `${'X'.repeat(80_000)} ${FAKE_JWT} ${'Y'.repeat(120_000)}`
+    const ctrl = createButlerVoiceContextClip({
+      initialConfig: { enabled: true, maxSnippetChars: 2000 },
+      readClipboardText: () => farSecretPayload,
+    })
+    const res = ctrl.capturePreview()
+    expect(res.ok).toBe(true)
+    expect(res.preview!.truncated).toBe(true)
+    expect(res.preview!.excerpt).not.toContain('eyJhbGci')
+    expect(res.preview!.charCount).toBeLessThanOrEqual(2000)
+  })
 })

@@ -90,7 +90,8 @@ export function redactClipboardSecrets(raw: string): {
   readonly redactedCount: number
 } {
   if (!raw) return { text: '', redactedCount: 0 }
-  let current = raw
+  const base = redactActiveContextSecrets(raw)
+  let current = base.text
   let extraHits = 0
 
   for (const pattern of EXTRA_CLIP_SECRET_PATTERNS) {
@@ -101,10 +102,9 @@ export function redactClipboardSecrets(raw: string): {
     })
   }
 
-  const base = redactActiveContextSecrets(current)
   return {
-    text: base.text,
-    redactedCount: extraHits + base.redactedCount,
+    text: current,
+    redactedCount: base.redactedCount + extraHits,
   }
 }
 

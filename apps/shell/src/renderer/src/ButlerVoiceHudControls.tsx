@@ -149,7 +149,11 @@ export function ButlerVoiceHudControls(props: ButlerVoiceHudControlsProps): Reac
   const bubbleText = props.fallbackBubbleText ?? props.offlineStatus?.lastTextBubble ?? null
 
   return (
-    <div className="butler-vhud-bar" data-testid="butler-vhud-bar">
+    <div
+      className="butler-vhud-bar"
+      data-testid="butler-vhud-bar"
+      data-active-listening={props.activeListening ? 'true' : 'false'}
+    >
       <div className="butler-vhud-row">
         <div className="butler-vhud-badges">
           <span
@@ -166,6 +170,7 @@ export function ButlerVoiceHudControls(props: ButlerVoiceHudControlsProps): Reac
               className="butler-vhud-pill"
               data-testid="butler-vhud-offline-pill"
               data-tone={props.offlineStatus?.offline ? 'offline' : 'ok'}
+              aria-live="polite"
               title={props.offlineStatus?.lastReason ?? undefined}
             >
               <span className="butler-vhud-dot" aria-hidden="true" />
@@ -222,7 +227,12 @@ export function ButlerVoiceHudControls(props: ButlerVoiceHudControlsProps): Reac
       )}
 
       {bubbleText && (
-        <div className="butler-vhud-bubble" data-testid="butler-vhud-text-bubble" role="status">
+        <div
+          className="butler-vhud-bubble"
+          data-testid="butler-vhud-text-bubble"
+          role="status"
+          aria-live="polite"
+        >
           <div className="butler-vhud-bubble-head">
             <span>{s.fallbackBubbleTitle}</span>
             {props.onDismissBubble && (

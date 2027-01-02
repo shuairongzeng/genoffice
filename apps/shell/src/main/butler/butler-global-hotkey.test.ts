@@ -291,4 +291,25 @@ describe('butler-global-hotkey', () => {
     expect(shortcut.bindings.has('Alt+Space')).toBe(false)
     expect(shortcut.bindings.has('Ctrl+Alt+Space')).toBe(true)
   })
+
+  it('preserves an active valid binding when a subsequent patch passes an invalid accelerator', async () => {
+    const shortcut = createFakeShortcut()
+    const hud = createFakeHud()
+    const ctrl = createButlerGlobalHotkey({
+      shortcut: shortcut.adapter,
+      hud,
+    })
+
+    const initial = await ctrl.applyConfig({ enabled: true, accelerator: 'Alt+Space', mode: 'toggle' })
+    expect(initial.registered).toBe(true)
+
+    const bad = await ctrl.applyConfig({ accelerator: 'constructor+Space' })
+    expect(bad.conflict).toBe(true)
+    expect(bad.conflictReason).toBe('invalid')
+    expect(bad.registered).toBe(true)
+    expect(bad.activeAccelerator).toBe('Alt+Space')
+    expect(shortcut.bindings.has('Alt+Space')).toBe(true)
+
+    ctrl.dispose()
+  })
 })

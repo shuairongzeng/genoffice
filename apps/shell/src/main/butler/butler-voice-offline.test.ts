@@ -198,6 +198,54 @@ describe('butler-sapi-bridge & butler-voice-offline', () => {
 
     // Sanitizes oversized & control-heavy text safely.
     expect(sanitizeOfflineSpeechText('x'.repeat(2500)).length).toBe(1000)
+    expect(sanitizeOfflineSpeechText(null)).toBe('')
+    expect(sanitizeOfflineSpeechText(undefined)).toBe('')
+    expect(isVoiceHudDismissPhrase(null)).toBe(false)
     ctrl.dispose()
+  })
+
+  it('falls back STT remote -> web-speech -> text-bubble and handles AbortSignal & control-only speech', async () => {
+    const bubbles: Array<{ text: string; channel: 'tts' | 'stt' }> = []
+    const cancelListen = vi.fn()
+    const ctrl = createOfflineVoiceFallbackController({
+      isOnline: () => true,
+      webSpeech: {
+        isAvailable: () => false,
+        speak: vi.fn(),
+        cancel: vi.fn(),
+        isRecognitionAvailable: () => true,
+        listen: vi.fn(async () => ({ ok: false, text: '', error: 'mic denied' })),
+        cancelListen,
+      },
+      onTextBubble: (text, meta) => bubbles.push({ text, channel: meta.channel }),
+    })
+
+    const sttRes = await ctrl.listen({
+      remoteTranscribe: async () => ({ ok: true, text: '   ' }),
+    })
+    expect(sttRes.ok).toBe(false)
+    expect(sttRes.tier).toBe('text-bubble')
+    expect(sttRes.fallbackUsed).toBe(true)
+    expect(bubbles).toEqual([{ text: '', channel: 'stt' }])
+
+    // Control-only payload short-circuits cleanly without spawning SAPI.
+    const spawnSpy = vi.fn()
+    const bridge = createButlerSapiBridge({ platform: 'win32', spawnImpl: spawnSpy })
+    const ctrlOnly = await bridge.speak({ requestId: 'ctrl-only', text: '\x00\u202e\r\n   ' })
+    expect(ctrlOnly.ok).toBe(true)
+    expect(ctrlOnly.muted).toBe(true)
+    expect(spawnSpy).not.toHaveBeenCalled()
+
+    // Dismiss phrase during active state releases locks cleanly.
+    const activeAbort = new AbortController()
+    const pendingSpeak = ctrl.speak('Hello', { signal: activeAbort.signal })
+    ctrl.handleUserTranscript('step down')
+    const afterDismiss = await pendingSpeak
+    expect(afterDismiss.cancelled || afterDismiss.tier === 'text-bubble').toBe(true)
+    expect(ctrl.getStatus().speaking).toBe(false)
+    expect(ctrl.getStatus().listening).toBe(false)
+
+    ctrl.dispose()
+    bridge.dispose()
   })
 })
