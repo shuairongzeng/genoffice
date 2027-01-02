@@ -29,6 +29,10 @@ import {
 } from '../../shared/butler-orchestrator-api'
 import type { ButlerPrefs } from '../../shared/butler-prefs'
 import {
+  computePlaybookExcludedBuiltinTools,
+  type ButlerResolvedPlaybookContext,
+} from '../../shared/butler-playbook-api'
+import {
   appendButlerPersona,
   buildButlerChiefRolePrompt,
   buildButlerWorkerRolePrompt,
@@ -1336,6 +1340,8 @@ export function createButlerChiefExtension(
  * Security boundary: registers ONLY `butler_worker_request_decision` and never
  * exposes mission dispatch, steering, cancellation, or report publishing tools.
  */
+export const applyPlaybookToolAllowlist = computePlaybookExcludedBuiltinTools
+
 export function createButlerWorkerExtension(
   bridge: ButlerWorkerToolBridge,
   role: ButlerWorkerRole,
@@ -1343,12 +1349,16 @@ export function createButlerWorkerExtension(
     readonly sessionKey: string
     readonly title?: string
     readonly scopePaths?: readonly string[]
+    readonly playbook?: ButlerResolvedPlaybookContext | null
   },
 ): (pi: ExtensionAPI) => void {
-  const workerPrompt = buildButlerWorkerRolePrompt(role, {
+  const basePrompt = buildButlerWorkerRolePrompt(role, {
     title: opts.title,
     scopePaths: opts.scopePaths,
   })
+  const workerPrompt = opts.playbook
+    ? appendButlerPersona(basePrompt, opts.playbook.instructionsSection)
+    : basePrompt
 
   return (pi: ExtensionAPI) => {
     attachRolePromptHook(pi, 'butler_worker', workerPrompt)

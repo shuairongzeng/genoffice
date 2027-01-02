@@ -57,6 +57,9 @@ import {
 import { FileBadge } from './file-badge'
 import { ButlerMcpFeed } from './ButlerMcpFeed'
 import { ButlerV2Drawer, type ButlerV2Tab } from './ButlerMemoryPanel'
+import { ButlerPlaybookModal, ButlerPlaybooksContext, PlaybookTaskBadge } from './ButlerPlaybookModal'
+import { getButlerPlaybookStrings } from './butler-playbook-strings'
+import type { ButlerPlaybook } from '../../shared/butler-playbook-api'
 import { getButlerV2Strings } from './butler-v2-strings'
 import { useI18n, type StringKey } from './locale'
 import './butler-desk.css'
@@ -816,6 +819,7 @@ function SubTaskRow({
       <div className="butler-subtask-head">
         <div className="butler-subtask-badges">
           <span className="butler-role-badge">{t(workerRoleLabelKey(task.role))}</span>
+          <PlaybookTaskBadge task={task} />
           <span className="butler-status-badge" data-status={task.status}>
             {t(subTaskStatusLabelKey(task.status))}
           </span>
@@ -1223,6 +1227,13 @@ export function ButlerDeskView({
   const [v2DrawerTab, setV2DrawerTab] = useState<ButlerV2Tab>('memory')
   const [v2ContextActive, setV2ContextActive] = useState(false)
   const [v2MemoryCount, setV2MemoryCount] = useState<number | null>(null)
+  const [playbookModalOpen, setPlaybookModalOpen] = useState(false)
+  const [playbooks, setPlaybooks] = useState<readonly ButlerPlaybook[]>([])
+  useEffect(() => {
+    void (window.aiOffice as Partial<HomeApi> | undefined)?.butlerPlaybookList?.().then((r) => {
+      if (aliveRef.current && r.ok) setPlaybooks(r.playbooks)
+    }).catch(() => {})
+  }, [])
   const [steeringTaskIds, setSteeringTaskIds] = useState<Set<string>>(() => new Set())
   const [steerDrafts, setSteerDrafts] = useState<Record<string, string>>({})
   const [steerErrors, setSteerErrors] = useState<Record<string, string>>({})
@@ -2300,6 +2311,7 @@ export function ButlerDeskView({
   }, [v2DrawerOpen])
 
   return (
+    <ButlerPlaybooksContext.Provider value={playbooks}>
     <div className="butler-desk" ref={rootRef} data-testid="butler-desk-view" style={{ position: 'relative' }}>
       <header className="butler-desk-header">
         <div className="butler-desk-header-brand">
@@ -2378,6 +2390,14 @@ export function ButlerDeskView({
             >
               {v2ContextActive && <span className="bv2-context-dot" aria-hidden="true" />}
               {getButlerV2Strings(lang).btnContext}
+            </button>
+            <button
+              type="button"
+              className="butler-btn is-compact"
+              data-testid="butler-open-playbooks-btn"
+              onClick={() => setPlaybookModalOpen(true)}
+            >
+              {getButlerPlaybookStrings(lang).openBtn}
             </button>
           </span>
           {(snapshot.feed.length > 0 || snapshot.missions.some((m) => !isMissionActive(m.status))) && (
@@ -2625,6 +2645,12 @@ export function ButlerDeskView({
         onContextEnabledChanged={(enabled) => setV2ContextActive(enabled)}
         onOpenFile={onOpenFile}
       />
+      <ButlerPlaybookModal
+        open={playbookModalOpen}
+        onClose={() => setPlaybookModalOpen(false)}
+        onPlaybooksChanged={setPlaybooks}
+      />
     </div>
+    </ButlerPlaybooksContext.Provider>
   )
 }

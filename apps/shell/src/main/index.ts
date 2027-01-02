@@ -405,9 +405,11 @@ import {
   type ButlerAutopilotService,
 } from './butler/butler-autopilot'
 import { butlerMemoriesPath } from './butler/butler-memory-store'
+import { butlerPlaybooksPath, readButlerPlaybooks, resolvePlaybookContextForTask } from './butler/butler-playbook-store'
 import { butlerMissionsPath } from './butler/butler-mission-store'
 import { createButlerMissionEngine, type ButlerMissionEngine } from './butler/butler-mission-engine'
 import {
+  applyPlaybookToolAllowlist,
   createButlerChiefExtension,
   createButlerWorkerExtension,
 } from './butler/butler-orchestrator-extension'
@@ -8359,17 +8361,25 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
       }
       if (isButlerWorkerSession(sessionKey)) {
         const role = butlerMissionEngine.recoverWorkerRoleForSession(sessionKey) ?? 'general'
-        const excludeBuiltinTools = resolveWorkerExcludedBuiltinTools(role)
         const task = butlerMissionEngine
           .getSnapshot()
           .tasks.find((item) => item.sessionKey === sessionKey)
+        const playbook = resolvePlaybookContextForTask(
+          butlerPlaybooksPath(app.getPath('userData')),
+          { title: task?.title, brief: task?.brief, role },
+        )
+        const excludeBuiltinTools = applyPlaybookToolAllowlist(
+          resolveWorkerExcludedBuiltinTools(role),
+          playbook?.allowedTools,
+        )
         return {
-          key: `butler:worker:${role}:${sessionKey}`,
+          key: `butler:worker:${role}:${playbook?.id ?? 'none'}:${sessionKey}`,
           factories: [
             createButlerWorkerExtension(butlerMissionEngine, role, {
               sessionKey,
               ...(task?.title ? { title: task.title } : {}),
               ...(task?.scopePaths ? { scopePaths: task.scopePaths } : {}),
+              playbook,
             }),
           ],
           excludeBuiltinTools,
@@ -8701,6 +8711,8 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
   }
 
   const butlerMemoryFile = butlerMemoriesPath(app.getPath('userData'))
+  const butlerPlaybookFile = butlerPlaybooksPath(app.getPath('userData'))
+  void readButlerPlaybooks(butlerPlaybookFile)
   const butlerActiveContextBridge = createButlerActiveContextBridge({
     statePath: butlerActiveContextPath(app.getPath('userData')),
     getActiveTab: () => {
@@ -9123,6 +9135,7 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
     service: butlerService,
     missionEngine: butlerMissionEngine,
     memoryPath: () => butlerMemoryFile,
+    playbookPath: () => butlerPlaybookFile,
     autopilot: butlerAutopilotService,
     activeContextBridge: butlerActiveContextBridge,
     openDesk: openButlerDesk,

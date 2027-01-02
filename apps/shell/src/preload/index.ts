@@ -1234,6 +1234,12 @@ const homeApi: HomeApi = {
   ): Promise<ButlerActiveContextState> {
     return ipcRenderer.invoke(HOME_CHANNELS.butlerActiveContextSet, patch)
   },
+  butlerPlaybookList: () => ipcRenderer.invoke(HOME_CHANNELS.butlerPlaybookList),
+  butlerPlaybookSave: (input) => ipcRenderer.invoke(HOME_CHANNELS.butlerPlaybookSave, input),
+  butlerPlaybookDelete: (id) => ipcRenderer.invoke(HOME_CHANNELS.butlerPlaybookDelete, id),
+  butlerPlaybookExport: () => ipcRenderer.invoke(HOME_CHANNELS.butlerPlaybookExport),
+  butlerPlaybookImport: (req) => ipcRenderer.invoke(HOME_CHANNELS.butlerPlaybookImport, req),
+  butlerPlaybookMatch: (query) => ipcRenderer.invoke(HOME_CHANNELS.butlerPlaybookMatch, query),
   async getButlerVoiceConfig(): Promise<ButlerVoiceConfig> {
     return normalizeButlerVoiceConfig(await ipcRenderer.invoke(HOME_CHANNELS.butlerVoiceGet))
   },
