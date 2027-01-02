@@ -1,0 +1,64 @@
+{
+  "id": "toggle-props-xor-layers",
+  "title": "Toggle properties (bold, vanish) XOR across paragraph and character style layers; direct flags win",
+  "section": "word-truths.md#L655",
+  "probe_date": "2026-10-22",
+  "class": "pure",
+  "source": "synthetic OOXML fixture matching resolve-props-body.test.ts (ECMA-376 17.7.3)",
+  "docx": "probe.docx",
+  "cases": [
+    {
+      "kind": "runProps",
+      "block": 0,
+      "run": 0,
+      "expect": {
+        "effective": {
+          "bold": false,
+          "source": {
+            "bold": "charStyle"
+          },
+          "styleXor": [
+            "bold"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "runProps",
+      "block": 0,
+      "run": 1,
+      "expect": {
+        "effective": {
+          "bold": true
+        }
+      }
+    },
+    {
+      "kind": "runProps",
+      "block": 0,
+      "run": 2,
+      "expect": {
+        "bold": true,
+        "effective": {
+          "bold": true
+        }
+      }
+    },
+    {
+      "kind": "runProps",
+      "block": 1,
+      "run": 1,
+      "expect": {
+        "vanish": true
+      }
+    },
+    {
+      "kind": "runProps",
+      "block": 1,
+      "run": 2,
+      "expect": {
+        "vanishOwn": false
+      }
+    }
+  ]
+}

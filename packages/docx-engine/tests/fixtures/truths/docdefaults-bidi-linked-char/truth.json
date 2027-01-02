@@ -1,0 +1,57 @@
+{
+  "id": "docdefaults-bidi-linked-char",
+  "title": "docDefaults w:rtl/w:bidi applies inherited CS face/size; paragraph style never reads its linked Char twin",
+  "section": "word-truths.md#L695",
+  "probe_date": "2026-10-27",
+  "class": "pure",
+  "source": "synthetic OOXML fixture matching style-link-bidi-defaults.test.ts",
+  "docx": "probe.docx",
+  "cases": [
+    {
+      "kind": "docDefaults",
+      "expect": {
+        "rtl": true,
+        "bidi": true,
+        "sizeHalfPoints": 22
+      }
+    },
+    {
+      "kind": "runProps",
+      "block": 0,
+      "run": 0,
+      "expect": {
+        "cs": true,
+        "csFont": "Arial",
+        "effective": {
+          "sizeHalfPoints": 28
+        }
+      }
+    },
+    {
+      "kind": "runProps",
+      "block": 1,
+      "run": 0,
+      "expect": {
+        "effective": {
+          "sizeHalfPoints": 22
+        }
+      }
+    },
+    {
+      "kind": "styleProps",
+      "styleId": "Heading7",
+      "expect": {
+        "sizeHalfPoints": 32
+      }
+    },
+    {
+      "kind": "styleProps",
+      "styleId": "Heading7Char",
+      "expect": {
+        "bold": true,
+        "fontAscii": "Calibri Light",
+        "sizeHalfPoints": 40
+      }
+    }
+  ]
+}

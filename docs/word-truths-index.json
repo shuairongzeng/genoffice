@@ -8,7 +8,10 @@
       "abridged": true,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["latin-face-factors", "symbol-face-factors"]
+      "fixtures": [
+        "latin-face-factors",
+        "symbol-face-factors"
+      ]
     },
     {
       "line": 13,
@@ -17,7 +20,11 @@
       "abridged": true,
       "truths": 2,
       "proseOnly": null,
-      "fixtures": ["autospacing-fixed", "grid-line-rules", "render-grid-line-rules"]
+      "fixtures": [
+        "autospacing-fixed",
+        "grid-line-rules",
+        "render-grid-line-rules"
+      ]
     },
     {
       "line": 18,
@@ -35,7 +42,10 @@
       "abridged": true,
       "truths": 16,
       "proseOnly": null,
-      "fixtures": ["charspace-balanced", "charspace-latin-full-delta"]
+      "fixtures": [
+        "charspace-balanced",
+        "charspace-latin-full-delta"
+      ]
     },
     {
       "line": 41,
@@ -44,7 +54,9 @@
       "abridged": true,
       "truths": 12,
       "proseOnly": null,
-      "fixtures": ["jp-face-substitution"]
+      "fixtures": [
+        "jp-face-substitution"
+      ]
     },
     {
       "line": 56,
@@ -143,7 +155,9 @@
       "abridged": false,
       "truths": 7,
       "proseOnly": null,
-      "fixtures": ["marker-tab-no-hanging"]
+      "fixtures": [
+        "marker-tab-no-hanging"
+      ]
     },
     {
       "line": 124,
@@ -152,7 +166,10 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["render-hf-empty-footer-bottom", "render-hf-header-dist-push"]
+      "fixtures": [
+        "render-hf-empty-footer-bottom",
+        "render-hf-header-dist-push"
+      ]
     },
     {
       "line": 128,
@@ -161,7 +178,9 @@
       "abridged": true,
       "truths": 2,
       "proseOnly": null,
-      "fixtures": ["empty-mark-ea-hint-ignored"]
+      "fixtures": [
+        "empty-mark-ea-hint-ignored"
+      ]
     },
     {
       "line": 132,
@@ -179,7 +198,9 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["render-hf-blank-header-push"]
+      "fixtures": [
+        "render-hf-blank-header-push"
+      ]
     },
     {
       "line": 143,
@@ -197,7 +218,10 @@
       "abridged": false,
       "truths": 8,
       "proseOnly": null,
-      "fixtures": ["render-hf-page-anchor-wraps-lines", "render-hf-strip-decides-three-lines"]
+      "fixtures": [
+        "render-hf-page-anchor-wraps-lines",
+        "render-hf-strip-decides-three-lines"
+      ]
     },
     {
       "line": 157,
@@ -206,7 +230,11 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["render-spacing-merge-max", "spacing-merge-max", "tnr-multiple-spacing"]
+      "fixtures": [
+        "render-spacing-merge-max",
+        "spacing-merge-max",
+        "tnr-multiple-spacing"
+      ]
     },
     {
       "line": 162,
@@ -215,7 +243,9 @@
       "abridged": true,
       "truths": 8,
       "proseOnly": null,
-      "fixtures": ["atleast-zero-no-snap"]
+      "fixtures": [
+        "atleast-zero-no-snap"
+      ]
     },
     {
       "line": 172,
@@ -224,7 +254,9 @@
       "abridged": true,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["builtin-normal-no-styles"]
+      "fixtures": [
+        "builtin-normal-no-styles"
+      ]
     },
     {
       "line": 180,
@@ -233,7 +265,9 @@
       "abridged": true,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["line-numbering-defaults"]
+      "fixtures": [
+        "line-numbering-defaults"
+      ]
     },
     {
       "line": 186,
@@ -242,7 +276,9 @@
       "abridged": false,
       "truths": 6,
       "proseOnly": null,
-      "fixtures": ["hg-missing-substitution"]
+      "fixtures": [
+        "hg-missing-substitution"
+      ]
     },
     {
       "line": 194,
@@ -260,7 +296,9 @@
       "abridged": false,
       "truths": 6,
       "proseOnly": null,
-      "fixtures": ["tcw-over-placeholder-grid"]
+      "fixtures": [
+        "tcw-over-placeholder-grid"
+      ]
     },
     {
       "line": 207,
@@ -269,7 +307,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["autofit-overwide-shrink"]
+      "fixtures": [
+        "autofit-overwide-shrink"
+      ]
     },
     {
       "line": 214,
@@ -278,7 +318,9 @@
       "abridged": false,
       "truths": 6,
       "proseOnly": null,
-      "fixtures": ["keepnext-table-head-chain"]
+      "fixtures": [
+        "keepnext-table-head-chain"
+      ]
     },
     {
       "line": 222,
@@ -287,7 +329,9 @@
       "abridged": false,
       "truths": 6,
       "proseOnly": null,
-      "fixtures": ["font-table-altname-alias"]
+      "fixtures": [
+        "font-table-altname-alias"
+      ]
     },
     {
       "line": 230,
@@ -305,7 +349,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["latin-pitch-faces"]
+      "fixtures": [
+        "latin-pitch-faces"
+      ]
     },
     {
       "line": 245,
@@ -314,7 +360,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["atleast-row-margins"]
+      "fixtures": [
+        "atleast-row-margins"
+      ]
     },
     {
       "line": 253,
@@ -323,7 +371,9 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["render-pbb-page-top"]
+      "fixtures": [
+        "render-pbb-page-top"
+      ]
     },
     {
       "line": 260,
@@ -332,7 +382,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["render-hf-anchor-reserve"]
+      "fixtures": [
+        "render-hf-anchor-reserve"
+      ]
     },
     {
       "line": 268,
@@ -341,7 +393,9 @@
       "abridged": false,
       "truths": 6,
       "proseOnly": null,
-      "fixtures": ["grid-saved-layout-wins"]
+      "fixtures": [
+        "grid-saved-layout-wins"
+      ]
     },
     {
       "line": 276,
@@ -350,7 +404,9 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["render-hf-inline-picture"]
+      "fixtures": [
+        "render-hf-inline-picture"
+      ]
     },
     {
       "line": 282,
@@ -359,7 +415,10 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["hidden-paragraph-collapse", "render-hidden-paragraph"]
+      "fixtures": [
+        "hidden-paragraph-collapse",
+        "render-hidden-paragraph"
+      ]
     },
     {
       "line": 288,
@@ -377,7 +436,9 @@
       "abridged": false,
       "truths": 2,
       "proseOnly": null,
-      "fixtures": ["lead-placement-atleast-auto"]
+      "fixtures": [
+        "lead-placement-atleast-auto"
+      ]
     },
     {
       "line": 300,
@@ -386,7 +447,9 @@
       "abridged": false,
       "truths": 1,
       "proseOnly": null,
-      "fixtures": ["br-only-line-size"]
+      "fixtures": [
+        "br-only-line-size"
+      ]
     },
     {
       "line": 303,
@@ -395,7 +458,9 @@
       "abridged": false,
       "truths": 1,
       "proseOnly": null,
-      "fixtures": []
+      "fixtures": [
+        "cellspacing-uniform-grid"
+      ]
     },
     {
       "line": 306,
@@ -431,7 +496,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["cellspacing-grid-shares"]
+      "fixtures": [
+        "cellspacing-grid-shares"
+      ]
     },
     {
       "line": 326,
@@ -449,7 +516,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["office-private-cjk-alias"]
+      "fixtures": [
+        "office-private-cjk-alias"
+      ]
     },
     {
       "line": 340,
@@ -458,7 +527,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["page-bottom-space-after-fit"]
+      "fixtures": [
+        "page-bottom-space-after-fit"
+      ]
     },
     {
       "line": 347,
@@ -467,7 +538,9 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["embedded-face-hhea"]
+      "fixtures": [
+        "embedded-face-hhea"
+      ]
     },
     {
       "line": 354,
@@ -476,7 +549,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["render-anchor-own-line-band"]
+      "fixtures": [
+        "render-anchor-own-line-band"
+      ]
     },
     {
       "line": 360,
@@ -485,7 +560,9 @@
       "abridged": false,
       "truths": 2,
       "proseOnly": null,
-      "fixtures": ["heading-theme-font-refs"]
+      "fixtures": [
+        "heading-theme-font-refs"
+      ]
     },
     {
       "line": 364,
@@ -494,7 +571,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["dfkai-yahei-factor"]
+      "fixtures": [
+        "dfkai-yahei-factor"
+      ]
     },
     {
       "line": 371,
@@ -503,7 +582,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["tab-stops-column-edge"]
+      "fixtures": [
+        "tab-stops-column-edge"
+      ]
     },
     {
       "line": 376,
@@ -512,7 +593,9 @@
       "abridged": false,
       "truths": 2,
       "proseOnly": null,
-      "fixtures": ["ea-only-normal-latin-line"]
+      "fixtures": [
+        "ea-only-normal-latin-line"
+      ]
     },
     {
       "line": 380,
@@ -530,7 +613,9 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["fractional-twips"]
+      "fixtures": [
+        "fractional-twips"
+      ]
     },
     {
       "line": 391,
@@ -548,7 +633,9 @@
       "abridged": false,
       "truths": 13,
       "proseOnly": null,
-      "fixtures": ["prod-0924-face-rules"]
+      "fixtures": [
+        "prod-0924-face-rules"
+      ]
     },
     {
       "line": 412,
@@ -557,7 +644,9 @@
       "abridged": false,
       "truths": 8,
       "proseOnly": null,
-      "fixtures": ["wave0930-face-rules"]
+      "fixtures": [
+        "wave0930-face-rules"
+      ]
     },
     {
       "line": 422,
@@ -566,7 +655,9 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["bullet-marker-lift"]
+      "fixtures": [
+        "bullet-marker-lift"
+      ]
     },
     {
       "line": 428,
@@ -602,7 +693,9 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["malgun-line-pitch-sizes"]
+      "fixtures": [
+        "malgun-line-pitch-sizes"
+      ]
     },
     {
       "line": 449,
@@ -611,7 +704,9 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["arabic-cs-face-pitch"]
+      "fixtures": [
+        "arabic-cs-face-pitch"
+      ]
     },
     {
       "line": 455,
@@ -620,7 +715,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["jp-noto-missing-routes"]
+      "fixtures": [
+        "jp-noto-missing-routes"
+      ]
     },
     {
       "line": 462,
@@ -660,7 +757,9 @@
       "abridged": false,
       "truths": 2,
       "proseOnly": null,
-      "fixtures": ["keepnext-empty-paragraphs"]
+      "fixtures": [
+        "keepnext-empty-paragraphs"
+      ]
     },
     {
       "line": 487,
@@ -669,7 +768,9 @@
       "abridged": false,
       "truths": 2,
       "proseOnly": null,
-      "fixtures": ["arabic-cs-calibri-pitch"]
+      "fixtures": [
+        "arabic-cs-calibri-pitch"
+      ]
     },
     {
       "line": 491,
@@ -678,7 +779,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["autospace-switches-marker-tab"]
+      "fixtures": [
+        "autospace-switches-marker-tab"
+      ]
     },
     {
       "line": 496,
@@ -687,7 +790,9 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["kr-middot-nobreak"]
+      "fixtures": [
+        "kr-middot-nobreak"
+      ]
     },
     {
       "line": 502,
@@ -696,7 +801,9 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["cr-pairs-one-blank-line"]
+      "fixtures": [
+        "cr-pairs-one-blank-line"
+      ]
     },
     {
       "line": 508,
@@ -714,7 +821,9 @@
       "abridged": false,
       "truths": 6,
       "proseOnly": null,
-      "fixtures": ["bidi-level-ind-start-end"]
+      "fixtures": [
+        "bidi-level-ind-start-end"
+      ]
     },
     {
       "line": 520,
@@ -723,7 +832,9 @@
       "abridged": false,
       "truths": 6,
       "proseOnly": null,
-      "fixtures": ["pct-no-tcw-distribution"]
+      "fixtures": [
+        "pct-no-tcw-distribution"
+      ]
     },
     {
       "line": 528,
@@ -732,7 +843,9 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["kr-charset-81-route"]
+      "fixtures": [
+        "kr-charset-81-route"
+      ]
     },
     {
       "line": 534,
@@ -750,7 +863,9 @@
       "abridged": false,
       "truths": 1,
       "proseOnly": null,
-      "fixtures": ["tab-stop-no-min-advance"]
+      "fixtures": [
+        "tab-stop-no-min-advance"
+      ]
     },
     {
       "line": 543,
@@ -759,7 +874,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["numbering-ind-merge-precedence"]
+      "fixtures": [
+        "numbering-ind-merge-precedence"
+      ]
     },
     {
       "line": 548,
@@ -768,7 +885,9 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["render-pto-page-top"]
+      "fixtures": [
+        "render-pto-page-top"
+      ]
     },
     {
       "line": 555,
@@ -777,7 +896,9 @@
       "abridged": false,
       "truths": 2,
       "proseOnly": null,
-      "fixtures": ["render-ctx-spacing-cells"]
+      "fixtures": [
+        "render-ctx-spacing-cells"
+      ]
     },
     {
       "line": 559,
@@ -795,7 +916,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["malgun-rebaseline-1-7305"]
+      "fixtures": [
+        "malgun-rebaseline-1-7305"
+      ]
     },
     {
       "line": 570,
@@ -827,7 +950,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["autospace-gap-xavg"]
+      "fixtures": [
+        "autospace-gap-xavg"
+      ]
     },
     {
       "line": 587,
@@ -836,7 +961,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["tblstyle-firstrow-borders"]
+      "fixtures": [
+        "tblstyle-firstrow-borders"
+      ]
     },
     {
       "line": 592,
@@ -854,7 +981,9 @@
       "abridged": false,
       "truths": 6,
       "proseOnly": null,
-      "fixtures": ["table-style-ppr-spacing"]
+      "fixtures": [
+        "table-style-ppr-spacing"
+      ]
     },
     {
       "line": 621,
@@ -863,7 +992,11 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["exact-row-advance", "exact-row-margins", "render-exact-rows"]
+      "fixtures": [
+        "exact-row-advance",
+        "exact-row-margins",
+        "render-exact-rows"
+      ]
     },
     {
       "line": 627,
@@ -872,7 +1005,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["render-grid-tail-fit"]
+      "fixtures": [
+        "render-grid-tail-fit"
+      ]
     },
     {
       "line": 633,
@@ -881,7 +1016,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["rtl-cs-twins"]
+      "fixtures": [
+        "rtl-cs-twins"
+      ]
     },
     {
       "line": 638,
@@ -890,7 +1027,9 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["missing-latin-substitute"]
+      "fixtures": [
+        "missing-latin-substitute"
+      ]
     },
     {
       "line": 644,
@@ -899,7 +1038,10 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["dnu-additive-spacing", "render-dnu-additive"]
+      "fixtures": [
+        "dnu-additive-spacing",
+        "render-dnu-additive"
+      ]
     },
     {
       "line": 651,
@@ -908,7 +1050,9 @@
       "abridged": false,
       "truths": 2,
       "proseOnly": null,
-      "fixtures": ["render-sectbreak-pitch"]
+      "fixtures": [
+        "render-sectbreak-pitch"
+      ]
     },
     {
       "line": 655,
@@ -917,7 +1061,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": []
+      "fixtures": [
+        "toggle-props-xor-layers"
+      ]
     },
     {
       "line": 660,
@@ -935,7 +1081,9 @@
       "abridged": false,
       "truths": 6,
       "proseOnly": null,
-      "fixtures": ["cjk-face-factors"]
+      "fixtures": [
+        "cjk-face-factors"
+      ]
     },
     {
       "line": 677,
@@ -953,7 +1101,9 @@
       "abridged": false,
       "truths": 6,
       "proseOnly": null,
-      "fixtures": ["style-suffix-base-family"]
+      "fixtures": [
+        "style-suffix-base-family"
+      ]
     },
     {
       "line": 688,
@@ -971,7 +1121,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": []
+      "fixtures": [
+        "docdefaults-bidi-linked-char"
+      ]
     },
     {
       "line": 700,
@@ -980,7 +1132,9 @@
       "abridged": false,
       "truths": 6,
       "proseOnly": null,
-      "fixtures": ["render-cloud-face-pitch"]
+      "fixtures": [
+        "render-cloud-face-pitch"
+      ]
     },
     {
       "line": 708,
@@ -989,7 +1143,9 @@
       "abridged": false,
       "truths": 2,
       "proseOnly": null,
-      "fixtures": ["render-nested-cell-default-after"]
+      "fixtures": [
+        "render-nested-cell-default-after"
+      ]
     },
     {
       "line": 712,
@@ -998,7 +1154,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["altname-latin-pace"]
+      "fixtures": [
+        "altname-latin-pace"
+      ]
     },
     {
       "line": 720,
@@ -1016,7 +1174,10 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["grid-strut-two-face", "render-grid-strut-two-face"]
+      "fixtures": [
+        "grid-strut-two-face",
+        "render-grid-strut-two-face"
+      ]
     },
     {
       "line": 730,
@@ -1025,7 +1186,9 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["render-hf-numeric-style-size"]
+      "fixtures": [
+        "render-hf-numeric-style-size"
+      ]
     },
     {
       "line": 736,
@@ -1043,7 +1206,9 @@
       "abridged": false,
       "truths": 1,
       "proseOnly": null,
-      "fixtures": ["render-hf-rtl-neutral-size"]
+      "fixtures": [
+        "render-hf-rtl-neutral-size"
+      ]
     },
     {
       "line": 745,
@@ -1061,7 +1226,9 @@
       "abridged": false,
       "truths": 2,
       "proseOnly": null,
-      "fixtures": ["render-tab-trailing-wrap"]
+      "fixtures": [
+        "render-tab-trailing-wrap"
+      ]
     },
     {
       "line": 753,
@@ -1070,7 +1237,9 @@
       "abridged": false,
       "truths": 2,
       "proseOnly": null,
-      "fixtures": ["render-keepnext-tail-split"]
+      "fixtures": [
+        "render-keepnext-tail-split"
+      ]
     },
     {
       "line": 757,
@@ -1079,7 +1248,9 @@
       "abridged": false,
       "truths": 2,
       "proseOnly": null,
-      "fixtures": ["render-nested-float-table"]
+      "fixtures": [
+        "render-nested-float-table"
+      ]
     },
     {
       "line": 761,
@@ -1088,7 +1259,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["cloud-face-factors"]
+      "fixtures": [
+        "cloud-face-factors"
+      ]
     },
     {
       "line": 768,
@@ -1097,7 +1270,10 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["render-inherited-header-width", "render-section-start-clears-float"]
+      "fixtures": [
+        "render-inherited-header-width",
+        "render-section-start-clears-float"
+      ]
     },
     {
       "line": 773,
@@ -1106,7 +1282,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["render-math-line-box"]
+      "fixtures": [
+        "render-math-line-box"
+      ]
     },
     {
       "line": 780,
@@ -1124,7 +1302,9 @@
       "abridged": false,
       "truths": 1,
       "proseOnly": null,
-      "fixtures": ["render-bottom-float-section-break"]
+      "fixtures": [
+        "render-bottom-float-section-break"
+      ]
     },
     {
       "line": 788,
@@ -1171,7 +1351,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["footnote-hangul-wrap"]
+      "fixtures": [
+        "footnote-hangul-wrap"
+      ]
     },
     {
       "line": 818,
@@ -1195,7 +1377,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["dxa-overwide-no-clamp"]
+      "fixtures": [
+        "dxa-overwide-no-clamp"
+      ]
     },
     {
       "line": 833,
@@ -1204,7 +1388,9 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["pct-saved-grid-wins"]
+      "fixtures": [
+        "pct-saved-grid-wins"
+      ]
     },
     {
       "line": 839,
@@ -1213,7 +1399,9 @@
       "abridged": false,
       "truths": 7,
       "proseOnly": null,
-      "fixtures": ["anchor-align-origin"]
+      "fixtures": [
+        "anchor-align-origin"
+      ]
     },
     {
       "line": 848,
@@ -1222,7 +1410,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["render-hf-side-wrap-flow"]
+      "fixtures": [
+        "render-hf-side-wrap-flow"
+      ]
     },
     {
       "line": 853,
@@ -1231,7 +1421,9 @@
       "abridged": false,
       "truths": 7,
       "proseOnly": null,
-      "fixtures": ["float-table-spec-origin"]
+      "fixtures": [
+        "float-table-spec-origin"
+      ]
     },
     {
       "line": 862,
@@ -1240,7 +1432,9 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["ctx-spacing-style-pairs"]
+      "fixtures": [
+        "ctx-spacing-style-pairs"
+      ]
     },
     {
       "line": 868,
@@ -1249,7 +1443,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["render-hf-fixed-margin-header-dist"]
+      "fixtures": [
+        "render-hf-fixed-margin-header-dist"
+      ]
     },
     {
       "line": 873,
@@ -1258,7 +1454,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["render-break-para-after-page-float"]
+      "fixtures": [
+        "render-break-para-after-page-float"
+      ]
     },
     {
       "line": 878,
@@ -1267,7 +1465,10 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["render-pbb-text-space-before", "render-pbb-text-space-before-c14"]
+      "fixtures": [
+        "render-pbb-text-space-before",
+        "render-pbb-text-space-before-c14"
+      ]
     },
     {
       "line": 884,
@@ -1276,7 +1477,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["anchor-overhang-keeps-offset"]
+      "fixtures": [
+        "anchor-overhang-keeps-offset"
+      ]
     },
     {
       "line": 891,
@@ -1285,7 +1488,9 @@
       "abridged": false,
       "truths": 6,
       "proseOnly": null,
-      "fixtures": ["ea-lang-latin-via-ea-slot"]
+      "fixtures": [
+        "ea-lang-latin-via-ea-slot"
+      ]
     },
     {
       "line": 899,
@@ -1294,7 +1499,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["render-vml-rule-only-line"]
+      "fixtures": [
+        "render-vml-rule-only-line"
+      ]
     },
     {
       "line": 904,
@@ -1303,7 +1510,9 @@
       "abridged": false,
       "truths": 2,
       "proseOnly": null,
-      "fixtures": ["render-hf-tiny-line-mult-ink"]
+      "fixtures": [
+        "render-hf-tiny-line-mult-ink"
+      ]
     },
     {
       "line": 908,
@@ -1312,7 +1521,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["kr-marker-face-line"]
+      "fixtures": [
+        "kr-marker-face-line"
+      ]
     },
     {
       "line": 913,
@@ -1321,7 +1532,9 @@
       "abridged": false,
       "truths": 7,
       "proseOnly": null,
-      "fixtures": ["fonttable-altname-missing-cs"]
+      "fixtures": [
+        "fonttable-altname-missing-cs"
+      ]
     },
     {
       "line": 922,
@@ -1330,7 +1543,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": "probe docx kept locally; the rule is a CSS-only change (vertical-align -> relative offset) with no block-height model to pin",
-      "fixtures": []
+      "fixtures": [
+        "run-position-halfpoints"
+      ]
     },
     {
       "line": 928,
@@ -1348,7 +1563,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": "probe docx kept locally; the rule is a slicer decision (legacy no-turn + pull-up + carry) pinned by apps/docs/tests/pagination.test.ts \"anchored drawings at the page bottom\"",
-      "fixtures": ["render-legacy-side-picture-overflow"]
+      "fixtures": [
+        "render-legacy-side-picture-overflow"
+      ]
     },
     {
       "line": 943,
@@ -1366,7 +1583,9 @@
       "abridged": false,
       "truths": 2,
       "proseOnly": null,
-      "fixtures": ["bidi-mark-cs-size-last-style-ref"]
+      "fixtures": [
+        "bidi-mark-cs-size-last-style-ref"
+      ]
     },
     {
       "line": 952,
@@ -1384,7 +1603,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["kr-installed-face-factor"]
+      "fixtures": [
+        "kr-installed-face-factor"
+      ]
     },
     {
       "line": 964,
@@ -1393,7 +1614,10 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["ea-lang-val-empty-mark", "theme-ea-slot-script-table"]
+      "fixtures": [
+        "ea-lang-val-empty-mark",
+        "theme-ea-slot-script-table"
+      ]
     },
     {
       "line": 970,
@@ -1411,7 +1635,9 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["render-hf-anchor-band"]
+      "fixtures": [
+        "render-hf-anchor-band"
+      ]
     },
     {
       "line": 982,
@@ -1420,7 +1646,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": "pinned by apps/docs/tests/autospace-live.test.ts and protected-autospace.test.ts (balancedSpaceOffsets / widening gate against these pt values); the probe docx are WPS contract fixtures kept locally",
-      "fixtures": []
+      "fixtures": [
+        "balance-dbcs-spacing-flag"
+      ]
     },
     {
       "line": 988,
@@ -1447,7 +1675,9 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["live-para-font-box"]
+      "fixtures": [
+        "live-para-font-box"
+      ]
     },
     {
       "line": 1006,
@@ -1456,7 +1686,9 @@
       "abridged": false,
       "truths": 2,
       "proseOnly": null,
-      "fixtures": ["apple-sd-gothic-factor"]
+      "fixtures": [
+        "apple-sd-gothic-factor"
+      ]
     },
     {
       "line": 1010,
@@ -1465,7 +1697,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["textbox-ea-strut"]
+      "fixtures": [
+        "textbox-ea-strut"
+      ]
     },
     {
       "line": 1015,
@@ -1474,7 +1708,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["inline-textbox-line"]
+      "fixtures": [
+        "inline-textbox-line"
+      ]
     },
     {
       "line": 1020,
@@ -1483,7 +1719,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["symbol-emoji-fallback-line"]
+      "fixtures": [
+        "symbol-emoji-fallback-line"
+      ]
     },
     {
       "line": 1027,
@@ -1492,7 +1730,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["toc-page-face-union"]
+      "fixtures": [
+        "toc-page-face-union"
+      ]
     },
     {
       "line": 1034,
@@ -1501,7 +1741,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["right-tab-near-margin"]
+      "fixtures": [
+        "right-tab-near-margin"
+      ]
     },
     {
       "line": 1041,
@@ -1519,7 +1761,9 @@
       "abridged": false,
       "truths": 2,
       "proseOnly": "CSS inheritance reset pinned by apps/docs/tests/nested-table-cell-margins-css.test.ts; the truths rowPt harness models the margins by hand and cannot see the inheritance",
-      "fixtures": []
+      "fixtures": [
+        "nested-table-default-cellmar"
+      ]
     },
     {
       "line": 1052,
@@ -1537,7 +1781,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["ja-face-pair-line-pitch"]
+      "fixtures": [
+        "ja-face-pair-line-pitch"
+      ]
     },
     {
       "line": 1063,
@@ -1546,7 +1792,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": "pinned by apps/docs/tests/line-metrics.test.ts (\"note separator row\": Cambria 11 line 288 after 140 -> 22.5pt) and packages/docx-engine/tests/notes.test.ts (\"separator paragraph\"); the row is a scalar fed to the slicer, no page-geometry fixture",
-      "fixtures": []
+      "fixtures": [
+        "footnote-separator-parsed"
+      ]
     },
     {
       "line": 1071,
@@ -1573,7 +1821,9 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": "pinned by apps/docs/tests/table-style.test.ts (\"overrideTableStyleFontSizeAndJustification\") and packages/docx-engine/tests/compat-mode.test.ts; a corpus Word PDF measurement, no probe fixture",
-      "fixtures": []
+      "fixtures": [
+        "override-table-style-flag"
+      ]
     },
     {
       "line": 1096,
@@ -1582,7 +1832,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["render-hidemark-trailing-empty"]
+      "fixtures": [
+        "render-hidemark-trailing-empty"
+      ]
     },
     {
       "line": 1101,
@@ -1591,7 +1843,10 @@
       "abridged": false,
       "truths": 2,
       "proseOnly": null,
-      "fixtures": ["autospacing-style-under-direct-literal", "render-section-start-space-before"]
+      "fixtures": [
+        "autospacing-style-under-direct-literal",
+        "render-section-start-space-before"
+      ]
     },
     {
       "line": 1105,
@@ -1600,7 +1855,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["whitespace-run-line-box"]
+      "fixtures": [
+        "whitespace-run-line-box"
+      ]
     },
     {
       "line": 1112,
@@ -1609,7 +1866,9 @@
       "abridged": false,
       "truths": 6,
       "proseOnly": "face substitution is pinned by packages/font-metrics/tests/resolve.test.ts and apps/docs/tests/line-metrics.test.ts (missing Latin name -> Calibri / Cambria chain and factor; generic keyword -> Cambria); no page-geometry rule",
-      "fixtures": []
+      "fixtures": [
+        "missing-latin-family-roman"
+      ]
     },
     {
       "line": 1121,
@@ -1627,7 +1886,9 @@
       "abridged": false,
       "truths": 7,
       "proseOnly": null,
-      "fixtures": ["geometric-symbol-fallback-line"]
+      "fixtures": [
+        "geometric-symbol-fallback-line"
+      ]
     },
     {
       "line": 1138,
@@ -1645,7 +1906,9 @@
       "abridged": false,
       "truths": 6,
       "proseOnly": null,
-      "fixtures": ["rtl-digits-ascii-face"]
+      "fixtures": [
+        "rtl-digits-ascii-face"
+      ]
     },
     {
       "line": 1153,
@@ -1654,7 +1917,9 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["nowrap-pinned-sum-scales"]
+      "fixtures": [
+        "nowrap-pinned-sum-scales"
+      ]
     },
     {
       "line": 1159,
@@ -1663,7 +1928,9 @@
       "abridged": false,
       "truths": 6,
       "proseOnly": null,
-      "fixtures": ["autofit-uniform-tcw-word-glue"]
+      "fixtures": [
+        "autofit-uniform-tcw-word-glue"
+      ]
     },
     {
       "line": 1167,
@@ -1672,7 +1939,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["times-charscale-hhea-box"]
+      "fixtures": [
+        "times-charscale-hhea-box"
+      ]
     },
     {
       "line": 1174,
@@ -1681,7 +1950,9 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": "face substitution is pinned by packages/font-metrics/tests/resolve.test.ts and apps/docs/tests/line-metrics.test.ts (PT-prefixed missing name -> Arial chain and 1.15); no page-geometry rule",
-      "fixtures": []
+      "fixtures": [
+        "missing-pt-prefix-arial"
+      ]
     },
     {
       "line": 1181,
@@ -1690,7 +1961,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": "pinned by apps/docs/tests/font-kerning.test.ts (\"styles.css restores OpenType ligatures and kerning on cs runs\"); the Latin w:kern rule (2026-09 SAS batch 2) is unchanged.",
-      "fixtures": []
+      "fixtures": [
+        "cs-run-kern-prop"
+      ]
     },
     {
       "line": 1187,
@@ -1699,7 +1972,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": null,
-      "fixtures": ["autofit-dash-break"]
+      "fixtures": [
+        "autofit-dash-break"
+      ]
     },
     {
       "line": 1192,
@@ -1708,7 +1983,9 @@
       "abridged": false,
       "truths": 3,
       "proseOnly": "pinned by apps/docs/tests/line-metrics.test.ts (\"charScaleEm shares the measured average advance\"); no page-geometry fixture, the rule only changes a run's width by its own measured advance.",
-      "fixtures": []
+      "fixtures": [
+        "run-char-scale-pct"
+      ]
     },
     {
       "line": 1198,
@@ -1717,7 +1994,9 @@
       "abridged": false,
       "truths": 4,
       "proseOnly": null,
-      "fixtures": ["autofit-middle-dot-east-asian-lang"]
+      "fixtures": [
+        "autofit-middle-dot-east-asian-lang"
+      ]
     },
     {
       "line": 1204,
@@ -1744,7 +2023,10 @@
       "abridged": false,
       "truths": 6,
       "proseOnly": null,
-      "fixtures": ["autofit-pct-content-split", "autofit-reclaim-min-surplus"]
+      "fixtures": [
+        "autofit-pct-content-split",
+        "autofit-reclaim-min-surplus"
+      ]
     },
     {
       "line": 1224,
@@ -1753,7 +2035,9 @@
       "abridged": false,
       "truths": 8,
       "proseOnly": null,
-      "fixtures": ["legacy-line-factor-rows"]
+      "fixtures": [
+        "legacy-line-factor-rows"
+      ]
     },
     {
       "line": 1235,
@@ -1762,7 +2046,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["autofit-scale-text-over-margins"]
+      "fixtures": [
+        "autofit-scale-text-over-margins"
+      ]
     },
     {
       "line": 1242,
@@ -1771,7 +2057,9 @@
       "abridged": false,
       "truths": 6,
       "proseOnly": null,
-      "fixtures": ["legacy-pct-table-spans-cell-margins"]
+      "fixtures": [
+        "legacy-pct-table-spans-cell-margins"
+      ]
     },
     {
       "line": 1250,
@@ -1780,7 +2068,9 @@
       "abridged": false,
       "truths": 5,
       "proseOnly": null,
-      "fixtures": ["autofit-cjk-min-content-kinsoku"]
+      "fixtures": [
+        "autofit-cjk-min-content-kinsoku"
+      ]
     },
     {
       "line": 1257,

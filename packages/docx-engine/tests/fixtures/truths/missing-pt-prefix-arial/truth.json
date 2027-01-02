@@ -1,0 +1,27 @@
+{
+  "id": "missing-pt-prefix-arial",
+  "title": "Missing faces starting with PT route to Arial regardless of fontTable family hint",
+  "section": "word-truths.md#L1174",
+  "probe_date": "2026-11-08",
+  "class": "pure",
+  "source": "synthetic OOXML fixture matching packages/font-metrics/tests/resolve.test.ts",
+  "docx": "probe.docx",
+  "cases": [
+    {
+      "kind": "resolvedFace",
+      "font": "PT Astra Serif",
+      "expect": "Arial"
+    },
+    {
+      "kind": "resolvedFace",
+      "font": "PT Zebra Roman",
+      "expect": "Arial"
+    },
+    {
+      "kind": "factor",
+      "font": "PT Astra Serif",
+      "expect": 1.1499,
+      "tol": 0.001
+    }
+  ]
+}

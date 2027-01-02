@@ -1,0 +1,23 @@
+{
+  "id": "footnote-separator-parsed",
+  "title": "footnotes.xml separator entry reads its own spacing instead of continuationSeparator",
+  "section": "word-truths.md#L1063",
+  "probe_date": "2026-11-07",
+  "class": "pure",
+  "source": "synthetic OOXML fixture matching packages/docx-engine/tests/notes.test.ts",
+  "docx": "probe.docx",
+  "cases": [
+    {
+      "kind": "flags",
+      "expect": {
+        "footnoteSeparator": {
+          "spacing": {
+            "afterTwips": 0,
+            "lineRule": "auto",
+            "lineRawTwips": 240
+          }
+        }
+      }
+    }
+  ]
+}

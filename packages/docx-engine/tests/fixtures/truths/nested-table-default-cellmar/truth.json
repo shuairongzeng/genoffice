@@ -1,0 +1,23 @@
+{
+  "id": "nested-table-default-cellmar",
+  "title": "Outer custom w:tblCellMar is parsed without bleeding into a nested table model that omits it",
+  "section": "word-truths.md#L1047",
+  "probe_date": "2026-11-07",
+  "class": "pure",
+  "source": "synthetic OOXML fixture verifying isolated cellMarTwips on outer vs nested table",
+  "docx": "probe.docx",
+  "cases": [
+    {
+      "kind": "tableProps",
+      "block": 0,
+      "expect": {
+        "cellMarTwips": {
+          "top": 200,
+          "bottom": 200,
+          "left": 300,
+          "right": 300
+        }
+      }
+    }
+  ]
+}
