@@ -1229,11 +1229,7 @@ export function ButlerDeskView({
   const [v2MemoryCount, setV2MemoryCount] = useState<number | null>(null)
   const [playbookModalOpen, setPlaybookModalOpen] = useState(false)
   const [playbooks, setPlaybooks] = useState<readonly ButlerPlaybook[]>([])
-  useEffect(() => {
-    void (window.aiOffice as Partial<HomeApi> | undefined)?.butlerPlaybookList?.().then((r) => {
-      if (aliveRef.current && r.ok) setPlaybooks(r.playbooks)
-    }).catch(() => {})
-  }, [])
+  useEffect(() => { void (window.aiOffice as Partial<HomeApi> | undefined)?.butlerPlaybookList?.().then((r) => { if (aliveRef.current && r.ok) setPlaybooks(r.playbooks) }).catch(() => {}) }, [])
   const [steeringTaskIds, setSteeringTaskIds] = useState<Set<string>>(() => new Set())
   const [steerDrafts, setSteerDrafts] = useState<Record<string, string>>({})
   const [steerErrors, setSteerErrors] = useState<Record<string, string>>({})

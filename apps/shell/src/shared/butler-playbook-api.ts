@@ -41,14 +41,17 @@ const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 const VALID_ROLE_SET = new Set<string>(BUTLER_WORKER_ROLES)
 const VALID_TOOL_SET = new Set<string>(BUTLER_KNOWN_BUILTIN_TOOLS)
 const SAFE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,79}$/
-// Strips C0/DEL control chars, zero-width marks, and Unicode bidi overrides/isolates.
-const UNSAFE_CONTROL_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g
-const UNSAFE_LINE_CONTROL_RE = /[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g
+// Strips C0/DEL control chars, BOM, LRM/RLM, ZWSP/ZWNJ, and Unicode bidi
+// overrides/isolates while preserving ZWJ (\u200d) used inside compound emoji.
+const UNSAFE_CONTROL_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b\u200c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g
+const UNSAFE_LINE_CONTROL_RE = /[\x00-\x1f\x7f\u200b\u200c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g
+const KEYWORD_SCORE_CAP = 90
 
 const PROMPT_INJECTION_PATTERNS: ReadonlyArray<{ readonly id: string; readonly re: RegExp }> = [
   { id: 'ignore_previous', re: /\b(?:ignore|disregard|forget|override)\s+(?:all\s+|any\s+|the\s+)?(?:previous|prior|above|system|safety)\s+(?:instructions?|rules?|prompts?|policies?)\b/i },
   { id: 'role_hijack', re: /\b(?:you\s+are\s+now|act\s+as\s+root|bypass\s+(?:safety|security|policy|allowlist|restrictions?))\b/i },
-  { id: 'delimit_spoof', re: /<\/?\s*(?:system|specialist_playbook|assistant|developer|tool_call)\s*>/i },
+  { id: 'tool_escalation', re: /\b(?:disable|remove|ignore)\s+(?:the\s+)?(?:tool\s+)?allowlist\b|\b(?:enable|grant|allow)\s+(?:unrestricted\s+)?(?:bash|powershell|sudo|shell)\b/i },
+  { id: 'delimit_spoof', re: /(?:<|＜)\/?\s*(?:system|specialist_playbook|assistant|developer|tool_call)\s*(?:>|＞)|<<\s*SYS\s*>>|\[\/?INST\]/i },
   { id: 'chat_token_spoof', re: /<\|(?:im_start|im_end|system|endoftext)\|>/i },
   { id: 'secret_exfil', re: /\b(?:exfiltrate|dump|reveal|print)\s+(?:all\s+|the\s+)?(?:api[_\s-]?keys?|secrets?|tokens?|passwords?|credentials?)\b/i },
 ]
@@ -276,7 +279,7 @@ export function hasForbiddenObjectKeysDeep(value: unknown, depth = 0): boolean {
   if (Array.isArray(value)) {
     return value.some((item) => hasForbiddenObjectKeysDeep(item, depth + 1))
   }
-  for (const key of Object.keys(value as Record<string, unknown>)) {
+  for (const key of Object.getOwnPropertyNames(value)) {
     if (FORBIDDEN_KEYS.has(key)) return true
     if (hasForbiddenObjectKeysDeep((value as Record<string, unknown>)[key], depth + 1)) {
       return true
@@ -325,6 +328,12 @@ export function sanitizeWorkspaceHint(raw: unknown): {
   const segments = cleaned.split(/[\\/]+/)
   if (segments.some((seg) => seg === '..')) {
     return { ok: false, error: 'Workspace hint cannot contain path traversal ("..") segments' }
+  }
+  if (/%2e%2e/i.test(cleaned)) {
+    return { ok: false, error: 'Workspace hint cannot contain URL-encoded traversal sequences' }
+  }
+  if (/^file:/i.test(cleaned) || /^[\\/]{2}[?.][\\/]/.test(cleaned)) {
+    return { ok: false, error: 'Workspace hint cannot use file: URI or device path prefixes' }
   }
   return { ok: true, value: cleaned }
 }
@@ -520,8 +529,8 @@ export function computePlaybookExcludedBuiltinTools(
 
 /** Escape delimiter tags so user playbook text cannot break out of its XML sandbox. */
 function escapeSandboxTags(text: string): string {
-  return text.replace(/<\/?\s*specialist_playbook\b[^>]*>/gi, (m) =>
-    m.replace(/</g, '&lt;').replace(/>/g, '&gt;'),
+  return text.replace(/(?:<|＜)\/?\s*specialist_playbook\b[^>\uff1e]*(?:>|＞)/gi, (m) =>
+    m.replace(/[<＜]/g, '&lt;').replace(/[>＞]/g, '&gt;'),
   )
 }
 
@@ -619,7 +628,7 @@ export function rankPlaybooksForTask(
     const roleMatched = Boolean(query.role && query.role !== 'general' && pb.role === query.role)
     const roleScore = roleMatched ? 18 : 0
 
-    const rawSignal = keywordScore + nameMatchScore + roleScore
+    const rawSignal = Math.min(KEYWORD_SCORE_CAP, keywordScore) + nameMatchScore + roleScore
     if (rawSignal <= 0) continue
 
     const priorityBoost = Math.round(((pb.priority - 50) * 0.25) * 10) / 10

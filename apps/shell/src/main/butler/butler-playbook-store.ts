@@ -44,7 +44,6 @@ import {
 import { atomicWriteSecureFile } from './butler-secure-write'
 
 const BUTLER_PLAYBOOKS_FILENAME = 'butler-playbooks.json'
-const FORBIDDEN_JSON_KEY_RE = /"(?:__proto__|constructor|prototype)"\s*:/
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
 interface PersistedPlaybooksFile {
@@ -73,10 +72,6 @@ function withPlaybookFileLock<T>(filePath: string, work: () => Promise<T>): Prom
   return run
 }
 
-function safeJsonReviver(key: string, value: unknown): unknown {
-  if (FORBIDDEN_KEYS.has(key)) return undefined
-  return value
-}
 
 /** Resolve the persisted Butler playbooks file path inside `userDataDir`. */
 export function butlerPlaybooksPath(userDataDir: string): string {
@@ -145,10 +140,36 @@ function mergeRoster(
   return [...builtIns, ...customPlaybooks]
 }
 
+function safeParseJsonRejectingForbiddenKeys(rawJson: string): {
+  readonly ok: boolean
+  readonly value?: unknown
+  readonly forbiddenKey?: string
+  readonly parseError?: boolean
+} {
+  let forbiddenKey: string | undefined
+  try {
+    const value = JSON.parse(rawJson, (key, val: unknown) => {
+      if (key && FORBIDDEN_KEYS.has(key)) {
+        forbiddenKey = key
+        return undefined
+      }
+      return val
+    }) as unknown
+    if (forbiddenKey) return { ok: false, forbiddenKey }
+    return { ok: true, value }
+  } catch {
+    return { ok: false, parseError: true }
+  }
+}
+
 async function loadPersistedState(filePath: string): Promise<PersistedPlaybooksFile> {
   try {
     const rawText = await readFile(filePath, 'utf8')
-    const parsed = JSON.parse(rawText, safeJsonReviver) as unknown
+    const parseRes = safeParseJsonRejectingForbiddenKeys(rawText)
+    if (!parseRes.ok) {
+      return { version: 1, builtInOverrides: [], customPlaybooks: [], updatedAt: 0 }
+    }
+    const parsed = parseRes.value
     if (!isPlainObject(parsed)) {
       return { version: 1, builtInOverrides: [], customPlaybooks: [], updatedAt: 0 }
     }
@@ -558,23 +579,20 @@ export async function importButlerPlaybooksJson(
       }
     }
 
-    if (FORBIDDEN_JSON_KEY_RE.test(rawJson)) {
-      return {
-        ok: false,
-        imported: 0,
-        updated: 0,
-        skipped: 0,
-        rejected: 1,
-        total: currentRoster.length,
-        playbooks: currentRoster,
-        error: 'Rejected import: prototype-pollution key detected',
+    const parseRes = safeParseJsonRejectingForbiddenKeys(rawJson)
+    if (!parseRes.ok) {
+      if (parseRes.forbiddenKey) {
+        return {
+          ok: false,
+          imported: 0,
+          updated: 0,
+          skipped: 0,
+          rejected: 1,
+          total: currentRoster.length,
+          playbooks: currentRoster,
+          error: `Rejected import: prototype-pollution key "${parseRes.forbiddenKey}" detected`,
+        }
       }
-    }
-
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(rawJson, safeJsonReviver)
-    } catch {
       return {
         ok: false,
         imported: 0,
@@ -586,6 +604,7 @@ export async function importButlerPlaybooksJson(
         error: 'Import payload is not valid JSON',
       }
     }
+    const parsed = parseRes.value
 
     if (!isPlainObject(parsed) || hasForbiddenObjectKeysDeep(parsed)) {
       return {

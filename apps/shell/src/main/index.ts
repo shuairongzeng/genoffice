@@ -8361,27 +8361,12 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
       }
       if (isButlerWorkerSession(sessionKey)) {
         const role = butlerMissionEngine.recoverWorkerRoleForSession(sessionKey) ?? 'general'
-        const task = butlerMissionEngine
-          .getSnapshot()
-          .tasks.find((item) => item.sessionKey === sessionKey)
-        const playbook = resolvePlaybookContextForTask(
-          butlerPlaybooksPath(app.getPath('userData')),
-          { title: task?.title, brief: task?.brief, role },
-        )
-        const excludeBuiltinTools = applyPlaybookToolAllowlist(
-          resolveWorkerExcludedBuiltinTools(role),
-          playbook?.allowedTools,
-        )
+        const task = butlerMissionEngine.getSnapshot().tasks.find((item) => item.sessionKey === sessionKey)
+        const playbook = resolvePlaybookContextForTask(butlerPlaybooksPath(app.getPath('userData')), { title: task?.title, brief: task?.brief, role })
+        const excludeBuiltinTools = applyPlaybookToolAllowlist(resolveWorkerExcludedBuiltinTools(role), playbook?.allowedTools)
         return {
           key: `butler:worker:${role}:${playbook?.id ?? 'none'}:${sessionKey}`,
-          factories: [
-            createButlerWorkerExtension(butlerMissionEngine, role, {
-              sessionKey,
-              ...(task?.title ? { title: task.title } : {}),
-              ...(task?.scopePaths ? { scopePaths: task.scopePaths } : {}),
-              playbook,
-            }),
-          ],
+          factories: [createButlerWorkerExtension(butlerMissionEngine, role, { sessionKey, ...(task?.title ? { title: task.title } : {}), ...(task?.scopePaths ? { scopePaths: task.scopePaths } : {}), playbook })],
           excludeBuiltinTools,
         }
       }
