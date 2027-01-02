@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "apps": {
+    "browser": {
+      "budgets": {
+        "mainEntryMaxBytes": 786432,
+        "mainTotalMaxBytes": 786432,
+        "preloadTotalMaxBytes": 65536,
+        "rendererInitialJsMaxBytes": 262144,
+        "rendererLargestChunkMaxBytes": 262144,
+        "rendererTotalJsMaxBytes": 262144,
+        "rendererTotalCssMaxBytes": 65536
+      }
+    },
+    "docs": {
+      "budgets": {
+        "mainEntryMaxBytes": 4128768,
+        "mainTotalMaxBytes": 5767168,
+        "preloadTotalMaxBytes": 65536,
+        "rendererInitialJsMaxBytes": 6160384,
+        "rendererLargestChunkMaxBytes": 6160384,
+        "rendererTotalJsMaxBytes": 12648448,
+        "rendererTotalCssMaxBytes": 589824
+      }
+    },
+    "html": {
+      "budgets": {
+        "mainEntryMaxBytes": 2424832,
+        "mainTotalMaxBytes": 4390912,
+        "preloadTotalMaxBytes": 65536,
+        "rendererInitialJsMaxBytes": 1900544,
+        "rendererLargestChunkMaxBytes": 1900544,
+        "rendererTotalJsMaxBytes": 2228224,
+        "rendererTotalCssMaxBytes": 196608
+      }
+    },
+    "markdown": {
+      "budgets": {
+        "mainEntryMaxBytes": 1179648,
+        "mainTotalMaxBytes": 1179648,
+        "preloadTotalMaxBytes": 65536,
+        "rendererInitialJsMaxBytes": 3211264,
+        "rendererLargestChunkMaxBytes": 3211264,
+        "rendererTotalJsMaxBytes": 9109504,
+        "rendererTotalCssMaxBytes": 196608
+      }
+    },
+    "pdf": {
+      "budgets": {
+        "mainEntryMaxBytes": 2359296,
+        "mainTotalMaxBytes": 2555904,
+        "preloadTotalMaxBytes": 65536,
+        "rendererInitialJsMaxBytes": 2162688,
+        "rendererLargestChunkMaxBytes": 2162688,
+        "rendererTotalJsMaxBytes": 4784128,
+        "rendererTotalCssMaxBytes": 196608
+      }
+    },
+    "sheets": {
+      "budgets": {
+        "mainEntryMaxBytes": 2293760,
+        "mainTotalMaxBytes": 4194304,
+        "preloadTotalMaxBytes": 131072,
+        "rendererInitialJsMaxBytes": 10551296,
+        "rendererLargestChunkMaxBytes": 10551296,
+        "rendererTotalJsMaxBytes": 24379392,
+        "rendererTotalCssMaxBytes": 327680
+      }
+    },
+    "shell": {
+      "budgets": {
+        "mainEntryMaxBytes": 81920,
+        "mainTotalMaxBytes": 17235968,
+        "preloadTotalMaxBytes": 131072,
+        "rendererInitialJsMaxBytes": 1114112,
+        "rendererLargestChunkMaxBytes": 1114112,
+        "rendererTotalJsMaxBytes": 8060928,
+        "rendererTotalCssMaxBytes": 589824
+      }
+    },
+    "slides": {
+      "budgets": {
+        "mainEntryMaxBytes": 3276800,
+        "mainTotalMaxBytes": 6684672,
+        "preloadTotalMaxBytes": 65536,
+        "rendererInitialJsMaxBytes": 2752512,
+        "rendererLargestChunkMaxBytes": 2752512,
+        "rendererTotalJsMaxBytes": 5177344,
+        "rendererTotalCssMaxBytes": 262144
+      }
+    },
+    "whiteboard": {
+      "budgets": {
+        "mainEntryMaxBytes": 3080192,
+        "mainTotalMaxBytes": 3080192,
+        "preloadTotalMaxBytes": 65536,
+        "rendererInitialJsMaxBytes": 3342336,
+        "rendererLargestChunkMaxBytes": 3342336,
+        "rendererTotalJsMaxBytes": 3604480,
+        "rendererTotalCssMaxBytes": 196608
+      }
+    }
+  }
+}

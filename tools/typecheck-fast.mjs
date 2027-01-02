@@ -358,6 +358,68 @@ export function safeCacheFileName(name) {
 }
 
 /**
+ * Load historical per-workspace timings for LPT (Longest-Processing-Time-First) scheduling.
+ * Returns an empty map if the file is missing or corrupt.
+ */
+export function loadTimingHistory(filePath) {
+  const map = new Map()
+  if (!filePath || !existsSync(filePath)) return map
+  try {
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8'))
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return map
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+        map.set(k, v)
+      }
+    }
+  } catch {
+    return new Map()
+  }
+  return map
+}
+
+function saveTimingHistory(filePath, results) {
+  if (!filePath) return
+  try {
+    const next = {}
+    const existing = loadTimingHistory(filePath)
+    for (const [k, v] of existing.entries()) next[k] = v
+    for (const r of results) {
+      if (r.status === 'passed' && typeof r.durationMs === 'number' && Number.isFinite(r.durationMs)) {
+        next[r.name] = r.durationMs
+      }
+    }
+    const sorted = {}
+    for (const k of Object.keys(next).sort()) sorted[k] = next[k]
+    mkdirSync(dirname(filePath), { recursive: true })
+    writeFileSync(filePath, `${JSON.stringify(sorted, null, 2)}\n`, 'utf8')
+  } catch {
+    // Timing history is a best-effort scheduling hint; ignore write errors.
+  }
+}
+
+/**
+ * Sort ready workspace queue by LPT critical-path priority:
+ * 1. Descending historical duration (if known)
+ * 2. Descending downstream dependent count (unblocks more work sooner)
+ * 3. Ascending layer depth, then lexicographic name.
+ */
+export function sortReadyQueue(queue, { layers, dag, timingHistory }) {
+  queue.sort((a, b) => {
+    const ta = timingHistory?.get(a) ?? -1
+    const tb = timingHistory?.get(b) ?? -1
+    if (ta !== tb) return tb - ta
+    const da = dag.dependents.get(a)?.size ?? 0
+    const db = dag.dependents.get(b)?.size ?? 0
+    if (da !== db) return db - da
+    const la = layers.get(a) ?? 0
+    const lb = layers.get(b) ?? 0
+    if (la !== lb) return la - lb
+    return a.localeCompare(b)
+  })
+}
+
+/**
  * Validate a .tsbuildinfo JSON cache file. Returns { valid: true } or { valid: false, reason }.
  */
 export function validateTsBuildInfo(filePath) {
@@ -580,6 +642,8 @@ export async function runTypecheckFast(rawOpts, { signal: externalSignal, log } 
     ? opts.cacheDir || join(opts.root, DEFAULT_CACHE_DIR_REL)
     : null
   if (cacheDir) mkdirSync(cacheDir, { recursive: true })
+  const timingHistoryPath = cacheDir ? join(cacheDir, '_timings.json') : null
+  const timingHistory = loadTimingHistory(timingHistoryPath)
 
   // Internal abort controller triggered by externalSignal or --fail-fast.
   const controller = new AbortController()
@@ -610,9 +674,8 @@ export async function runTypecheckFast(rawOpts, { signal: externalSignal, log } 
     }
   }
 
-  const ready = selectedNames
-    .filter((name) => remainingDeps.get(name) === 0)
-    .sort((a, b) => (layers.get(a) - layers.get(b)) || a.localeCompare(b))
+  const ready = selectedNames.filter((name) => remainingDeps.get(name) === 0)
+  sortReadyQueue(ready, { layers, dag, timingHistory })
   const results = new Map()
   const recoveredCaches = []
   let inFlight = 0
@@ -761,7 +824,7 @@ export async function runTypecheckFast(rawOpts, { signal: externalSignal, log } 
                 remainingDeps.set(depName, nextCount)
                 if (nextCount === 0) ready.push(depName)
               }
-              ready.sort((a, b) => (layers.get(a) - layers.get(b)) || a.localeCompare(b))
+              sortReadyQueue(ready, { layers, dag, timingHistory })
             }
 
             inFlight--
@@ -785,6 +848,9 @@ export async function runTypecheckFast(rawOpts, { signal: externalSignal, log } 
   }
 
   const orderedResults = selectedNames.map((n) => results.get(n)).filter(Boolean)
+  if (!externalSignal?.aborted && timingHistoryPath) {
+    saveTimingHistory(timingHistoryPath, orderedResults)
+  }
   const passedCount = orderedResults.filter((r) => r.status === 'passed').length
   const failedCount = orderedResults.filter((r) => r.status === 'failed').length
   const abortedCount = orderedResults.filter((r) => r.status === 'aborted').length

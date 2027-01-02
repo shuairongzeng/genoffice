@@ -18,9 +18,11 @@ import {
   computeLayers,
   detectCycle,
   discoverWorkspaces,
+  loadTimingHistory,
   parseArgs,
   runTypecheckFast,
   safeCacheFileName,
+  sortReadyQueue,
   validateTsBuildInfo,
 } from './typecheck-fast.mjs'
 
@@ -341,6 +343,41 @@ describe('typecheck-fast CLI & DAG', () => {
       assert.equal(parsed.selectedCount, 1)
       assert.equal(parsed.workspaces[0].name, '@t/one')
       assert.equal(typeof parsed.workspaces[0].durationMs, 'number')
+    } finally {
+      rmSync(repo, { recursive: true, force: true })
+    }
+  })
+
+  it('orders ready queue using LPT historical durations and tolerates corrupt _timings.json', () => {
+    const repo = createFakeRepo([
+      { name: '@t/fast', relDir: 'packages/fast' },
+      { name: '@t/slow', relDir: 'packages/slow' },
+      { name: '@t/hub', relDir: 'packages/hub' },
+      { name: '@t/leaf', relDir: 'apps/leaf', deps: { '@t/hub': '*' } },
+    ])
+    try {
+      const workspaces = discoverWorkspaces(repo)
+      const dag = buildDag(workspaces)
+      const layers = computeLayers(dag)
+      const corruptPath = join(repo, '_timings.json')
+      writeFileSync(corruptPath, '{not valid json')
+      const empty = loadTimingHistory(corruptPath)
+      assert.equal(empty.size, 0)
+
+      // Cold tie-break: higher fanout (@t/hub) launches first.
+      const coldQueue = ['@t/fast', '@t/slow', '@t/hub']
+      sortReadyQueue(coldQueue, { layers, dag, timingHistory: empty })
+      assert.equal(coldQueue[0], '@t/hub')
+
+      // Warm LPT: slowest known workspace (@t/slow) launches first.
+      const history = new Map([
+        ['@t/fast', 1200],
+        ['@t/slow', 9500],
+        ['@t/hub', 2500],
+      ])
+      const warmQueue = ['@t/fast', '@t/hub', '@t/slow']
+      sortReadyQueue(warmQueue, { layers, dag, timingHistory: history })
+      assert.deepEqual(warmQueue, ['@t/slow', '@t/hub', '@t/fast'])
     } finally {
       rmSync(repo, { recursive: true, force: true })
     }

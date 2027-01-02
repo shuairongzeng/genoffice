@@ -1,0 +1,185 @@
+{
+  "apps": [
+    {
+      "app": "browser",
+      "metrics": {
+        "mainEntryBytes": 697521,
+        "mainTotalBytes": 697521,
+        "preloadTotalBytes": 28532,
+        "rendererChunkCount": 20,
+        "rendererInitialJsBytes": 203161,
+        "rendererInitialJsFiles": [
+          {
+            "bytes": 203161,
+            "file": "assets/index.js"
+          }
+        ],
+        "rendererLargestChunkBytes": 203161,
+        "rendererLargestChunkFile": "assets/index.js",
+        "rendererTotalCssBytes": 11739,
+        "rendererTotalJsBytes": 213767
+      }
+    },
+    {
+      "app": "docs",
+      "metrics": {
+        "mainEntryBytes": 3700655,
+        "mainTotalBytes": 5204979,
+        "preloadTotalBytes": 38044,
+        "rendererChunkCount": 74,
+        "rendererInitialJsBytes": 5598803,
+        "rendererInitialJsFiles": [
+          {
+            "bytes": 5598803,
+            "file": "assets/index.js"
+          }
+        ],
+        "rendererLargestChunkBytes": 5598803,
+        "rendererLargestChunkFile": "assets/index.js",
+        "rendererTotalCssBytes": 520899,
+        "rendererTotalJsBytes": 11492814
+      }
+    },
+    {
+      "app": "html",
+      "metrics": {
+        "mainEntryBytes": 2200252,
+        "mainTotalBytes": 3967741,
+        "preloadTotalBytes": 10289,
+        "rendererChunkCount": 20,
+        "rendererInitialJsBytes": 1693058,
+        "rendererInitialJsFiles": [
+          {
+            "bytes": 1693058,
+            "file": "assets/index.js"
+          }
+        ],
+        "rendererLargestChunkBytes": 1693058,
+        "rendererLargestChunkFile": "assets/index.js",
+        "rendererTotalCssBytes": 121423,
+        "rendererTotalJsBytes": 2014213
+      }
+    },
+    {
+      "app": "markdown",
+      "metrics": {
+        "mainEntryBytes": 1070314,
+        "mainTotalBytes": 1070314,
+        "preloadTotalBytes": 13575,
+        "rendererChunkCount": 84,
+        "rendererInitialJsBytes": 2881658,
+        "rendererInitialJsFiles": [
+          {
+            "bytes": 2881658,
+            "file": "assets/index.js"
+          }
+        ],
+        "rendererLargestChunkBytes": 2881658,
+        "rendererLargestChunkFile": "assets/index.js",
+        "rendererTotalCssBytes": 127409,
+        "rendererTotalJsBytes": 8225426
+      }
+    },
+    {
+      "app": "pdf",
+      "metrics": {
+        "mainEntryBytes": 2124599,
+        "mainTotalBytes": 2297738,
+        "preloadTotalBytes": 13724,
+        "rendererChunkCount": 24,
+        "rendererInitialJsBytes": 1951130,
+        "rendererInitialJsFiles": [
+          {
+            "bytes": 1951130,
+            "file": "assets/index.js"
+          }
+        ],
+        "rendererLargestChunkBytes": 1951130,
+        "rendererLargestChunkFile": "assets/index.js",
+        "rendererTotalCssBytes": 142224,
+        "rendererTotalJsBytes": 4313520
+      }
+    },
+    {
+      "app": "sheets",
+      "metrics": {
+        "mainEntryBytes": 2031925,
+        "mainTotalBytes": 3799414,
+        "preloadTotalBytes": 106778,
+        "rendererChunkCount": 267,
+        "rendererInitialJsBytes": 9566924,
+        "rendererInitialJsFiles": [
+          {
+            "bytes": 9566924,
+            "file": "assets/index.js"
+          }
+        ],
+        "rendererLargestChunkBytes": 9566924,
+        "rendererLargestChunkFile": "assets/index.js",
+        "rendererTotalCssBytes": 258909,
+        "rendererTotalJsBytes": 22154055
+      }
+    },
+    {
+      "app": "shell",
+      "metrics": {
+        "mainEntryBytes": 20525,
+        "mainTotalBytes": 15624151,
+        "preloadTotalBytes": 102948,
+        "rendererChunkCount": 432,
+        "rendererInitialJsBytes": 983658,
+        "rendererInitialJsFiles": [
+          {
+            "bytes": 983658,
+            "file": "assets/index.js"
+          }
+        ],
+        "rendererLargestChunkBytes": 983658,
+        "rendererLargestChunkFile": "assets/index.js",
+        "rendererTotalCssBytes": 487822,
+        "rendererTotalJsBytes": 7281492
+      }
+    },
+    {
+      "app": "slides",
+      "metrics": {
+        "mainEntryBytes": 2941046,
+        "mainTotalBytes": 6045898,
+        "preloadTotalBytes": 20556,
+        "rendererChunkCount": 23,
+        "rendererInitialJsBytes": 2450584,
+        "rendererInitialJsFiles": [
+          {
+            "bytes": 2450584,
+            "file": "assets/index.js"
+          }
+        ],
+        "rendererLargestChunkBytes": 2450584,
+        "rendererLargestChunkFile": "assets/index.js",
+        "rendererTotalCssBytes": 198151,
+        "rendererTotalJsBytes": 4691597
+      }
+    },
+    {
+      "app": "whiteboard",
+      "metrics": {
+        "mainEntryBytes": 2794235,
+        "mainTotalBytes": 2794235,
+        "preloadTotalBytes": 6758,
+        "rendererChunkCount": 3,
+        "rendererInitialJsBytes": 2996836,
+        "rendererInitialJsFiles": [
+          {
+            "bytes": 2996836,
+            "file": "assets/index.js"
+          }
+        ],
+        "rendererLargestChunkBytes": 2996836,
+        "rendererLargestChunkFile": "assets/index.js",
+        "rendererTotalCssBytes": 153534,
+        "rendererTotalJsBytes": 3220600
+      }
+    }
+  ],
+  "schemaVersion": 1
+}
