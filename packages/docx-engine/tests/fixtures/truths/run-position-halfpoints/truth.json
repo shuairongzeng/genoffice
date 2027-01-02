@@ -1,0 +1,42 @@
+{
+  "id": "run-position-halfpoints",
+  "title": "w:position stores positive and negative baseline shifts in half-points and ignores zero",
+  "section": "word-truths.md#L922",
+  "probe_date": "2026-11-03",
+  "class": "pure",
+  "source": "synthetic OOXML fixture covering w:position parsing and Unicode surrogate-pair/RTL preservation",
+  "docx": "probe.docx",
+  "cases": [
+    {
+      "kind": "runProps",
+      "block": 0,
+      "run": 0,
+      "expect": {
+        "text": "raised",
+        "positionHalfPoints": 6
+      }
+    },
+    {
+      "kind": "runProps",
+      "block": 0,
+      "run": 1,
+      "expect": {
+        "text": "lowered",
+        "positionHalfPoints": -4
+      }
+    },
+    {
+      "kind": "runProps",
+      "block": 0,
+      "run": 2,
+      "expect": {
+        "text": "zero"
+      }
+    },
+    {
+      "kind": "blockText",
+      "block": 1,
+      "expect": "OK 😀 مرحبا"
+    }
+  ]
+}

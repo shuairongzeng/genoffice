@@ -1,0 +1,40 @@
+{
+  "id": "cs-run-kern-prop",
+  "title": "w:kern threshold parses at docDefaults, style, and run levels",
+  "section": "word-truths.md#L1181",
+  "probe_date": "2026-11-08",
+  "class": "pure",
+  "source": "synthetic OOXML fixture matching kern.test.ts",
+  "docx": "probe.docx",
+  "cases": [
+    {
+      "kind": "docDefaults",
+      "expect": {
+        "kernHalfPoints": 2
+      }
+    },
+    {
+      "kind": "styleProps",
+      "styleId": "Title",
+      "expect": {
+        "kernHalfPoints": 28
+      }
+    },
+    {
+      "kind": "runProps",
+      "block": 1,
+      "run": 0,
+      "expect": {
+        "kernHalfPoints": 0
+      }
+    },
+    {
+      "kind": "runProps",
+      "block": 2,
+      "run": 0,
+      "expect": {
+        "kernHalfPoints": 32
+      }
+    }
+  ]
+}

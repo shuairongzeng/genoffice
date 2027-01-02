@@ -1,0 +1,33 @@
+{
+  "id": "missing-latin-family-roman",
+  "title": "Missing Latin-named face with w:family roman substitutes Cambria regardless of sans PANOSE; swiss substitutes Calibri",
+  "section": "word-truths.md#L1112",
+  "probe_date": "2026-11-08",
+  "class": "pure",
+  "source": "synthetic OOXML fixture matching packages/font-metrics/tests/resolve.test.ts",
+  "docx": "probe.docx",
+  "cases": [
+    {
+      "kind": "latinSubstitute",
+      "font": "MontRoman",
+      "expect": "cambria",
+      "note": "family=roman wins over sans PANOSE"
+    },
+    {
+      "kind": "latinSubstitute",
+      "font": "MontSwiss",
+      "expect": "calibri",
+      "note": "family=swiss wins over serif PANOSE"
+    },
+    {
+      "kind": "factor",
+      "font": "MontRoman",
+      "expect": 1.1724
+    },
+    {
+      "kind": "factor",
+      "font": "MontSwiss",
+      "expect": 1.2207
+    }
+  ]
+}

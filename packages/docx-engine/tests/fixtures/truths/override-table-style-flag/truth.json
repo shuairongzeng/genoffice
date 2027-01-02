@@ -1,0 +1,24 @@
+{
+  "id": "override-table-style-flag",
+  "title": "compatSetting overrideTableStyleFontSizeAndJustification parses regardless of attribute order",
+  "section": "word-truths.md#L1089",
+  "probe_date": "2026-11-08",
+  "class": "pure",
+  "source": "synthetic OOXML fixture matching compat-mode.test.ts",
+  "docx": "probe.docx",
+  "cases": [
+    {
+      "kind": "flags",
+      "expect": {
+        "overrideTableStyleFontSizeAndJustification": true
+      }
+    },
+    {
+      "kind": "flagsOff",
+      "docx": "probe-off.docx",
+      "expect": [
+        "overrideTableStyleFontSizeAndJustification"
+      ]
+    }
+  ]
+}

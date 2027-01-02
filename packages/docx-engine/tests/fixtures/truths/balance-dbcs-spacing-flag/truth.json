@@ -1,0 +1,51 @@
+{
+  "id": "balance-dbcs-spacing-flag",
+  "title": "balanceSingleByteDoubleByteWidth doubles w:spacing on wide glyphs weighted by run mix",
+  "section": "word-truths.md#L982",
+  "probe_date": "2026-11-04",
+  "class": "pure",
+  "source": "synthetic OOXML fixture matching balance-dbcs-spacing.test.ts",
+  "docx": "probe.docx",
+  "cases": [
+    {
+      "kind": "flags",
+      "expect": {
+        "balanceDbcsSpacing": true
+      }
+    },
+    {
+      "kind": "runProps",
+      "block": 0,
+      "run": 0,
+      "expect": {
+        "charSpacingTwips": -40
+      },
+      "note": "pure wide hangul doubles -20 to -40"
+    },
+    {
+      "kind": "runProps",
+      "block": 1,
+      "run": 0,
+      "expect": {
+        "charSpacingTwips": -20
+      },
+      "note": "pure Latin stays -20"
+    },
+    {
+      "kind": "runProps",
+      "block": 2,
+      "run": 0,
+      "expect": {
+        "charSpacingTwips": -30
+      },
+      "note": "half wide half narrow scales x1.5"
+    },
+    {
+      "kind": "flagsOff",
+      "docx": "probe-off.docx",
+      "expect": [
+        "balanceDbcsSpacing"
+      ]
+    }
+  ]
+}
