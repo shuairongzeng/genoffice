@@ -3,6 +3,7 @@ import type { KeyboardEvent, PointerEvent, ReactElement, RefObject } from 'react
 import type { Lang } from '@genoffice/i18n'
 import {
   SPLIT_DEFAULT_RATIO,
+  SPLIT_DIVIDER_WIDTH,
   SPLIT_KEYBOARD_LARGE_STEP,
   SPLIT_KEYBOARD_STEP,
   SPLIT_MAX_RATIO,
@@ -147,7 +148,7 @@ export function SplitViewHandle({
       ? viewportWidth
       : measuredWidth
   const narrow = isNarrowSplitViewport(effectiveWidth)
-  const availableWidth = Math.max(0, effectiveWidth - 8)
+  const availableWidth = Math.max(0, effectiveWidth - SPLIT_DIVIDER_WIDTH)
   const clampedPropRatio = clampSplitViewRatio(ratio, narrow ? undefined : availableWidth)
 
   if (!draggingRef.current) {
@@ -295,9 +296,10 @@ export function SplitViewHandle({
     (e: PointerEvent<HTMLDivElement>) => {
       if (!draggingRef.current) return
       const rect = containerRef.current?.getBoundingClientRect()
-      if (!rect || rect.width <= 0) return
-      const rawRatio = (e.clientX - rect.left) / rect.width
-      const clamped = clampSplitViewRatio(rawRatio, Math.max(0, rect.width - 8))
+      if (!rect || rect.width <= SPLIT_DIVIDER_WIDTH) return
+      const available = Math.max(1, rect.width - SPLIT_DIVIDER_WIDTH)
+      const rawRatio = (e.clientX - rect.left - SPLIT_DIVIDER_WIDTH / 2) / available
+      const clamped = clampSplitViewRatio(rawRatio, available)
       latestRatioRef.current = clamped
       if (rafIdRef.current === null) {
         rafIdRef.current = requestAnimationFrame(() => {
@@ -380,7 +382,8 @@ export function SplitViewHandle({
   if (!splitActive) return null
 
   const displayRatio = dragging && dragRatio !== null ? dragRatio : clampedPropRatio
-  const pct = displayRatio * 100
+  const leftWidthExpr = `calc((100% - ${SPLIT_DIVIDER_WIDTH}px) * ${displayRatio})`
+  const rightLeftExpr = `calc((100% - ${SPLIT_DIVIDER_WIDTH}px) * ${displayRatio} + ${SPLIT_DIVIDER_WIDTH}px)`
   const ratioPct = formatSplitRatioPercentages(displayRatio)
   const ratioText = strings.ratioLabel
     .replace('{left}', String(ratioPct.left))
@@ -429,13 +432,13 @@ export function SplitViewHandle({
     <div className="split-view-overlay" data-testid="split-view-handle" data-narrow="false">
       <div
         className={`split-view-focus-bar is-left${activePane === 'left' ? ' is-active' : ''}`}
-        style={{ left: 0, width: `calc(${pct}% - 4px)` }}
+        style={{ left: 0, width: leftWidthExpr }}
         onClick={onFocusPane ? () => onFocusPane('left') : undefined}
         aria-hidden="true"
       />
       <div
         className={`split-view-focus-bar is-right${activePane === 'right' ? ' is-active' : ''}`}
-        style={{ left: `calc(${pct}% + 4px)`, right: 0 }}
+        style={{ left: rightLeftExpr, right: 0 }}
         onClick={onFocusPane ? () => onFocusPane('right') : undefined}
         aria-hidden="true"
       />
@@ -451,7 +454,7 @@ export function SplitViewHandle({
         aria-valuemin={Math.round(SPLIT_MIN_RATIO * 100)}
         aria-valuemax={Math.round(SPLIT_MAX_RATIO * 100)}
         tabIndex={0}
-        style={{ left: `calc(${pct}% - 4px)` }}
+        style={{ left: leftWidthExpr, width: `${SPLIT_DIVIDER_WIDTH}px` }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={() => finishDrag(false)}

@@ -928,9 +928,7 @@ export class TabManager {
     if (this.split && !this.split.suspended && !isPresenting) {
       const leftTab = this.tabs.find((t) => t.id === this.split!.leftTabId)
       const rightTab = this.tabs.find((t) => t.id === this.split!.rightTabId)
-      const leftDead = !leftTab || (!leftTab.dormant && leftTab.view?.webContents?.isDestroyed?.())
-      const rightDead = !rightTab || (!rightTab.dormant && rightTab.view?.webContents?.isDestroyed?.())
-      if (leftDead || rightDead || leftTab.id === rightTab.id || !isSplitEligibleKind(leftTab.kind) || !isSplitEligibleKind(rightTab.kind)) {
+      if (!leftTab || !rightTab || (!leftTab.dormant && leftTab.view?.webContents?.isDestroyed?.()) || (!rightTab.dormant && rightTab.view?.webContents?.isDestroyed?.()) || leftTab.id === rightTab.id || !isSplitEligibleKind(leftTab.kind) || !isSplitEligibleKind(rightTab.kind)) {
         this.split = null
         this.notifySplitChange()
       } else {
@@ -1538,13 +1536,7 @@ export class TabManager {
     if (this.split && !this.split.suspended && !isPresenting) {
       const leftTab = this.tabs.find((t) => t.id === this.split!.leftTabId)
       const rightTab = this.tabs.find((t) => t.id === this.split!.rightTabId)
-      if (
-        leftTab &&
-        rightTab &&
-        leftTab.id !== rightTab.id &&
-        isSplitEligibleKind(leftTab.kind) &&
-        isSplitEligibleKind(rightTab.kind)
-      ) {
+      if (leftTab && rightTab && (leftTab.dormant || !leftTab.view?.webContents?.isDestroyed?.()) && (rightTab.dormant || !rightTab.view?.webContents?.isDestroyed?.()) && leftTab.id !== rightTab.id && isSplitEligibleKind(leftTab.kind) && isSplitEligibleKind(rightTab.kind)) {
         if (leftTab.dormant) this.reviveTab(leftTab)
         if (rightTab.dormant) this.reviveTab(rightTab)
         const splitLayout = isSettledRect(bounds) ? computeSplitViewLayout(bounds, this.split.ratio) : null

@@ -90,7 +90,11 @@ vi.mock('../src/main/app-registry', () => ({
   appForKind: (kind: string) => ({
     id: kind,
     untitledTitle: kind,
-    createView: () => new MockView(),
+    createView: () => {
+      const v = new MockView()
+      mockViews.push(v)
+      return v
+    },
     agentDocument: true,
     ownsPlainCtrlK: false,
   }),
@@ -165,17 +169,37 @@ describe('TabManager split-view integration and Butler dual-pane context', () =>
     win.size = { x: 0, y: 0, width: 320, height: 600 }
     manager.setStageRect({ x: 0, y: 44, width: 320, height: 556 })
     expect(manager.getSplitState()!.ratio).toBeCloseTo(0.4, 6)
+    const activeNarrowView = mockViews.find((v) => v.webContents.id === pdfView!.id)!
+    const inactiveNarrowView = mockViews.find((v) => v.webContents.id === docView!.id)!
+    expect(activeNarrowView.visible).toBe(true)
+    expect(activeNarrowView.bounds).toEqual({ x: 0, y: 44, width: 320, height: 556 })
+    expect(inactiveNarrowView.visible).toBe(false)
 
-    // Widening window restores dual-pane view at the saved ratio.
+    // Widening window restores dual-pane view at the saved ratio with exact divider gap.
     win.size = { x: 0, y: 0, width: 1280, height: 800 }
     manager.setStageRect({ x: 0, y: 44, width: 1280, height: 756 })
     expect(manager.getSplitState()!.ratio).toBeCloseTo(0.4, 6)
+    expect(activeNarrowView.visible).toBe(true)
+    expect(inactiveNarrowView.visible).toBe(true)
+    expect(activeNarrowView.bounds.x + activeNarrowView.bounds.width + 8).toBe(
+      inactiveNarrowView.bounds.x,
+    )
+    expect(inactiveNarrowView.bounds.x + inactiveNarrowView.bounds.width).toBe(1280)
 
     // Repeated resize events never leave negative bounds.
     for (const w of [0, 200, 320, 567, 568, 900, 1440]) {
       win.size = { x: 0, y: 0, width: w, height: 700 }
       manager.setStageRect({ x: 0, y: 44, width: w, height: 656 })
+      for (const v of [activeNarrowView, inactiveNarrowView]) {
+        expect(v.bounds.width).toBeGreaterThanOrEqual(0)
+        expect(v.bounds.height).toBeGreaterThanOrEqual(0)
+      }
     }
+
+    // Externally destroyed WebContents in one pane collapses split cleanly.
+    docView!.close()
+    manager.layout()
+    expect(manager.getSplitState()).toBeNull()
 
     // Closing one split tab collapses split cleanly to surviving sibling.
     manager.closeTabWithoutPrompt(pdfId)
@@ -184,6 +208,22 @@ describe('TabManager split-view integration and Butler dual-pane context', () =>
 
     // Double closeSplit is a safe no-op.
     manager.closeSplit()
+    manager.closeSplit()
+    expect(manager.getSplitState()).toBeNull()
+  })
+
+  it('tracks live views accurately when closing one split tab while alive', () => {
+    const win = new MockBrowserWindow()
+    const manager = new TabManager(win as never, () => {}, () => {})
+    manager.setStageRect({ x: 0, y: 44, width: 1280, height: 756 })
+    const leftId = manager.openDocumentTab('sheets', 'C:/docs/budget.xlsx')
+    const rightId = manager.openDocumentTab('whiteboard', 'C:/docs/flow.board')
+    manager.openSplit(leftId, 'left')
+    expect(manager.getSplitState()?.leftTabId).toBe(leftId)
+    expect(manager.getSplitState()?.rightTabId).toBe(rightId)
+    manager.closeTabWithoutPrompt(leftId)
+    expect(manager.getSplitState()).toBeNull()
+    expect(manager.activeTabId()).toBe(rightId)
     manager.closeSplit()
     expect(manager.getSplitState()).toBeNull()
   })
