@@ -8,12 +8,13 @@
  * and mid-refresh aborts, and coalesces concurrent refreshes idempotently.
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
-import { open, realpath } from 'node:fs/promises'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { open } from 'node:fs/promises'
 import { isAbsolute, resolve } from 'node:path'
 import {
   LIVE_LINK_MAX_CELLS,
   LIVE_LINK_MAX_CELL_CHARS,
+  LIVE_LINK_MAX_ERROR_MESSAGE_CHARS,
   LIVE_LINK_MAX_FILE_BYTES,
   LIVE_LINK_MAX_LINKS_PER_DOC,
   LIVE_LINK_SCHEMA_VERSION,
@@ -136,9 +137,32 @@ function computeRowsSha256(rows: readonly (readonly string[])[]): string {
   return createHash('sha256').update(canonical, 'utf8').digest('hex')
 }
 
+const SIGNED_FORMULA_RE =
+  /^[+-](?:\s*\(|\s*[A-Za-z$]{1,3}\$?[1-9]\d*\s*[+\-*/^&<>=]|\s*\d+(?:\.\d+)?\s*[+\-*/^&<>=])/
+const BARE_DDE_RE = /^[A-Za-z0-9_.-]+\|.*!/
+const LEADING_UNSAFE_WHITESPACE_RE = /^[\s\u00a0\ufeff]+/
+
+function isFormulaInjectionPayload(value: string): boolean {
+  if (startsLikeSpreadsheetFormula(value)) return true
+  if (/^[\t\r\n]/.test(value)) return true
+  const stripped = value.replace(LEADING_UNSAFE_WHITESPACE_RE, '')
+  if (!stripped) return false
+  if (startsLikeSpreadsheetFormula(stripped)) return true
+  if (BARE_DDE_RE.test(stripped)) return true
+  if (SIGNED_FORMULA_RE.test(stripped)) return true
+  return false
+}
+
+function capErrorMessage(msg: string): string {
+  return msg.length > LIVE_LINK_MAX_ERROR_MESSAGE_CHARS
+    ? msg.slice(0, LIVE_LINK_MAX_ERROR_MESSAGE_CHARS)
+    : msg
+}
+
 /**
  * Neutralize spreadsheet formula / DDE payloads (`=CMD|...`, `+cmd|' /C calc'!A0`,
- * `@SUM(...)`, tab-prefixed strings) and cap individual cell lengths.
+ * bare `cmd|...!...`, `+1+1`, `-1+2`, `\u00A0=1+1`, `\r`/`\n`/`\t` prefixes, etc.)
+ * and cap individual cell lengths while leaving ordinary literals intact.
  */
 export function sanitizeSnapshotRows(rawRows: readonly (readonly string[])[]): {
   readonly rows: string[][]
@@ -151,7 +175,7 @@ export function sanitizeSnapshotRows(rawRows: readonly (readonly string[])[]): {
     row.map((cell) => {
       const value = typeof cell === 'string' ? cell : String(cell ?? '')
       let safe = value
-      if (startsLikeSpreadsheetFormula(value) || /^[\r\n]/.test(value)) {
+      if (isFormulaInjectionPayload(value)) {
         formulaRiskCount += 1
         safe = startsLikeSpreadsheetFormula(value) ? neutralizeCsvFormulaField(value) : `'${value}`
       }
@@ -311,9 +335,23 @@ export class LiveLinkService {
   private readonly maxFileBytes: number
 
   private readonly manifests = new Map<string, LiveLinkManifest>()
+  private readonly linkRevisions = new Map<string, number>()
   private readonly inFlightBatches = new Map<string, InFlightBatch>()
   private readonly inFlightSingles = new Map<string, InFlightSingle>()
   private writeCount = 0
+
+  private linkRevKey(documentKey: string, linkId: string): string {
+    return `${documentKey}::${linkId}`
+  }
+
+  private getLinkRevision(documentKey: string, linkId: string): number {
+    return this.linkRevisions.get(this.linkRevKey(documentKey, linkId)) ?? 0
+  }
+
+  private bumpLinkRevision(documentKey: string, linkId: string): void {
+    const key = this.linkRevKey(documentKey, linkId)
+    this.linkRevisions.set(key, (this.linkRevisions.get(key) ?? 0) + 1)
+  }
 
   constructor(opts: LiveLinkServiceOptions) {
     this.storePath = opts.storePath
@@ -441,7 +479,8 @@ export class LiveLinkService {
 
     let realTarget: string
     try {
-      realTarget = await realpath(candidateResolved)
+      // Use realpathSync.native on Windows so 8.3 short paths and casing match realpathSync.native grants.
+      realTarget = realpathSync.native(candidateResolved)
     } catch (error) {
       const code = (error as NodeJS.ErrnoException | undefined)?.code ?? ''
       if (code === 'ENOENT' || code === 'ENOTDIR') {
@@ -685,6 +724,7 @@ export class LiveLinkService {
     const manifest = this.getOrCreateEmptyManifest(documentKey)
     const nextLinks = manifest.links.filter((item) => item.id !== linkId)
     if (nextLinks.length !== manifest.links.length) {
+      this.bumpLinkRevision(documentKey, linkId)
       const nextManifest: LiveLinkManifest = {
         ...manifest,
         updatedAt: this.now(),
@@ -707,8 +747,12 @@ export class LiveLinkService {
     opts?: { readonly documentPath?: string; readonly wcId?: number; readonly signal?: AbortSignal },
   ): Promise<LiveLinkCheckAllResult> {
     const manifest = this.getOrCreateEmptyManifest(documentKey)
+    const startRevisions = new Map<string, number>()
+    for (const item of manifest.links) {
+      startRevisions.set(item.id, this.getLinkRevision(documentKey, item.id))
+    }
     const items: LiveLinkCheckItem[] = []
-    const nextLinks: LiveLinkEntry[] = []
+    const stagedById = new Map<string, LiveLinkEntry>()
     let dirty = false
     let aborted = false
     const now = this.now()
@@ -716,8 +760,7 @@ export class LiveLinkService {
     for (const entry of manifest.links) {
       if (opts?.signal?.aborted) {
         aborted = true
-        nextLinks.push(entry)
-        continue
+        break
       }
 
       if (this.beforeReadLink) {
@@ -726,8 +769,7 @@ export class LiveLinkService {
         } catch (error) {
           if (isAbortError(error)) {
             aborted = true
-            nextLinks.push(entry)
-            continue
+            break
           }
           throw error
         }
@@ -737,20 +779,20 @@ export class LiveLinkService {
       if (!extracted.ok) {
         if (extracted.code === 'ABORTED') {
           aborted = true
-          nextLinks.push(entry)
-          continue
+          break
         }
+        const safeErrMsg = capErrorMessage(extracted.message)
         const statusChanged =
           entry.status !== extracted.status ||
           entry.lastErrorCode !== extracted.code ||
-          entry.lastErrorMessage !== extracted.message
+          entry.lastErrorMessage !== safeErrMsg
         if (statusChanged) dirty = true
-        nextLinks.push({
+        stagedById.set(entry.id, {
           ...entry,
           status: extracted.status,
           lastCheckedAt: now,
           lastErrorCode: extracted.code,
-          lastErrorMessage: extracted.message,
+          lastErrorMessage: safeErrMsg,
         })
         items.push({
           linkId: entry.id,
@@ -758,7 +800,7 @@ export class LiveLinkService {
           previousHash: entry.contentHash,
           changed: false,
           errorCode: extracted.code,
-          errorMessage: extracted.message,
+          errorMessage: safeErrMsg,
           checkedAt: now,
         })
         continue
@@ -779,9 +821,9 @@ export class LiveLinkService {
       }
       if (updatedEntry.lastErrorCode !== undefined) {
         const { lastErrorCode: _c, lastErrorMessage: _m, ...clean } = updatedEntry
-        nextLinks.push(clean)
+        stagedById.set(entry.id, clean)
       } else {
-        nextLinks.push(updatedEntry)
+        stagedById.set(entry.id, updatedEntry)
       }
 
       items.push({
@@ -795,15 +837,28 @@ export class LiveLinkService {
       })
     }
 
-    let finalManifest = manifest
+    const latestManifest = this.manifests.get(documentKey) ?? manifest
+    let finalManifest = latestManifest
     if (dirty && !aborted) {
-      finalManifest = {
-        ...manifest,
-        links: nextLinks,
+      let applied = false
+      const mergedLinks = latestManifest.links.map((current) => {
+        const startRev = startRevisions.get(current.id)
+        if (startRev === undefined) return current
+        if (this.getLinkRevision(documentKey, current.id) !== startRev) return current
+        const staged = stagedById.get(current.id)
+        if (!staged) return current
+        applied = true
+        return staged
+      })
+      if (applied) {
+        finalManifest = {
+          ...latestManifest,
+          links: mergedLinks,
+        }
+        this.manifests.set(documentKey, finalManifest)
+        this.persistStore()
+        this.onManifestChanged?.(finalManifest)
       }
-      this.manifests.set(documentKey, finalManifest)
-      this.persistStore()
-      this.onManifestChanged?.(finalManifest)
     }
 
     return {
@@ -914,23 +969,47 @@ export class LiveLinkService {
         }
       }
 
+      const safeErrMsg = capErrorMessage(extracted.message)
+      const latestManifest = this.manifests.get(documentKey) ?? manifest
+      const latestIndex = latestManifest.links.findIndex((item) => item.id === linkId)
+      if (latestIndex < 0) {
+        return {
+          documentKey,
+          linkId,
+          ok: false,
+          status: 'invalid',
+          changed: false,
+          preservedSnapshot: true,
+          previousHash: current.contentHash,
+          nextHash: current.contentHash,
+          errorCode: 'INVALID_MANIFEST',
+          errorMessage: 'Link was removed while refresh was in progress',
+          formulaRiskCount: current.formulaRiskCount ?? 0,
+          entry: current,
+          writes: 0,
+          coalesced: false,
+          manifest: latestManifest,
+        }
+      }
+      const latestCurrent = latestManifest.links[latestIndex]!
       const errorEntry: LiveLinkEntry = {
-        ...current,
+        ...latestCurrent,
         status: extracted.status,
         lastCheckedAt: now,
         lastErrorCode: extracted.code,
-        lastErrorMessage: extracted.message,
+        lastErrorMessage: safeErrMsg,
       }
       const needsWrite =
-        current.status !== extracted.status ||
-        current.lastErrorCode !== extracted.code ||
-        current.lastErrorMessage !== extracted.message
+        latestCurrent.status !== extracted.status ||
+        latestCurrent.lastErrorCode !== extracted.code ||
+        latestCurrent.lastErrorMessage !== safeErrMsg
 
-      let nextManifest = manifest
+      let nextManifest = latestManifest
       if (needsWrite) {
-        const nextLinks = manifest.links.slice()
-        nextLinks[index] = errorEntry
-        nextManifest = { ...manifest, links: nextLinks }
+        this.bumpLinkRevision(documentKey, linkId)
+        const nextLinks = latestManifest.links.slice()
+        nextLinks[latestIndex] = errorEntry
+        nextManifest = { ...latestManifest, links: nextLinks }
         this.manifests.set(documentKey, nextManifest)
         this.persistStore()
         this.onManifestChanged?.(nextManifest)
@@ -943,11 +1022,11 @@ export class LiveLinkService {
         status: extracted.status,
         changed: false,
         preservedSnapshot: true,
-        previousHash: current.contentHash,
-        nextHash: current.contentHash,
+        previousHash: latestCurrent.contentHash,
+        nextHash: latestCurrent.contentHash,
         errorCode: extracted.code,
-        errorMessage: extracted.message,
-        formulaRiskCount: current.formulaRiskCount ?? 0,
+        errorMessage: safeErrMsg,
+        formulaRiskCount: latestCurrent.formulaRiskCount ?? 0,
         entry: errorEntry,
         writes: this.writeCount - writesBefore,
         coalesced: false,
@@ -955,13 +1034,35 @@ export class LiveLinkService {
       }
     }
 
-    const contentChanged = extracted.contentHash !== current.contentHash
+    const latestManifest = this.manifests.get(documentKey) ?? manifest
+    const latestIndex = latestManifest.links.findIndex((item) => item.id === linkId)
+    if (latestIndex < 0) {
+      return {
+        documentKey,
+        linkId,
+        ok: false,
+        status: 'invalid',
+        changed: false,
+        preservedSnapshot: true,
+        previousHash: current.contentHash,
+        nextHash: current.contentHash,
+        errorCode: 'INVALID_MANIFEST',
+        errorMessage: 'Link was removed while refresh was in progress',
+        formulaRiskCount: current.formulaRiskCount ?? 0,
+        entry: current,
+        writes: 0,
+        coalesced: false,
+        manifest: latestManifest,
+      }
+    }
+    const latestCurrent = latestManifest.links[latestIndex]!
+    const contentChanged = extracted.contentHash !== latestCurrent.contentHash
     const metadataDirty =
-      current.status !== 'fresh' ||
-      current.lastErrorCode !== undefined ||
-      current.lastErrorMessage !== undefined ||
-      (current.formulaRiskCount ?? 0) !== extracted.formulaRiskCount ||
-      (current.truncatedCells ?? 0) !== extracted.truncatedCells
+      latestCurrent.status !== 'fresh' ||
+      latestCurrent.lastErrorCode !== undefined ||
+      latestCurrent.lastErrorMessage !== undefined ||
+      (latestCurrent.formulaRiskCount ?? 0) !== extracted.formulaRiskCount ||
+      (latestCurrent.truncatedCells ?? 0) !== extracted.truncatedCells
 
     if (!contentChanged && !metadataDirty) {
       // Idempotent path: identical hash and already fresh -> zero disk writes.
@@ -972,33 +1073,34 @@ export class LiveLinkService {
         status: 'fresh',
         changed: false,
         preservedSnapshot: true,
-        previousHash: current.contentHash,
+        previousHash: latestCurrent.contentHash,
         nextHash: extracted.contentHash,
         formulaRiskCount: extracted.formulaRiskCount,
-        entry: current,
+        entry: latestCurrent,
         writes: 0,
         coalesced: false,
-        manifest,
+        manifest: latestManifest,
       }
     }
 
-    const { lastErrorCode: _c, lastErrorMessage: _m, ...baseEntry } = current
+    const { lastErrorCode: _c, lastErrorMessage: _m, ...baseEntry } = latestCurrent
     const updatedEntry: LiveLinkEntry = {
       ...baseEntry,
       contentHash: extracted.contentHash,
-      rows: contentChanged ? extracted.rows : current.rows,
-      updatedAt: contentChanged ? now : current.updatedAt,
+      rows: contentChanged ? extracted.rows : latestCurrent.rows,
+      updatedAt: contentChanged ? now : latestCurrent.updatedAt,
       status: 'fresh',
       lastCheckedAt: now,
       formulaRiskCount: extracted.formulaRiskCount,
       ...(extracted.truncatedCells > 0 ? { truncatedCells: extracted.truncatedCells } : {}),
     }
 
-    const nextLinks = manifest.links.slice()
-    nextLinks[index] = updatedEntry
+    this.bumpLinkRevision(documentKey, linkId)
+    const nextLinks = latestManifest.links.slice()
+    nextLinks[latestIndex] = updatedEntry
     const nextManifest: LiveLinkManifest = {
-      ...manifest,
-      updatedAt: contentChanged ? now : manifest.updatedAt,
+      ...latestManifest,
+      updatedAt: contentChanged ? now : latestManifest.updatedAt,
       links: nextLinks,
     }
     this.manifests.set(documentKey, nextManifest)
@@ -1012,7 +1114,7 @@ export class LiveLinkService {
       status: 'fresh',
       changed: contentChanged,
       preservedSnapshot: !contentChanged,
-      previousHash: current.contentHash,
+      previousHash: latestCurrent.contentHash,
       nextHash: extracted.contentHash,
       formulaRiskCount: extracted.formulaRiskCount,
       entry: updatedEntry,
@@ -1081,16 +1183,18 @@ export class LiveLinkService {
     opts: { readonly documentPath?: string; readonly wcId?: number; readonly signal: AbortSignal },
   ): Promise<LiveLinkRefreshAllResult> {
     const manifest = this.getOrCreateEmptyManifest(documentKey)
+    const startRevisions = new Map<string, number>()
+    for (const item of manifest.links) {
+      startRevisions.set(item.id, this.getLinkRevision(documentKey, item.id))
+    }
     const writesBefore = this.writeCount
     const now = this.now()
     const items: LiveLinkRefreshItem[] = []
-    const stagedLinks: LiveLinkEntry[] = []
+    const stagedById = new Map<
+      string,
+      { readonly entry: LiveLinkEntry; readonly contentChanged: boolean; readonly dirty: boolean }
+    >()
 
-    let updatedCount = 0
-    let unchangedCount = 0
-    let failedCount = 0
-    let anyDirty = false
-    let anyContentChanged = false
     let aborted = false
 
     for (const current of manifest.links) {
@@ -1117,22 +1221,19 @@ export class LiveLinkService {
           aborted = true
           break
         }
-        failedCount += 1
+        const safeErrMsg = capErrorMessage(extracted.message)
         const errorEntry: LiveLinkEntry = {
           ...current,
           status: extracted.status,
           lastCheckedAt: now,
           lastErrorCode: extracted.code,
-          lastErrorMessage: extracted.message,
+          lastErrorMessage: safeErrMsg,
         }
-        if (
+        const dirty =
           current.status !== extracted.status ||
           current.lastErrorCode !== extracted.code ||
-          current.lastErrorMessage !== extracted.message
-        ) {
-          anyDirty = true
-        }
-        stagedLinks.push(errorEntry)
+          current.lastErrorMessage !== safeErrMsg
+        stagedById.set(current.id, { entry: errorEntry, contentChanged: false, dirty })
         items.push({
           linkId: current.id,
           ok: false,
@@ -1142,7 +1243,7 @@ export class LiveLinkService {
           previousHash: current.contentHash,
           nextHash: current.contentHash,
           errorCode: extracted.code,
-          errorMessage: extracted.message,
+          errorMessage: safeErrMsg,
           formulaRiskCount: current.formulaRiskCount ?? 0,
           entry: errorEntry,
         })
@@ -1157,17 +1258,8 @@ export class LiveLinkService {
         (current.formulaRiskCount ?? 0) !== extracted.formulaRiskCount ||
         (current.truncatedCells ?? 0) !== extracted.truncatedCells
 
-      if (contentChanged) {
-        updatedCount += 1
-        anyDirty = true
-        anyContentChanged = true
-      } else {
-        unchangedCount += 1
-        if (metadataDirty) anyDirty = true
-      }
-
       if (!contentChanged && !metadataDirty) {
-        stagedLinks.push(current)
+        stagedById.set(current.id, { entry: current, contentChanged: false, dirty: false })
         items.push({
           linkId: current.id,
           ok: true,
@@ -1193,7 +1285,7 @@ export class LiveLinkService {
         formulaRiskCount: extracted.formulaRiskCount,
         ...(extracted.truncatedCells > 0 ? { truncatedCells: extracted.truncatedCells } : {}),
       }
-      stagedLinks.push(updatedEntry)
+      stagedById.set(current.id, { entry: updatedEntry, contentChanged, dirty: true })
       items.push({
         linkId: current.id,
         ok: true,
@@ -1208,7 +1300,8 @@ export class LiveLinkService {
     }
 
     if (aborted) {
-      // Atomic abort guarantee: preserve the previous committed manifest untouched.
+      // Atomic abort guarantee: preserve the latest committed manifest untouched.
+      const latest = this.manifests.get(documentKey) ?? manifest
       return {
         documentKey,
         items,
@@ -1218,17 +1311,65 @@ export class LiveLinkService {
         aborted: true,
         writes: 0,
         coalesced: false,
-        summary: summarizeLiveLinkStates(manifest.links),
-        manifest,
+        summary: summarizeLiveLinkStates(latest.links),
+        manifest: latest,
       }
     }
 
-    let finalManifest = manifest
-    if (anyDirty) {
+    // Merge staged updates against the latest committed manifest so concurrent
+    // refreshOne(), remove(), or register() calls are never lost or resurrected.
+    const latestManifest = this.manifests.get(documentKey) ?? manifest
+    let appliedDirty = false
+    let appliedContentChanged = false
+    const supersededIds = new Set<string>()
+    const finalItems: LiveLinkRefreshItem[] = []
+    const mergedLinks = latestManifest.links.map((latestCurrent) => {
+      const startRev = startRevisions.get(latestCurrent.id)
+      const staged = stagedById.get(latestCurrent.id)
+      if (startRev === undefined || !staged) return latestCurrent
+      if (this.getLinkRevision(documentKey, latestCurrent.id) !== startRev) {
+        supersededIds.add(latestCurrent.id)
+        return latestCurrent
+      }
+      if (staged.dirty) {
+        appliedDirty = true
+        if (staged.contentChanged) appliedContentChanged = true
+        this.bumpLinkRevision(documentKey, latestCurrent.id)
+        return staged.entry
+      }
+      return latestCurrent
+    })
+
+    const committedById = new Map(mergedLinks.map((item) => [item.id, item]))
+    let updatedCount = 0
+    let unchangedCount = 0
+    let failedCount = 0
+    for (const item of items) {
+      const committed = committedById.get(item.linkId)
+      if (!committed) continue
+      const finalItem: LiveLinkRefreshItem = supersededIds.has(item.linkId)
+        ? {
+            ...item,
+            ok: true,
+            status: committed.status ?? 'fresh',
+            changed: false,
+            preservedSnapshot: true,
+            nextHash: committed.contentHash,
+            entry: committed,
+          }
+        : item
+      if (!finalItem.ok) failedCount += 1
+      else if (finalItem.changed) updatedCount += 1
+      else unchangedCount += 1
+      finalItems.push(finalItem)
+    }
+
+    let finalManifest = latestManifest
+    if (appliedDirty) {
       finalManifest = {
-        ...manifest,
-        updatedAt: anyContentChanged ? now : manifest.updatedAt,
-        links: stagedLinks,
+        ...latestManifest,
+        updatedAt: appliedContentChanged ? now : latestManifest.updatedAt,
+        links: mergedLinks,
       }
       this.manifests.set(documentKey, finalManifest)
       this.persistStore()
@@ -1237,7 +1378,7 @@ export class LiveLinkService {
 
     return {
       documentKey,
-      items,
+      items: finalItems,
       updatedCount,
       unchangedCount,
       failedCount,

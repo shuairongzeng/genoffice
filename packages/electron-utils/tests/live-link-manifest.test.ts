@@ -67,12 +67,17 @@ describe('live-link-manifest', () => {
     }
   })
 
-  it('detects path traversal, null bytes, and URI schemes', () => {
+  it('detects path traversal, null bytes, Windows reserved device names, and URI schemes', () => {
     expect(hasLiveLinkPathTraversal('../secret.xlsx')).toBe(true)
     expect(hasLiveLinkPathTraversal('C:\\work\\..\\secret.xlsx')).toBe(true)
     expect(hasLiveLinkPathTraversal('C:\\work\\data\0.xlsx')).toBe(true)
     expect(hasLiveLinkPathTraversal('file:///C:/work/data.xlsx')).toBe(true)
     expect(hasLiveLinkPathTraversal('https://example.com/book.xlsx')).toBe(true)
+    expect(hasLiveLinkPathTraversal('C:\\tmp\\CON.xlsx')).toBe(true)
+    expect(hasLiveLinkPathTraversal('C:\\tmp\\CON .xlsx')).toBe(true)
+    expect(hasLiveLinkPathTraversal('C:\\tmp\\com0.xlsx')).toBe(true)
+    expect(hasLiveLinkPathTraversal('C:\\tmp\\lpt1 .xlsm')).toBe(true)
+    expect(hasLiveLinkPathTraversal('C:\\tmp\\NUL.xlsx')).toBe(true)
     expect(hasLiveLinkPathTraversal('C:\\work\\budget.xlsx')).toBe(false)
     expect(hasLiveLinkPathTraversal('/tmp/budget.xlsx')).toBe(false)
   })
@@ -126,6 +131,8 @@ describe('live-link-manifest', () => {
 
     expect(validateLiveLinkEntry({ ...entry, contentHash: 'not-a-hash' }).ok).toBe(false)
     expect(validateLiveLinkEntry({ ...entry, sourcePath: 'C:\\work\\notes.docx' }).ok).toBe(false)
+    expect(validateLiveLinkEntry({ ...entry, sourcePath: 'C:\\tmp\\CON.xlsx' }).ok).toBe(false)
+    expect(validateLiveLinkEntry({ ...entry, lastErrorMessage: 'E'.repeat(100_000) }).ok).toBe(false)
     expect(validateLiveLinkEntry({ ...entry, range: 'Z99999:A-1' }).ok).toBe(false)
   })
 

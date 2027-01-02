@@ -239,14 +239,38 @@ describe('LiveLinkService', () => {
 
   it('neutralizes CSV/formula injection payloads while recording risk counts', async () => {
     const clean = sanitizeSnapshotRows([
-      ['=CMD|\' /C calc\'!A0', '+1+WEBSERVICE("http://evil")', '\r=SUM(1+1)', 'Safe text', '-12.34'],
+      [
+        "=CMD|' /C calc'!A0",
+        '+1+WEBSERVICE("http://evil")',
+        '\r=SUM(1+1)',
+        '\n=1+1',
+        '+1+1',
+        '-1+2',
+        "cmd|' /C calc'!A0",
+        '\u00A0=1+1',
+        'Safe text',
+        '-12.34',
+        '$1,250.00',
+        '+14.2%',
+        '@handle',
+        '- item',
+      ],
     ])
-    expect(clean.formulaRiskCount).toBe(3)
+    expect(clean.formulaRiskCount).toBe(8)
     expect(clean.rows[0]?.[0]).toBe("'=CMD|' /C calc'!A0")
     expect(clean.rows[0]?.[1]).toBe("'+1+WEBSERVICE(\"http://evil\")")
     expect(clean.rows[0]?.[2]).toBe("'\r=SUM(1+1)")
-    expect(clean.rows[0]?.[3]).toBe('Safe text')
-    expect(clean.rows[0]?.[4]).toBe('-12.34')
+    expect(clean.rows[0]?.[3]).toBe("'\n=1+1")
+    expect(clean.rows[0]?.[4]).toBe("'+1+1")
+    expect(clean.rows[0]?.[5]).toBe("'-1+2")
+    expect(clean.rows[0]?.[6]).toBe("'cmd|' /C calc'!A0")
+    expect(clean.rows[0]?.[7]).toBe("'\u00A0=1+1")
+    expect(clean.rows[0]?.[8]).toBe('Safe text')
+    expect(clean.rows[0]?.[9]).toBe('-12.34')
+    expect(clean.rows[0]?.[10]).toBe('$1,250.00')
+    expect(clean.rows[0]?.[11]).toBe('+14.2%')
+    expect(clean.rows[0]?.[12]).toBe('@handle')
+    expect(clean.rows[0]?.[13]).toBe('- item')
 
     writeFileSync(
       xlsxPath,
@@ -543,5 +567,83 @@ describe('LiveLinkService', () => {
     } finally {
       rmSync(otherDir, { recursive: true, force: true })
     }
+  })
+
+  it('prevents lost updates and deleted-link resurrection across concurrent refreshAll, refreshOne, and remove', async () => {
+    const pathA = join(workDir, 'a.xlsx')
+    const pathB = join(workDir, 'b.xlsx')
+    writeFileSync(pathA, await buildSampleXlsx([{ name: 'S', rows: [['A-v1']] }]))
+    writeFileSync(pathB, await buildSampleXlsx([{ name: 'S', rows: [['B-v1']] }]))
+
+    const gate: { releaseB?: () => void; reachedB: boolean; pausedOnce: boolean } = {
+      reachedB: false,
+      pausedOnce: false,
+    }
+    const svc = new LiveLinkService({
+      storePath,
+      beforeReadLink: async (entry) => {
+        if (entry.sourcePath === pathB && !gate.pausedOnce) {
+          gate.pausedOnce = true
+          gate.reachedB = true
+          await new Promise<void>((resolve) => {
+            gate.releaseB = resolve
+          })
+        }
+      },
+    })
+
+    const regA = await svc.register({
+      documentKey: 'd1',
+      hostKind: 'docs',
+      sourcePath: pathA,
+      sheetName: 'S',
+      targetType: 'range',
+      range: 'A1',
+    })
+    const regB = await svc.register({
+      documentKey: 'd1',
+      hostKind: 'slides',
+      sourcePath: pathB,
+      sheetName: 'S',
+      targetType: 'range',
+      range: 'A1',
+    })
+    expect(regA.ok && regB.ok).toBe(true)
+    const idA = regA.entry!.id
+    const idB = regB.entry!.id
+
+    // Case 1: refreshAll reads A-v2, pauses on B; refreshOne updates A-v3; refreshAll resumes -> A-v3 wins.
+    writeFileSync(pathA, await buildSampleXlsx([{ name: 'S', rows: [['A-v2']] }]))
+    writeFileSync(pathB, await buildSampleXlsx([{ name: 'S', rows: [['B-v2']] }]))
+    const batch1 = svc.refreshAll('d1')
+    for (let i = 0; i < 40 && !gate.reachedB; i += 1) {
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    expect(gate.reachedB).toBe(true)
+
+    writeFileSync(pathA, await buildSampleXlsx([{ name: 'S', rows: [['A-v3']] }]))
+    const oneRes = await svc.refreshOne('d1', idA)
+    expect(oneRes.entry.rows[0]?.[0]).toBe('A-v3')
+
+    gate.releaseB?.()
+    const allRes = await batch1
+    expect(allRes.manifest.links.find((l) => l.id === idA)?.rows[0]?.[0]).toBe('A-v3')
+    expect(allRes.manifest.links.find((l) => l.id === idB)?.rows[0]?.[0]).toBe('B-v2')
+
+    // Case 2: refreshAll pauses on B; remove deletes A; B updates; refreshAll resumes -> A stays deleted.
+    gate.reachedB = false
+    gate.pausedOnce = false
+    writeFileSync(pathB, await buildSampleXlsx([{ name: 'S', rows: [['B-v3']] }]))
+    const batch2 = svc.refreshAll('d1')
+    for (let i = 0; i < 40 && !gate.reachedB; i += 1) {
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    expect(gate.reachedB).toBe(true)
+
+    svc.remove('d1', idA)
+    gate.releaseB?.()
+    const allRes2 = await batch2
+    expect(allRes2.manifest.links.some((l) => l.id === idA)).toBe(false)
+    expect(allRes2.manifest.links.find((l) => l.id === idB)?.rows[0]?.[0]).toBe('B-v3')
   })
 })

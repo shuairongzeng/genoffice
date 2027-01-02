@@ -667,7 +667,7 @@ export function LiveLinkView(): React.JSX.Element {
           className="live-link-input is-path"
           data-testid="live-link-source-input"
           value={sourcePath}
-          placeholder="C:\\path\\to\\workbook.xlsx"
+          placeholder="C:\path\to\workbook.xlsx"
           onChange={(e) => setSourcePath(e.target.value)}
         />
         <button type="button" className="live-link-btn" onClick={() => void handlePick()}>

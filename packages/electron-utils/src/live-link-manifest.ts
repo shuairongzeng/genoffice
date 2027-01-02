@@ -33,6 +33,8 @@ export const LIVE_LINK_MAX_CHART_ID_CHARS = 128
 export const LIVE_LINK_MAX_ID_CHARS = 256
 /** Maximum allowed human-readable label length. */
 export const LIVE_LINK_MAX_LABEL_CHARS = 256
+/** Maximum allowed stored error message length on a link entry. */
+export const LIVE_LINK_MAX_ERROR_MESSAGE_CHARS = 2_048
 
 export const LIVE_LINK_SUPPORTED_EXTENSIONS = ['.xlsx', '.xlsm'] as const
 
@@ -140,6 +142,17 @@ const A1_CELL_RE = /^\$?([A-Z]{1,3})\$?([1-9][0-9]*)$/
 const SCHEME_RE = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
+const WIN_RESERVED_DEVICE_RE = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/i
+
+function isWindowsReservedSegment(segment: string): boolean {
+  if (!segment) return false
+  // Strip trailing dots/spaces first, then take stem before the first dot (Excel/Win32 device matching).
+  const cleaned = segment.replace(/[ .]+$/, '')
+  if (!cleaned) return false
+  const dotIdx = cleaned.indexOf('.')
+  const stem = (dotIdx >= 0 ? cleaned.slice(0, dotIdx) : cleaned).replace(/[ .]+$/, '')
+  return WIN_RESERVED_DEVICE_RE.test(stem)
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -183,7 +196,7 @@ export function hasLiveLinkPathTraversal(rawPath: string): boolean {
   if (CONTROL_CHAR_RE.test(rawPath)) return true
   if (SCHEME_RE.test(rawPath)) return true
   const segments = rawPath.split(/[\\/]/)
-  return segments.some((seg) => seg === '..')
+  return segments.some((seg) => seg === '..' || isWindowsReservedSegment(seg))
 }
 
 export function isSupportedXlsxPath(rawPath: string): boolean {
@@ -472,8 +485,16 @@ export function validateLiveLinkEntry(raw: unknown): LiveLinkValidationResult<Li
   ) {
     return { ok: false, code: 'INVALID_MANIFEST', message: 'Invalid lastErrorCode' }
   }
-  if (raw.lastErrorMessage !== undefined && typeof raw.lastErrorMessage !== 'string') {
-    return { ok: false, code: 'INVALID_MANIFEST', message: 'Invalid lastErrorMessage' }
+  if (
+    raw.lastErrorMessage !== undefined &&
+    (typeof raw.lastErrorMessage !== 'string' ||
+      raw.lastErrorMessage.length > LIVE_LINK_MAX_ERROR_MESSAGE_CHARS)
+  ) {
+    return {
+      ok: false,
+      code: 'INVALID_MANIFEST',
+      message: `lastErrorMessage must be a string up to ${LIVE_LINK_MAX_ERROR_MESSAGE_CHARS} characters`,
+    }
   }
   if (
     raw.formulaRiskCount !== undefined &&
