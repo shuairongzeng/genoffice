@@ -75,6 +75,7 @@ import type {
   ButlerWakeSummonRequest,
   ButlerWakeSummonResult,
 } from './butler-api'
+import type { ButlerPlaybookExportResult, ButlerPlaybookImportRequest, ButlerPlaybookImportResult, ButlerPlaybookInput, ButlerPlaybookListResult, ButlerPlaybookMatchQuery, ButlerPlaybookMatchResult, ButlerPlaybookMutationResult } from './butler-playbook-api'
 import type {
   PiAgentCommandInfo,
   PiAgentConfirmReply,
@@ -1557,6 +1558,12 @@ export interface HomeApi {
   butlerActiveContextGet?(): Promise<ButlerActiveContextState>
   /** Persist partial Active Document Context Bridge settings (`home:butler-active-context-set`). */
   butlerActiveContextSet?(patch: ButlerActiveContextConfigPatch): Promise<ButlerActiveContextState>
+  butlerPlaybookList?(): Promise<ButlerPlaybookListResult>
+  butlerPlaybookSave?(input: ButlerPlaybookInput): Promise<ButlerPlaybookMutationResult>
+  butlerPlaybookDelete?(id: string): Promise<ButlerPlaybookMutationResult>
+  butlerPlaybookExport?(): Promise<ButlerPlaybookExportResult>
+  butlerPlaybookImport?(req: ButlerPlaybookImportRequest): Promise<ButlerPlaybookImportResult>
+  butlerPlaybookMatch?(query: ButlerPlaybookMatchQuery): Promise<ButlerPlaybookMatchResult>
   /**
    * Publish one of the Home loop's run events (or a message-list snapshot)
    * over `home:ask-run-event`: main relays it to every OTHER renderer, so a
@@ -2764,6 +2771,12 @@ export const HOME_CHANNELS = {
   butlerAutopilotUpdated: 'home:butler-autopilot-updated',
   butlerActiveContextGet: 'home:butler-active-context-get',
   butlerActiveContextSet: 'home:butler-active-context-set',
+  butlerPlaybookList: 'home:butler-playbook-list',
+  butlerPlaybookSave: 'home:butler-playbook-save',
+  butlerPlaybookDelete: 'home:butler-playbook-delete',
+  butlerPlaybookExport: 'home:butler-playbook-export',
+  butlerPlaybookImport: 'home:butler-playbook-import',
+  butlerPlaybookMatch: 'home:butler-playbook-match',
   /** renderer → main: the doc-mode dock overlay's hot-edge transitions —
    *  `enter` from the strip summons the dock (or cancels a pending hide),
    *  `leave` from the revealed dock arms the grace timer */

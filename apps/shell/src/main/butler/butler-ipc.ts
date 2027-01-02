@@ -68,6 +68,7 @@ import {
   updateButlerMemory,
 } from './butler-memory-store'
 import type { ButlerMissionEngine } from './butler-mission-engine'
+import { registerButlerPlaybookIpc } from './butler-playbook-ipc'
 import { readButlerPrefs, writeButlerPrefs } from './butler-prefs-store'
 import {
   readButlerVoiceConfig,
@@ -261,6 +262,8 @@ export interface ButlerIpcDeps {
   }
   missionEngine?: ButlerMissionEngine
   memoryPath?: () => string
+  playbookPath?: () => string
+  onPlaybooksChanged?: () => void
   autopilot?: ButlerAutopilotService
   activeContextBridge?: ButlerActiveContextBridge
   openDesk?: (payload?: ButlerOpenDeskPayload) => void
@@ -1031,4 +1034,10 @@ export function registerButlerIpc(deps: ButlerIpcDeps): void {
       return deps.activeContextBridge.getState()
     },
   )
+
+  registerButlerPlaybookIpc({
+    playbookPath: deps.playbookPath,
+    isAuthorizedSender,
+    onChanged: deps.onPlaybooksChanged,
+  })
 }
