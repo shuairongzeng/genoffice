@@ -597,6 +597,18 @@ describe('butler-memory-sqlite (Memory Engine 2.5)', () => {
       expect(abortedMig.reason).toBe('aborted')
       expect(store.getExtendedStats().total).toBe(0)
 
+      // Genuine mid-transaction abort (fires inside BEGIN IMMEDIATE after batch 1)
+      let abortChecks = 0
+      const midSignal = {
+        get aborted() {
+          abortChecks += 1
+          return abortChecks >= 4
+        },
+      } as AbortSignal
+      const midAborted = store.migrateFromJsonIfNeeded(jsonPath, { signal: midSignal })
+      expect(midAborted.reason).toBe('aborted')
+      expect(store.getExtendedStats().total).toBe(0)
+
       // Subsequent normal migration succeeds completely.
       const okMig = store.migrateFromJsonIfNeeded(jsonPath)
       expect(okMig.migrated).toBe(true)
@@ -642,6 +654,35 @@ describe('butler-memory-sqlite (Memory Engine 2.5)', () => {
     expect(queried.items).toHaveLength(9)
     expect(queried.items.some((m) => m.summary === 'Updated via lock')).toBe(true)
     expect(queried.items[0]!.pinned).toBe(true)
+
+    // Also verify graceful fallback when SQLite DB path is blocked.
+    const fbDir = makeTempDir()
+    const fbJson = butlerMemoriesPath(fbDir)
+    writeFileSync(
+      fbJson,
+      JSON.stringify({
+        version: 1,
+        updatedAt: 2000,
+        memories: [
+          {
+            id: 'fb-1',
+            kind: 'fact',
+            sourceKey: 'fact:fb',
+            title: 'Fallback Item',
+            summary: 'Served from legacy JSON scan.',
+            keywords: ['fallback'],
+            createdAt: 1000,
+            updatedAt: 2000,
+          },
+        ],
+      }),
+      'utf8',
+    )
+    const { mkdirSync } = await import('node:fs')
+    mkdirSync(resolveButlerMemoryDbPath(fbJson))
+    const fbQueried = await queryButlerMemories(fbJson, { query: 'Fallback Item' })
+    expect(fbQueried.items).toHaveLength(1)
+    expect(fbQueried.items[0]!.id).toBe('fb-1')
   })
 })
 

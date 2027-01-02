@@ -574,21 +574,21 @@ function inferPreferenceKey(
   title: string,
   summary: string,
 ): string | undefined {
+  if (kind === 'fact') {
+    for (const candidate of [title, summary]) {
+      const clean = stripControlAndBidi(candidate).trim()
+      const colon = clean.match(PREF_COLON_RE)
+      if (colon) return normalizePrefKey(colon[1]!)
+      const zh = clean.match(PREF_ZH_RE)
+      if (zh) return normalizePrefKey(zh[1]!)
+      const en = clean.match(PREF_EN_RE)
+      if (en) return normalizePrefKey(en[1]!)
+    }
+  }
+
   const lowerSrc = sourceKey.trim().toLowerCase()
   const srcMatch = lowerSrc.match(/^(?:pref|preference):([a-z0-9_.-]{1,64})$/)
-  if (srcMatch) return srcMatch[1]!
-
-  if (kind !== 'fact') return undefined
-
-  for (const candidate of [title, summary]) {
-    const clean = stripControlAndBidi(candidate).trim()
-    const colon = clean.match(PREF_COLON_RE)
-    if (colon) return normalizePrefKey(colon[1]!)
-    const zh = clean.match(PREF_ZH_RE)
-    if (zh) return normalizePrefKey(zh[1]!)
-    const en = clean.match(PREF_EN_RE)
-    if (en) return normalizePrefKey(en[1]!)
-  }
+  if (srcMatch) return normalizePrefKey(srcMatch[1]!)
   return undefined
 }
 
@@ -884,6 +884,7 @@ export class ButlerMemorySqliteStore {
   quarantinePath?: string
 
   private db: DatabaseSync | null = null
+  private stmtCache = new Map<string, ReturnType<DatabaseSync['prepare']>>()
   private readonly sqlite: NodeSqliteModule
 
   private constructor(sqlite: NodeSqliteModule, dbPath: string, opts?: ButlerMemorySqliteStoreOptions) {
@@ -961,7 +962,21 @@ export class ButlerMemorySqliteStore {
     }
   }
 
+  private stmt(db: DatabaseSync, sql: string): ReturnType<DatabaseSync['prepare']> {
+    let cached = this.stmtCache.get(sql)
+    if (!cached) {
+      cached = db.prepare(sql)
+      this.stmtCache.set(sql, cached)
+    }
+    return cached
+  }
+
+  private clearStmtCache(): void {
+    this.stmtCache.clear()
+  }
+
   private recoverFromCorruptDb(): void {
+    this.clearStmtCache()
     try {
       this.db?.close()
     } catch {
@@ -1041,8 +1056,9 @@ export class ButlerMemorySqliteStore {
     const kwTok = tokenizeForMemoryFts(entry.keywords.join(' '))
     const artTok = tokenizeForMemoryFts((entry.artifacts ?? []).join(' '))
 
-    db.prepare('DELETE FROM memories_fts WHERE rowid = ?').run(rowid)
-    db.prepare(
+    this.stmt(db, 'DELETE FROM memories_fts WHERE rowid = ?').run(rowid)
+    this.stmt(
+      db,
       `INSERT INTO memories_fts(rowid, title_bi, summary_bi, kw_bi, art_bi, title_u, summary_u, kw_u, art_u)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
@@ -1059,13 +1075,13 @@ export class ButlerMemorySqliteStore {
   }
 
   private resolveUniqueId(db: DatabaseSync, desiredId: string, sourceKey: string): string {
-    const row = db
-      .prepare('SELECT source_key FROM memories WHERE id = ?')
-      .get(desiredId) as { source_key: string } | undefined
+    const row = this.stmt(db, 'SELECT source_key FROM memories WHERE id = ?').get(desiredId) as
+      | { source_key: string }
+      | undefined
     if (!row || row.source_key === sourceKey) return desiredId
     for (let attempt = 0; attempt < 8; attempt += 1) {
       const candidate = `mem-${randomBytes(6).toString('hex')}`
-      const hit = db.prepare('SELECT 1 FROM memories WHERE id = ?').get(candidate)
+      const hit = this.stmt(db, 'SELECT 1 FROM memories WHERE id = ?').get(candidate)
       if (!hit) return candidate
     }
     return `mem-${randomBytes(10).toString('hex')}`
@@ -1073,7 +1089,8 @@ export class ButlerMemorySqliteStore {
 
   private insertOrUpdateRow(db: DatabaseSync, entry: ButlerMemorySqliteRecord): number {
     const safeId = this.resolveUniqueId(db, entry.id, entry.sourceKey)
-    db.prepare(
+    this.stmt(
+      db,
       `INSERT INTO memories(
          id, kind, source_key, title, summary, keywords_json, artifacts_json,
          pinned, superseded_by, archived, archived_at, ephemeral, preference_key,
@@ -1112,9 +1129,9 @@ export class ButlerMemorySqliteStore {
       entry.createdAt,
       entry.updatedAt,
     )
-    const row = db
-      .prepare('SELECT rowid FROM memories WHERE source_key = ?')
-      .get(entry.sourceKey) as { rowid: number }
+    const row = this.stmt(db, 'SELECT rowid FROM memories WHERE source_key = ?').get(
+      entry.sourceKey,
+    ) as { rowid: number }
     this.upsertFtsRow(db, row.rowid, entry)
     return row.rowid
   }
@@ -1763,22 +1780,24 @@ export class ButlerMemorySqliteStore {
     const foldedQuery = foldText(query).trim()
     const scoreById = new Map<string, ButlerMemorySearchHit>()
 
+    const hasEmojiTerms = terms.some((t) => t.tokens.emojis.length > 0)
     const runMatchPhase = (mode: 'and' | 'or'): void => {
       const matchExpr = buildFtsMatchExpression(terms, mode)
       if (!matchExpr) return
       const where = ['memories_fts MATCH ?', ...filterClauses].join(' AND ')
-      let rows: Array<RawDbRow & { bm25_score: number }>
-      try {
-        rows = db
-          .prepare(
-            `SELECT m.rowid, m.*, bm25(memories_fts, 6.0, 2.5, 4.0, 1.5, 3.0, 1.2, 2.0, 0.8) AS bm25_score
+      const cap =
+        mode === 'and'
+          ? MATCH_CANDIDATE_CAP
+          : Math.min(MATCH_CANDIDATE_CAP, Math.max(limit * 8, 120))
+      const sql = `SELECT m.rowid, m.*, bm25(memories_fts, 6.0, 2.5, 4.0, 1.5, 3.0, 1.2, 2.0, 0.8) AS bm25_score
              FROM memories_fts
              JOIN memories m ON m.rowid = memories_fts.rowid
              WHERE ${where}
              ORDER BY bm25_score ASC
-             LIMIT ?`,
-          )
-          .all(matchExpr, ...filterParams, MATCH_CANDIDATE_CAP) as unknown as Array<
+             LIMIT ?`
+      let rows: Array<RawDbRow & { bm25_score: number }>
+      try {
+        rows = this.stmt(db, sql).all(matchExpr, ...filterParams, cap) as unknown as Array<
           RawDbRow & { bm25_score: number }
         >
       } catch {
@@ -1804,10 +1823,10 @@ export class ButlerMemorySqliteStore {
         if (mode === 'or') {
           let matchedTerms = 0
           const hay = `${titleFold} ${summaryFold} ${entry.keywords.join(' ')} ${(entry.artifacts ?? []).join(' ').toLowerCase()}`
-          const hayEmojis = extractEmojiTokens(hay)
+          const hayEmojis = hasEmojiTerms ? extractEmojiTokens(hay) : []
           for (const t of terms) {
             if (t.folded && hay.includes(t.folded)) matchedTerms += 1
-            else if (t.tokens.emojis.some((em) => hayEmojis.includes(em))) {
+            else if (hasEmojiTerms && t.tokens.emojis.some((em) => hayEmojis.includes(em))) {
               matchedTerms += 1
             }
           }
@@ -1905,6 +1924,7 @@ export class ButlerMemorySqliteStore {
   /** Close the database after flushing WAL pages and enforcing `0o600` permissions. */
   close(): void {
     if (!this.db) return
+    this.clearStmtCache()
     try {
       this.checkpoint('TRUNCATE')
     } finally {
