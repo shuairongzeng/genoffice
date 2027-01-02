@@ -16,7 +16,7 @@
  */
 import { execFile, type ChildProcess, type ExecFileException } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { readFile, open, stat } from 'node:fs/promises'
+import { lstat, open, readFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -203,7 +203,7 @@ export function resolveWinOcrHelperPath(opts?: {
  */
 export function detectImageFormat(bytes: Uint8Array): 'png' | 'jpeg' | 'webp' | null {
   if (bytes.byteLength < 12) return null
-  // PNG signature: 89 50 4E 47 0D 0A 1A 0A plus minimal IHDR length
+  // PNG signature: 89 50 4E 47 0D 0A 1A 0A plus minimal IHDR chunk marker
   if (
     bytes.byteLength >= 24 &&
     bytes[0] === 0x89 &&
@@ -213,7 +213,11 @@ export function detectImageFormat(bytes: Uint8Array): 'png' | 'jpeg' | 'webp' | 
     bytes[4] === 0x0d &&
     bytes[5] === 0x0a &&
     bytes[6] === 0x1a &&
-    bytes[7] === 0x0a
+    bytes[7] === 0x0a &&
+    bytes[12] === 0x49 &&
+    bytes[13] === 0x48 &&
+    bytes[14] === 0x44 &&
+    bytes[15] === 0x52
   ) {
     return 'png'
   }
@@ -255,6 +259,11 @@ export function validatePdfHeader(bytes: Uint8Array): boolean {
   return false
 }
 
+function clampTextlessMinChars(minChars: number | undefined): number {
+  if (minChars === undefined || !Number.isFinite(minChars)) return KB_OCR_TEXTLESS_MIN_CHARS
+  return Math.max(1, Math.floor(minChars))
+}
+
 /** Strip page marker chrome and decide whether a PDF page lacks a real text layer. */
 export function isTextlessPdfPage(
   pageText: string,
@@ -264,7 +273,7 @@ export function isTextlessPdfPage(
     .replace(/^\s*\[Page\s+\d+\]\s*/i, '')
     .replace(/^\s*#page=\d+\s*/i, '')
     .replace(/\s+/g, '')
-  return cleaned.length < Math.max(1, Math.floor(minChars))
+  return cleaned.length < clampTextlessMinChars(minChars)
 }
 
 /** Return 1-based page indices whose extracted text is empty or below threshold. */
@@ -304,10 +313,16 @@ export function splitPdfPageTexts(fullText: string): Array<{ page: number; text:
     return [{ page: 1, text: text.trim() }]
   }
   const pages: Array<{ page: number; text: string }> = []
+  const leading = text.slice(0, matches[0]!.markerStart).trim()
+  if (leading.length > 0 && matches[0]!.page > 1) {
+    pages.push({ page: 1, text: leading })
+  }
   for (let i = 0; i < matches.length; i++) {
     const cur = matches[i]!
     const end = i + 1 < matches.length ? matches[i + 1]!.markerStart : text.length
-    pages.push({ page: cur.page, text: text.slice(cur.bodyStart, end).trim() })
+    const body = text.slice(cur.bodyStart, end).trim()
+    const merged = i === 0 && leading.length > 0 && cur.page <= 1 ? `${leading}\n${body}`.trim() : body
+    pages.push({ page: cur.page, text: merged })
   }
   return pages
 }
@@ -788,15 +803,18 @@ export class KbLocalOcrService {
       }
     }
     try {
-      const st = await stat(filePath)
-      if (!st.isFile()) {
+      // Use lstat so symlinks and non-regular files are rejected before reading.
+      const st = await lstat(filePath)
+      if (st.isSymbolicLink() || !st.isFile()) {
         this.errorCount += 1
         return {
           ok: false,
           status: 'corrupt-image',
           text: '',
           lines: [],
-          error: 'path is not a regular file',
+          error: st.isSymbolicLink()
+            ? 'symlinks are not allowed for OCR'
+            : 'path is not a regular file',
           durationMs: Date.now() - startMs,
         }
       }
@@ -852,6 +870,23 @@ export class KbLocalOcrService {
           error: 'OCR canceled',
         }
       }
+      // Reject symlinks and non-regular files before opening the PDF descriptor.
+      const pdfStat = await lstat(pdfPath)
+      if (pdfStat.isSymbolicLink() || !pdfStat.isFile()) {
+        this.errorCount += 1
+        return {
+          ok: false,
+          status: 'corrupt-pdf',
+          text: '',
+          textlessPages: [],
+          ocrPages: [],
+          fallbackPages: [],
+          chunks: [],
+          error: pdfStat.isSymbolicLink()
+            ? 'symlinks are not allowed for PDF OCR'
+            : 'PDF path is not a regular file',
+        }
+      }
       // Read only the first 1024 bytes to validate %PDF- without loading large PDFs into RAM.
       const headBuf = Buffer.alloc(1024)
       let bytesRead = 0
@@ -875,7 +910,7 @@ export class KbLocalOcrService {
           error: 'invalid PDF header',
         }
       }
-      const minChars = opts.minChars ?? KB_OCR_TEXTLESS_MIN_CHARS
+      const minChars = clampTextlessMinChars(opts.minChars)
       const maxPages =
         opts.maxPages !== undefined && Number.isFinite(opts.maxPages) && opts.maxPages > 0
           ? Math.floor(opts.maxPages)

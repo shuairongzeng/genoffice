@@ -101,6 +101,10 @@ describe('kb-local-ocr helpers & safety', () => {
     expect(detectImageFormat(Buffer.from('not an image'))).toBeNull()
     expect(detectImageFormat(Buffer.alloc(0))).toBeNull()
     expect(detectImageFormat(Buffer.from([0x89, 0x50, 0x4e, 0x47]))).toBeNull()
+    // Valid 8-byte PNG signature with bogus chunk marker instead of IHDR
+    const fakePngChunk = Buffer.from(VALID_PNG_BYTES)
+    fakePngChunk.write('XXXX', 12, 'ascii')
+    expect(detectImageFormat(fakePngChunk)).toBeNull()
   })
 
   it('validates PDF headers and detects textless scanned pages', () => {
@@ -596,6 +600,103 @@ describe('kb-folder-watcher incremental sync & adversarial guards', () => {
     expect(res.ok).toBe(false)
     expect(res.status).toBe('corrupt-pdf')
     service.dispose()
+  })
+
+  it('guards NaN minChars and preserves leading text before first page marker', async () => {
+    expect(isTextlessPdfPage('', Number.NaN)).toBe(true)
+    expect(isTextlessPdfPage('   ', Number.NaN)).toBe(true)
+    expect(isTextlessPdfPage('This page clearly has enough text content.', Number.NaN)).toBe(false)
+
+    const split = splitPdfPageTexts('Page 1 intro text before marker\n#page=2\nPage 2 body')
+    expect(split).toEqual([
+      { page: 1, text: 'Page 1 intro text before marker' },
+      { page: 2, text: 'Page 2 body' },
+    ])
+
+    const dir = await makeTempDir('kb-ocr-nan-minchars-')
+    const pdfPath = join(dir, 'empty.pdf')
+    await writeFile(pdfPath, MINIMAL_PDF_BYTES)
+    const service = new KbLocalOcrService({ disableAutoDiscovery: true })
+    const res = await service.ocrPdfPages(pdfPath, [''], { minChars: Number.NaN })
+    expect(res.textlessPages).toEqual([1])
+    expect(res.status).toBe('ocr-unavailable')
+    service.dispose()
+  })
+
+  it('rejects symlinks in ocrImageFile() and ocrPdfPages()', async () => {
+    const inside = await makeTempDir('kb-ocr-sym-in-')
+    const outside = await makeTempDir('kb-ocr-sym-out-')
+    const secretPng = join(outside, 'secret.png')
+    const secretPdf = join(outside, 'secret.pdf')
+    const linkPng = join(inside, 'link.png')
+    const linkPdf = join(inside, 'link.pdf')
+    await writeFile(secretPng, VALID_PNG_BYTES)
+    await writeFile(secretPdf, MINIMAL_PDF_BYTES)
+
+    let created = false
+    try {
+      await symlink(secretPng, linkPng, 'file')
+      await symlink(secretPdf, linkPdf, 'file')
+      created = true
+    } catch {
+      // Windows without Developer Mode may disallow file symlinks.
+    }
+
+    const service = new KbLocalOcrService({ disableAutoDiscovery: true })
+    if (created) {
+      const imgRes = await service.ocrImageFile(linkPng)
+      expect(imgRes.ok).toBe(false)
+      expect(imgRes.status).toBe('corrupt-image')
+      expect(imgRes.error).toMatch(/symlink/i)
+
+      const pdfRes = await service.ocrPdfPages(linkPdf, ['[Page 1]\n'])
+      expect(pdfRes.ok).toBe(false)
+      expect(pdfRes.status).toBe('corrupt-pdf')
+      expect(pdfRes.error).toMatch(/symlink/i)
+    }
+    service.dispose()
+  })
+
+  it('retains fingerprints when removeFn fails so next sync retries ghost cleanup', async () => {
+    const root = await makeTempDir('kb-watch-remove-retry-')
+    const docPath = join(root, 'ephemeral.txt')
+    await writeFile(docPath, 'temporary content')
+
+    let failRemove = true
+    const removeCalls: string[][] = []
+    const watcher = new KbFolderWatcher({
+      roots: [root],
+      debounceMs: 20,
+      pollIntervalMs: 0,
+      extractText: async (p) => await readFile(p, 'utf8'),
+      upsert: async () => undefined,
+      remove: async (paths) => {
+        removeCalls.push([...paths])
+        if (failRemove) throw new Error('transient store failure')
+      },
+    })
+
+    const s1 = await watcher.syncNow()
+    expect(s1.indexed).toBe(1)
+
+    await unlink(docPath)
+    const s2 = await watcher.syncNow()
+    expect(s2.errors).toBe(1)
+    expect(s2.removed).toBe(0)
+    expect(removeCalls).toHaveLength(1)
+
+    // Store recovers -> next sync MUST retry removing the ghost entry.
+    failRemove = false
+    const s3 = await watcher.syncNow()
+    expect(s3.errors).toBe(0)
+    expect(s3.removed).toBe(1)
+    expect(removeCalls).toHaveLength(2)
+
+    // Third sync is now an idempotent no-op.
+    const s4 = await watcher.syncNow()
+    expect(s4.removed).toBe(0)
+    expect(removeCalls).toHaveLength(2)
+    watcher.dispose()
   })
 })
 

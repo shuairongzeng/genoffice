@@ -349,6 +349,10 @@ export class KbFolderWatcher {
     this.lastEventAt = Date.now()
     if (!rel) {
       this.pendingFullScan = true
+    } else if (rel.includes('\0')) {
+      this.totals.blockedEscapes += 1
+      this.emitStatus()
+      return
     } else {
       const fullPath = resolve(join(root, rel))
       if (!isUnderAnyRoot(fullPath, [root])) {
@@ -550,9 +554,10 @@ export class KbFolderWatcher {
   private async removeTracked(paths: readonly string[], summary: KbSyncSummary): Promise<void> {
     const existing = paths.filter((p) => this.fingerprints.has(p))
     if (existing.length === 0) return
-    for (const p of existing) this.fingerprints.delete(p)
     try {
       await this.removeFn(existing)
+      // Delete fingerprints only after removeFn commits so transient errors retry on next sync.
+      for (const p of existing) this.fingerprints.delete(p)
       summary.removed += existing.length
       this.totals.removed += existing.length
     } catch {
