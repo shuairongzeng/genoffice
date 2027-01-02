@@ -5,7 +5,7 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 30;
+  z-index: 35;
 }
 
 .split-view-focus-bar {
@@ -177,18 +177,24 @@
   padding: 4px 8px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-8);
-  background: var(--surface-subtle);
-  color: var(--text-secondary);
+  background: var(--surface);
+  color: var(--text-primary);
   font-size: var(--text-caption);
   box-shadow: var(--shadow-pill);
   pointer-events: auto;
-  max-width: calc(100% - 24px);
+  width: max-content;
+  max-width: calc(100% - 16px);
 }
 
 .split-view-narrow-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
+}
+
+.split-view-narrow-banner .split-view-btn {
+  flex-shrink: 0;
 }
 
 .split-view-toggle-btn {

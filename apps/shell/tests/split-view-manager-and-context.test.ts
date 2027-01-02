@@ -1,78 +1,103 @@
-import { EventEmitter } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const mockViews: MockView[] = []
+const { mockViews, MockView, MockBrowserWindow } = vi.hoisted(() => {
+  const { EventEmitter } = require('node:events') as typeof import('node:events')
+  const views: MockViewShape[] = []
 
-class MockWebContents extends EventEmitter {
-  static nextWcId = 100
-  readonly id = MockWebContents.nextWcId++
-  destroyed = false
-  isDestroyed() {
-    return this.destroyed
+  interface MockViewShape {
+    webContents: MockWcShape
+    bounds: { x: number; y: number; width: number; height: number }
+    visible: boolean
+    setBounds(rect: { x: number; y: number; width: number; height: number }): void
+    getBounds(): { x: number; y: number; width: number; height: number }
+    setVisible(v: boolean): void
   }
-  isCrashed() {
-    return false
-  }
-  focus() {}
-  close() {
-    this.destroyed = true
-  }
-  send() {}
-  setWindowOpenHandler() {}
-  loadURL() {
-    return Promise.resolve()
-  }
-}
 
-class MockView {
-  readonly webContents = new MockWebContents()
-  bounds = { x: 0, y: 0, width: 0, height: 0 }
-  visible = false
-  setBounds(rect: { x: number; y: number; width: number; height: number }) {
-    this.bounds = { ...rect }
+  interface MockWcShape extends NodeJS.EventEmitter {
+    id: number
+    destroyed: boolean
+    isDestroyed(): boolean
+    isCrashed(): boolean
+    focus(): void
+    close(): void
+    send(): void
+    setWindowOpenHandler(): void
+    loadURL(): Promise<void>
   }
-  getBounds() {
-    return { ...this.bounds }
-  }
-  setVisible(v: boolean) {
-    this.visible = v
-  }
-}
 
-class MockContentView {
-  children: MockView[] = []
-  addChildView(v: MockView) {
-    if (!this.children.includes(v)) this.children.push(v)
+  let nextWcId = 100
+  class HoistedWebContents extends EventEmitter {
+    readonly id = nextWcId++
+    destroyed = false
+    isDestroyed() {
+      return this.destroyed
+    }
+    isCrashed() {
+      return false
+    }
+    focus() {}
+    close() {
+      this.destroyed = true
+    }
+    send() {}
+    setWindowOpenHandler() {}
+    loadURL() {
+      return Promise.resolve()
+    }
   }
-  removeChildView(v: MockView) {
-    this.children = this.children.filter((c) => c !== v)
-  }
-}
 
-class MockBrowserWindow extends EventEmitter {
-  readonly webContents = new MockWebContents()
-  readonly contentView = new MockContentView()
-  size = { x: 0, y: 0, width: 1280, height: 800 }
-  getContentBounds() {
-    return { ...this.size }
+  class HoistedView implements MockViewShape {
+    readonly webContents = new HoistedWebContents()
+    bounds = { x: 0, y: 0, width: 0, height: 0 }
+    visible = false
+    setBounds(rect: { x: number; y: number; width: number; height: number }) {
+      this.bounds = { ...rect }
+    }
+    getBounds() {
+      return { ...this.bounds }
+    }
+    setVisible(v: boolean) {
+      this.visible = v
+    }
   }
-  isDestroyed() {
-    return false
+
+  class HoistedContentView {
+    children: HoistedView[] = []
+    addChildView(v: HoistedView) {
+      if (!this.children.includes(v)) this.children.push(v)
+    }
+    removeChildView(v: HoistedView) {
+      this.children = this.children.filter((c) => c !== v)
+    }
   }
-  isMinimized() {
-    return false
+
+  class HoistedBrowserWindow extends EventEmitter {
+    readonly webContents = new HoistedWebContents()
+    readonly contentView = new HoistedContentView()
+    size = { x: 0, y: 0, width: 1280, height: 800 }
+    getContentBounds() {
+      return { ...this.size }
+    }
+    isDestroyed() {
+      return false
+    }
+    isMinimized() {
+      return false
+    }
+    isFocused() {
+      return true
+    }
+    restore() {}
+    show() {}
+    focus() {}
   }
-  isFocused() {
-    return true
-  }
-  restore() {}
-  show() {}
-  focus() {}
-}
+
+  return { mockViews: views, MockView: HoistedView, MockBrowserWindow: HoistedBrowserWindow }
+})
 
 vi.mock('electron', () => ({
   app: { getAppMetrics: () => [] },
@@ -201,10 +226,10 @@ describe('TabManager split-view integration and Butler dual-pane context', () =>
     manager.layout()
     expect(manager.getSplitState()).toBeNull()
 
-    // Closing one split tab collapses split cleanly to surviving sibling.
+    // Closing the remaining active split tab falls back to Home safely.
     manager.closeTabWithoutPrompt(pdfId)
     expect(manager.getSplitState()).toBeNull()
-    expect(manager.activeTabId()).toBe(docId)
+    expect(manager.activeTabId()).toBe('home')
 
     // Double closeSplit is a safe no-op.
     manager.closeSplit()
