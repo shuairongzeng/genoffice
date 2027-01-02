@@ -412,6 +412,7 @@ import {
   createButlerWorkerExtension,
 } from './butler/butler-orchestrator-extension'
 import { createButlerHudWindow, type ButlerHudWindow } from './butler/butler-hud-window'
+import { butlerWorkflowStatePath, createButlerWorkflowScheduler, type ButlerWorkflowScheduler } from './butler/butler-workflow-scheduler'
 import { registerButlerIpc } from './butler/butler-ipc'
 import {
   readButlerPrefs,
@@ -4320,6 +4321,7 @@ let systemPresence: SystemPresence | null = null
 let butlerHud: ButlerHudWindow | null = null
 let activeButlerMissionEngine: ButlerMissionEngine | null = null
 let activeButlerAutopilot: ButlerAutopilotService | null = null
+let activeButlerWorkflow: ButlerWorkflowScheduler | null = null
 let activeButlerVoiceService: ButlerVoiceService | null = null
 let stopButlerVoiceWatch: (() => void) | null = null
 
@@ -8762,6 +8764,13 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
   })
   activeButlerAutopilot = butlerAutopilotService
   butlerAutopilotService.start()
+  const butlerWorkflowScheduler = createButlerWorkflowScheduler({
+    statePath: butlerWorkflowStatePath(app.getPath('userData')),
+    workspaceRoot: app.getPath('userData'),
+    engineDeps: { listOpenDocuments: () => (tabManager?.list() ?? []).map((i) => ({ id: i.id, kind: i.kind, title: i.title, ...(i.filePath ? { filePath: i.filePath } : {}), active: i.id === tabManager?.activeTabId() })) },
+    onSnapshotChanged: (snap) => sendToShellRenderer(HOME_CHANNELS.butlerWorkflowUpdated, snap),
+  })
+  activeButlerWorkflow = butlerWorkflowScheduler; butlerWorkflowScheduler.start()
 
   butlerMissionEngine = createButlerMissionEngine({
     statePath: butlerMissionsPath(app.getPath('userData')),
@@ -9124,6 +9133,7 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
     missionEngine: butlerMissionEngine,
     memoryPath: () => butlerMemoryFile,
     autopilot: butlerAutopilotService,
+    workflowScheduler: butlerWorkflowScheduler,
     activeContextBridge: butlerActiveContextBridge,
     openDesk: openButlerDesk,
     voiceService: butlerVoiceService,
@@ -9487,6 +9497,8 @@ app.on('before-quit', () => {
   void backUpWhiteboards()
   activeButlerAutopilot?.dispose()
   activeButlerAutopilot = null
+  activeButlerWorkflow?.dispose()
+  activeButlerWorkflow = null
   void activeButlerMissionEngine?.dispose()
   activeButlerMissionEngine = null
   piRuntime?.disposeAll()

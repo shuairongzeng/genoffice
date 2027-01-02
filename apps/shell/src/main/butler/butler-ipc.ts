@@ -56,6 +56,7 @@ import {
   type ButlerMemoryMutationResult,
 } from '../../shared/butler-v2-api'
 import { HOME_CHANNELS } from '../../shared/home-api'
+import { registerButlerWorkflowIpc, type ButlerWorkflowScheduler } from './butler-workflow-scheduler'
 import type { ButlerActiveContextBridge } from './butler-active-context'
 import type { ButlerAutopilotService } from './butler-autopilot'
 import {
@@ -262,6 +263,7 @@ export interface ButlerIpcDeps {
   missionEngine?: ButlerMissionEngine
   memoryPath?: () => string
   autopilot?: ButlerAutopilotService
+  workflowScheduler?: ButlerWorkflowScheduler
   activeContextBridge?: ButlerActiveContextBridge
   openDesk?: (payload?: ButlerOpenDeskPayload) => void
   voiceService?: ButlerVoiceService
@@ -1031,4 +1033,5 @@ export function registerButlerIpc(deps: ButlerIpcDeps): void {
       return deps.activeContextBridge.getState()
     },
   )
+  registerButlerWorkflowIpc(deps.workflowScheduler, isAuthorizedSender)
 }

@@ -3,6 +3,7 @@ import type { ButlerPrefs } from './butler-prefs'
 
 export * from './butler-orchestrator-api'
 export * from './butler-v2-api'
+export * from './butler-workflow-api'
 export * from './butler-voice-api'
 
 export type ButlerTaskStatus = 'running' | 'confirm' | 'done' | 'error'
