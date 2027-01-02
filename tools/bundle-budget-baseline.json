@@ -87,17 +87,17 @@
         "mainTotalBytes": 2297738,
         "preloadTotalBytes": 13724,
         "rendererChunkCount": 24,
-        "rendererInitialJsBytes": 1951130,
+        "rendererInitialJsBytes": 1953226,
         "rendererInitialJsFiles": [
           {
-            "bytes": 1951130,
+            "bytes": 1953226,
             "file": "assets/index.js"
           }
         ],
-        "rendererLargestChunkBytes": 1951130,
+        "rendererLargestChunkBytes": 1953226,
         "rendererLargestChunkFile": "assets/index.js",
         "rendererTotalCssBytes": 142224,
-        "rendererTotalJsBytes": 4313520
+        "rendererTotalJsBytes": 4315616
       }
     },
     {
@@ -124,20 +124,20 @@
       "app": "shell",
       "metrics": {
         "mainEntryBytes": 20525,
-        "mainTotalBytes": 15624151,
-        "preloadTotalBytes": 102948,
+        "mainTotalBytes": 15920843,
+        "preloadTotalBytes": 108360,
         "rendererChunkCount": 432,
-        "rendererInitialJsBytes": 983658,
+        "rendererInitialJsBytes": 1077863,
         "rendererInitialJsFiles": [
           {
-            "bytes": 983658,
+            "bytes": 1077863,
             "file": "assets/index.js"
           }
         ],
-        "rendererLargestChunkBytes": 983658,
+        "rendererLargestChunkBytes": 1077863,
         "rendererLargestChunkFile": "assets/index.js",
-        "rendererTotalCssBytes": 487822,
-        "rendererTotalJsBytes": 7281492
+        "rendererTotalCssBytes": 531987,
+        "rendererTotalJsBytes": 7561845
       }
     },
     {

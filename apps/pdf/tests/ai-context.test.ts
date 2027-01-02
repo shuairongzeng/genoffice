@@ -12,6 +12,7 @@ function makeDeps(over: Partial<PdfAiDeps> = {}): PdfAiDeps {
       readOnly: () => false,
       ocrText: () => null,
       selection: () => null,
+      selectionOnly: () => false,
       pendingSummary: () => '',
       annotationSummary: () => '',
       metadata: () => ({}),
