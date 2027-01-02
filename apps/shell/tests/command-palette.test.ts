@@ -347,21 +347,23 @@ describe('CommandPalette', () => {
       ),
     )
     await render()
-    // the fixed create actions, in order
-    expect(rowTitles().slice(0, 8)).toEqual([
+    // the fixed create actions, in order (including Whiteboard and Terminal)
+    expect(rowTitles().slice(0, 10)).toEqual([
       'New document',
       'New spreadsheet',
       'New presentation',
       'New Markdown',
       'New web page',
+      'New whiteboard',
       'Open Browser',
       'New PDF',
+      'Open terminal',
       'Open a local file…',
     ])
     // only the five newest recents ride along
-    expect(rows().slice(8)).toHaveLength(5)
-    expect(rowTitles()[8]).toBe('file-0.docx')
-    expect(rowTitles()[12]).toBe('file-4.docx')
+    expect(rows().slice(10)).toHaveLength(5)
+    expect(rowTitles()[10]).toBe('file-0.docx')
+    expect(rowTitles()[14]).toBe('file-4.docx')
     // no skills, settings or plugins groups on an empty query
     expect(host.querySelector('.cmd-group-title')?.textContent).toBe('New')
     expect(host.querySelectorAll('.cmd-group-title')).toHaveLength(2)
@@ -376,7 +378,7 @@ describe('CommandPalette', () => {
     await actType('budget')
     // the recent match, then the natural-language fallback that never leaves a
     // non-empty query unanswered
-    expect(rowTitles()).toEqual(['budget-2026.xlsx', 'Ask AI: budget'])
+    expect(rowTitles()).toEqual(['budget-2026.xlsx', 'Ask AI Butler: budget'])
     // the folder rides on the row as its detail line
     expect(rows()[0]!.querySelector('.cmd-row-detail')?.textContent).toBe('C:\\Docs')
   })
@@ -421,8 +423,8 @@ describe('CommandPalette', () => {
       ),
     )
     await render()
-    // 8 create actions + 3 recents = 11 rows, the first is active
-    expect(rows()).toHaveLength(11)
+    // 10 create actions + 3 recents = 13 rows, the first is active
+    expect(rows()).toHaveLength(13)
     expect(activeRow()?.textContent).toContain('New document')
     // up from the first wraps to the last row (the third recent)
     await press('ArrowUp')
@@ -445,11 +447,11 @@ describe('CommandPalette', () => {
     await actType('zzz-no-match')
     // no empty state anymore: the fallback row is the one row that always answers
     expect(rows()).toHaveLength(1)
-    expect(rowTitles()).toEqual(['Ask AI: zzz-no-match'])
+    expect(rowTitles()).toEqual(['Ask AI Butler: zzz-no-match'])
     expect(host.querySelector('.cmd-empty')).toBeFalsy()
     // arrow keys cycle the single row and Enter hands the query to the host
     await press('ArrowDown')
-    expect(activeRow()?.textContent).toContain('Ask AI')
+    expect(activeRow()?.textContent).toContain('Ask AI Butler')
     await press('Enter')
     expect(askedQueries).toEqual(['zzz-no-match'])
     expect(closed).toBe(1)
@@ -470,10 +472,10 @@ describe('CommandPalette', () => {
     await render()
     await actType('outline')
     expect(host.textContent).toContain('Skills & commands')
-    expect(rowTitles()).toEqual(['brief-outline', 'Ask AI: outline'])
+    expect(rowTitles()).toEqual(['brief-outline', 'Ask AI Butler: outline'])
     // a plugin's components surface as plugin:name entries, searched by name
     await actType('deck-tools:deploy')
-    expect(rowTitles()).toEqual(['deck-tools:deploy', 'Ask AI: deck-tools:deploy'])
+    expect(rowTitles()).toEqual(['deck-tools:deploy', 'Ask AI Butler: deck-tools:deploy'])
     expect(rows()[0]!.querySelector('.cmd-row-detail')?.textContent).toBe('Helpers for decks')
   })
 
@@ -540,7 +542,7 @@ describe('CommandPalette', () => {
     mountApi([], [], [plugin({ enabled: true }), plugin({ name: 'off-one', enabled: false })])
     await render()
     await actType('deck-tools')
-    expect(rowTitles()).toEqual(['deck-tools', 'Ask AI: deck-tools'])
+    expect(rowTitles()).toEqual(['deck-tools', 'Ask AI Butler: deck-tools'])
     expect(rows()[0]!.querySelector('.cmd-chip')?.textContent).toBe('Disable')
     await press('Enter')
     expect(pluginToggles).toEqual([['deck-tools', false]])
@@ -558,7 +560,7 @@ describe('CommandPalette', () => {
     await render()
     expect(activeRow()?.textContent).toContain('New document')
     await act(async () => {
-      rows()[9]!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      rows()[11]!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
       await Promise.resolve()
     })
     expect(activeRow()?.textContent).toContain('b.docx')
@@ -578,9 +580,9 @@ describe('CommandPalette', () => {
     mountApi([recent({})])
     await render()
     await actType('zzz-no-match')
-    expect(rowTitles()).toEqual(['Ask AI: zzz-no-match'])
+    expect(rowTitles()).toEqual(['Ask AI Butler: zzz-no-match'])
     expect(rows()[0]!.querySelector('.cmd-row-detail')?.textContent).toBe(
-      'Send this question to the Ask AI panel',
+      'Route directly to AI Butler (prefix with > )',
     )
   })
 
@@ -771,10 +773,15 @@ describe('defaultPaletteProviders', () => {
   it('registers every source in a stable priority order', () => {
     const providers = defaultPaletteProviders()
     expect(providers.map((p) => p.id)).toEqual([
+      'butler',
       'create',
       'tabs',
+      'starred',
       'recent',
+      'todos',
       'files',
+      'kb',
+      'workflows',
       'skills',
       'commands',
       'settings',
@@ -801,10 +808,10 @@ describe('defaultPaletteProviders', () => {
     )
     const rows = mergePaletteRows(parts)
     expect(rows.map((r) => r.group)).toEqual([
-      ...Array(8).fill('create'),
+      ...Array(10).fill('create'),
       ...Array.from({ length: 5 }, () => 'recent'),
     ])
-    expect(rows[8]!.title).toBe('file-0.docx')
+    expect(rows[10]!.title).toBe('file-0.docx')
   })
 })
 
@@ -816,7 +823,7 @@ describe('createAskAiProvider', () => {
     const rows = provider.getRows('  summarize Q3  ', ctx()) as PaletteRow[]
     expect(rows).toHaveLength(1)
     expect(rows[0]!.group).toBe('ask')
-    expect(rows[0]!.title).toBe('Ask AI: summarize Q3')
+    expect(rows[0]!.title).toBe('Ask AI Butler: summarize Q3')
   })
 
   it('runs by handing the trimmed query to the host', () => {
@@ -1495,8 +1502,8 @@ describe('CommandPalette + FilesProvider (mounted)', () => {
     )
     await actType('quarterly')
     await flushSearch()
-    // one row for the path, under Files; the Ask AI fallback trails
-    expect(rowTitles()).toEqual(['quarterly.docx', 'Ask AI: quarterly'])
+    // one row for the path, under Files; the Ask AI Butler fallback trails
+    expect(rowTitles()).toEqual(['quarterly.docx', 'Ask AI Butler: quarterly'])
     const groupLabels = [...host.querySelectorAll('.cmd-group-title')].map((el) => el.textContent)
     expect(groupLabels).toEqual(['Files', 'Ask AI'])
   })
@@ -1506,7 +1513,7 @@ describe('CommandPalette + FilesProvider (mounted)', () => {
     await render(providersWithFiles(() => Promise.reject(new Error('index busy'))))
     await actType('quarterly')
     await flushSearch()
-    expect(rowTitles()).toEqual(['quarterly.docx', 'Ask AI: quarterly'])
+    expect(rowTitles()).toEqual(['quarterly.docx', 'Ask AI Butler: quarterly'])
   })
 
   it('re-renders the file rows in the judged order when the decision model answers', async () => {
@@ -1643,7 +1650,7 @@ describe('the file scope (Ctrl/Cmd+P quick open, issue #56 P0 #3)', () => {
       defaultPaletteProviders()
         .filter((p) => p.fileQuickOpen)
         .map((p) => p.id),
-    ).toEqual(['tabs', 'recent', 'files', 'ask'])
+    ).toEqual(['butler', 'tabs', 'starred', 'recent', 'files', 'ask'])
   })
 
   it('a files mount keeps the marked providers and stands the command sources down', async () => {
