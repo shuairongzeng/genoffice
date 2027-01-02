@@ -55,7 +55,7 @@ describe('Word truths adversarial edge cases & round-trip idempotency', () => {
       const raw = new Uint8Array(readFileSync(resolve(TRUTHS_DIR, id, 'probe.docx')))
       const parsed1 = await parseDocx(raw)
       const saveBlocks = parsed1.blocks
-        .filter((b) => !b.hidden)
+        .filter((b): b is typeof b & { docxIndex: number } => !b.hidden && b.docxIndex !== null)
         .map((b) => ({ kind: 'original' as const, docxIndex: b.docxIndex }))
       const saved = await saveDocx(parsed1, saveBlocks)
       const parsed2 = await parseDocx(saved)
