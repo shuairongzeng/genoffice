@@ -587,7 +587,10 @@ function scoreKeyword(haystack: string, keyword: string): number {
     return kw.length >= 3 ? 28 : 20
   }
   const wordBoundary = new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(kw)}(?:$|[^a-z0-9])`, 'i')
-  return wordBoundary.test(haystack) ? 26 : 14
+  if (wordBoundary.test(haystack)) return 26
+  // Short ASCII acronyms/tokens (e.g. "sla", "nda", "bid") must never match mid-word (e.g. "translate").
+  if (/^[a-z0-9._-]+$/i.test(kw) && kw.length <= 4) return 0
+  return 14
 }
 
 /**
@@ -626,12 +629,16 @@ export function rankPlaybooksForTask(
             .filter((t) => t.length >= 4 && haystack.includes(t)).length * 8
 
     const roleMatched = Boolean(query.role && query.role !== 'general' && pb.role === query.role)
-    const roleScore = roleMatched ? 18 : 0
+    const roleScore = roleMatched ? 12 : 0
+
+    // Role alone boosts/breaks ties; it must never hijack an unrelated task brief.
+    if (keywordScore <= 0 && nameMatchScore <= 0) continue
 
     const rawSignal = Math.min(KEYWORD_SCORE_CAP, keywordScore) + nameMatchScore + roleScore
-    if (rawSignal <= 0) continue
-
-    const priorityBoost = Math.round(((pb.priority - 50) * 0.25) * 10) / 10
+    const safePriority = Number.isFinite(pb.priority)
+      ? Math.max(1, Math.min(100, pb.priority))
+      : BUTLER_PLAYBOOK_DEFAULT_PRIORITY
+    const priorityBoost = Math.round((safePriority - 50) * 0.25 * 10) / 10
     const totalScore = Math.max(0, Math.round((rawSignal + priorityBoost) * 10) / 10)
     if (totalScore < BUTLER_PLAYBOOK_MIN_MATCH_SCORE) continue
 

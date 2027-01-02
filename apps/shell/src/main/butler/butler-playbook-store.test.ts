@@ -293,6 +293,37 @@ describe('Butler specialist playbooks store & security invariants', () => {
     expect(ranked[0]?.playbook.id).toBe('pb-precise')
   })
 
+  it('prevents role-only hijacking and guards against NaN priority or limit values', () => {
+    const unrelatedDocs = matchPlaybookForTask(BUILTIN_BUTLER_PLAYBOOKS, {
+      brief: 'Translate this product brochure to French',
+      role: 'docs',
+    })
+    expect(unrelatedDocs).toBeNull()
+
+    const shortAcronymFalsePositive = matchPlaybookForTask(BUILTIN_BUTLER_PLAYBOOKS, {
+      brief: 'Expand calendar mandate and forbid sloppy standards',
+    })
+    expect(shortAcronymFalsePositive).toBeNull()
+
+    const emptyBrief = matchPlaybookForTask(BUILTIN_BUTLER_PLAYBOOKS, {
+      brief: '   ',
+      role: 'docs',
+    })
+    expect(emptyBrief).toBeNull()
+
+    const nanPlaybook = {
+      ...BUILTIN_BUTLER_PLAYBOOKS[0],
+      priority: Number.NaN,
+    }
+    const hits = rankPlaybooksForTask([nanPlaybook], {
+      brief: 'Review vendor quote pricing',
+      role: 'sheets',
+      limit: Number.NaN,
+    })
+    expect(hits.length).toBe(1)
+    expect(Number.isFinite(hits[0].score)).toBe(true)
+  })
+
   it('supports idempotent double-save, double-import, and safe built-in delete/revert protection', async () => {
     const filePath = makeTempFile()
 
@@ -413,6 +444,7 @@ describe('Butler specialist playbooks store & security invariants', () => {
   it('injects sandboxed playbook guidance into worker extension while preserving worker tool isolation', () => {
     const registered: string[] = []
     let beforeStart: ((event: { systemPrompt: string }) => { systemPrompt: string } | undefined) | null = null
+    const getBeforeStart = (): ((event: { systemPrompt: string }) => { systemPrompt: string } | undefined) | null => beforeStart
     const pi = {
       registerTool(tool: { name: string }) {
         registered.push(tool.name)
@@ -433,7 +465,9 @@ describe('Butler specialist playbooks store & security invariants', () => {
     )(pi)
 
     expect(registered).toEqual(['butler_worker_request_decision'])
-    const result = beforeStart?.({ systemPrompt: 'BASE' })
+    const handler = getBeforeStart()
+    expect(handler).not.toBeNull()
+    const result = handler!({ systemPrompt: 'BASE' })
     expect(result?.systemPrompt).toContain('<specialist_playbook id="builtin-quote-reviewer"')
     expect(result?.systemPrompt).toContain('Default workspace hint: Procurement/Q1')
   })

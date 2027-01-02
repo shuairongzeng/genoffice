@@ -581,6 +581,11 @@ export function ButlerPlaybookModal({
                 {s.dirtyBanner}
               </div>
             )}
+            {injectionSignals.length > 0 && (
+              <div className="bpb-banner is-warn" data-testid="bpb-injection-warn">
+                {s.injectionWarn} ({injectionSignals.join(', ')})
+              </div>
+            )}
 
             {importOpen && (
               <section className="bpb-import-box" data-testid="bpb-import-box">
@@ -797,12 +802,6 @@ export function ButlerPlaybookModal({
                     onChange={(e) => setDraft({ ...draft, systemPrompt: e.target.value })}
                   />
                 </label>
-
-                {injectionSignals.length > 0 && (
-                  <div className="bpb-banner is-warn" data-testid="bpb-injection-warn">
-                    {s.injectionWarn} ({injectionSignals.join(', ')})
-                  </div>
-                )}
 
                 <label className="bpb-hint">
                   <input
