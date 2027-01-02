@@ -325,6 +325,9 @@ import type { PendingAskQuery } from '../shared/ask-forward'
 import { SplitScrollSyncController } from './split-scroll-sync'
 import { createDocumentTextExtractor } from './compare/document-text-extractor'
 import { registerCompareIpc } from './compare/compare-ipc'
+import { LIVE_LINK_CHANNELS } from '../shared/live-link-api'
+import { LiveLinkService, createGrantBasedPathPolicy } from './live-link-service'
+import { registerLiveLinkIpc, toLiveLinkChangedEvent } from './live-link-ipc'
 import { TERMINAL_CHANNELS } from '../shared/terminal-api'
 import { TerminalPersistence } from './terminal/terminal-persistence'
 import { TerminalSessionManager } from './terminal/terminal-session-manager'
@@ -9167,6 +9170,22 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
     },
     hideHud: () => hudWindow.hide(),
     resizeHud: (height) => hudWindow.setHeight(height),
+  })
+  const liveLinkService = new LiveLinkService({
+    storePath: join(app.getPath('userData'), 'live-links.json'),
+    pathPolicy: createGrantBasedPathPolicy(sharedPathGrants()),
+    onManifestChanged: (manifest) => {
+      const event = toLiveLinkChangedEvent(manifest)
+      sendToShellRenderer(LIVE_LINK_CHANNELS.changed, event)
+    },
+  })
+  registerLiveLinkIpc({
+    service: liveLinkService,
+    resolveDocumentPath: (documentKey) => {
+      const tabs = tabManager?.list() ?? []
+      const match = tabs.find((tab) => tab.filePath === documentKey || tab.id === documentKey)
+      return match?.filePath
+    },
   })
   setProjectChatLifecycleHooks({
     onDeleteChat: ({ projectId, chatId }) => {

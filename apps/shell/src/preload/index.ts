@@ -143,6 +143,17 @@ import { normalizePiAgentPrefs, type PiAgentPrefs } from '../shared/pi-agent-pre
 import { INTEGRATIONS_CHANNELS } from '../shared/integrations-api'
 import { SPLIT_CHANNELS, type SplitPaneSide, type SplitState } from '../shared/split-api'
 import {
+  LIVE_LINK_CHANNELS,
+  type LiveLinkChangedEvent,
+  type LiveLinkCheckAllResult,
+  type LiveLinkHostKind,
+  type LiveLinkListResult,
+  type LiveLinkRefreshAllResult,
+  type LiveLinkRefreshOneResult,
+  type LiveLinkRegisterRequest,
+  type LiveLinkRegisterResult,
+} from '../shared/live-link-api'
+import {
   COMPARE_CHANNELS,
   type CompareAskAiPayload,
   type CompareOpenOptions,
@@ -2475,6 +2486,68 @@ const tabsApi: TabsApi = {
 }
 
 contextBridge.exposeInMainWorld('aiOfficeTabs', tabsApi)
+
+const liveLinksApi = {
+  async list(documentKey: string, hostKind?: LiveLinkHostKind): Promise<LiveLinkListResult> {
+    return (await ipcRenderer.invoke(
+      LIVE_LINK_CHANNELS.list,
+      documentKey,
+      hostKind,
+    )) as LiveLinkListResult
+  },
+  async register(req: LiveLinkRegisterRequest): Promise<LiveLinkRegisterResult> {
+    return (await ipcRenderer.invoke(
+      LIVE_LINK_CHANNELS.register,
+      req,
+    )) as LiveLinkRegisterResult
+  },
+  async remove(documentKey: string, linkId: string): Promise<LiveLinkListResult> {
+    return (await ipcRenderer.invoke(
+      LIVE_LINK_CHANNELS.remove,
+      documentKey,
+      linkId,
+    )) as LiveLinkListResult
+  },
+  async pickSource(): Promise<string | null> {
+    const result: unknown = await ipcRenderer.invoke(LIVE_LINK_CHANNELS.pickSource)
+    return typeof result === 'string' ? result : null
+  },
+  async checkAll(documentKey: string): Promise<LiveLinkCheckAllResult> {
+    return (await ipcRenderer.invoke(
+      LIVE_LINK_CHANNELS.checkAll,
+      documentKey,
+    )) as LiveLinkCheckAllResult
+  },
+  async refreshOne(documentKey: string, linkId: string): Promise<LiveLinkRefreshOneResult> {
+    return (await ipcRenderer.invoke(
+      LIVE_LINK_CHANNELS.refreshOne,
+      documentKey,
+      linkId,
+    )) as LiveLinkRefreshOneResult
+  },
+  async refreshAll(documentKey: string): Promise<LiveLinkRefreshAllResult> {
+    return (await ipcRenderer.invoke(
+      LIVE_LINK_CHANNELS.refreshAll,
+      documentKey,
+    )) as LiveLinkRefreshAllResult
+  },
+  async cancel(documentKey: string): Promise<{ cancelled: boolean }> {
+    return (await ipcRenderer.invoke(LIVE_LINK_CHANNELS.cancel, documentKey)) as {
+      cancelled: boolean
+    }
+  },
+  onChanged(handler: (event: LiveLinkChangedEvent) => void): () => void {
+    const listener = (_event: IpcRendererEvent, payload: unknown) => {
+      if (payload && typeof payload === 'object') {
+        handler(payload as LiveLinkChangedEvent)
+      }
+    }
+    ipcRenderer.on(LIVE_LINK_CHANNELS.changed, listener)
+    return () => ipcRenderer.removeListener(LIVE_LINK_CHANNELS.changed, listener)
+  },
+}
+
+contextBridge.exposeInMainWorld('aiOfficeLiveLinks', liveLinksApi)
 
 // open documents dragged from the OS anywhere over Home or the tab strip
 installDropOpenBridge()
