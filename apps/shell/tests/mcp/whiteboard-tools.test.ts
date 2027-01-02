@@ -96,11 +96,19 @@ describe('whiteboard-tools MCP suite', () => {
     const outline = (await byName.get('whiteboard_outline')!.handler({
       boardId: 'arch-01',
       page: 1,
-    })) as { objects: Array<{ text?: string; from?: string; to?: string }>; pages: unknown[] }
+    })) as {
+      objects: Array<{ text?: string; from?: string; to?: string }>
+      connectors: Array<{ id: string; from?: string; to?: string; label?: string }>
+      pages: unknown[]
+    }
     expect(outline.pages).toHaveLength(2)
     expect(outline.objects.length).toBe(5)
     expect(outline.objects.some((o) => o.text === 'AI Butler v2')).toBe(true)
     expect(outline.objects.filter((o) => o.from && o.to)).toHaveLength(2)
+    expect(outline.connectors).toHaveLength(2)
+    expect(outline.connectors.map((c) => c.label)).toEqual(
+      expect.arrayContaining(['validate', 'allow']),
+    )
 
     const svgOut = (await byName.get('whiteboard_export')!.handler({
       boardId: 'arch-01',
@@ -205,6 +213,9 @@ describe('whiteboard-tools MCP suite', () => {
       join(outside, 'escape.svg'),
       'bad.svg:stream',
       'bad\u0000.svg',
+      'CON.svg',
+      'NUL.svg',
+      'COM1.svg',
       'wrong.html',
       'wrong.exe',
     ]) {
@@ -287,6 +298,18 @@ describe('whiteboard-tools MCP suite', () => {
       boardId: 'abort-wb',
       ops: [{ op: 'add', shape: 'note', x: 10, y: 10, text: 'Keep me', id: 'keep' }],
     })
+
+    // Pre-aborted create with path rolls back in-memory registration cleanly
+    const createAbort = new AbortController()
+    createAbort.abort()
+    await expect(
+      byName.get('whiteboard_create')!.handler(
+        { title: 'Rolled Back', boardId: 'rollback-wb', path: 'rollback.board', requestId: 'req-rb' },
+        { signal: createAbort.signal },
+      ),
+    ).rejects.toThrow(/aborted/i)
+    expect(store.get('rollback-wb')).toBeUndefined()
+    expect(existsSync(join(dir, 'rollback.board'))).toBe(false)
 
     // Pre-aborted apply_ops must not mutate board
     const preAbort = new AbortController()

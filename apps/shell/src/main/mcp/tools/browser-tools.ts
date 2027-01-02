@@ -48,6 +48,7 @@ const MAX_FETCH_TIMEOUT_MS = 30_000
 const MAX_IDEMPOTENCY_KEYS = 300
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const BLOCKED_HOST_SUFFIXES = ['.localhost', '.local', '.internal'] as const
+const WIN_RESERVED_NAME_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i
 const ALLOWED_CONTENT_TYPES = [
   'text/html',
   'application/xhtml+xml',
@@ -264,6 +265,10 @@ export function parseSafeHttpUrl(raw: unknown): URL {
   if (parsed.username !== '' || parsed.password !== '') {
     throw new Error('url must not contain embedded credentials')
   }
+  // Reject IPv6 zone identifiers (e.g. [fe80::1%25eth0]) which bypass isIP literal checks.
+  if (parsed.hostname.startsWith('[') && parsed.hostname.includes('%')) {
+    throw new Error('url must not contain IPv6 zone identifiers')
+  }
   const host = normalizeHostname(parsed.hostname)
   if (!host) throw new Error('url must contain a valid hostname')
   if (host === 'localhost' || BLOCKED_HOST_SUFFIXES.some((s) => host.endsWith(s))) {
@@ -423,6 +428,10 @@ export function resolveSafeScreenshotPath(opts: {
     const colonCheck = process.platform === 'win32' ? raw.replace(/^[A-Za-z]:/, '') : raw
     if (colonCheck.includes(':')) throw new Error('path must not contain alternate data stream syntax')
     if (raw.split(/[/\\]+/).includes('..')) throw new Error('path traversal ("..") is not allowed')
+    const baseName = raw.split(/[/\\]+/).pop() ?? ''
+    if (WIN_RESERVED_NAME_RE.test(baseName)) {
+      throw new Error(`path uses reserved Windows device name "${baseName}"`)
+    }
   }
 
   const hostStem = opts.url.hostname.replace(/[^A-Za-z0-9.-]/g, '_').slice(0, 48) || 'page'
@@ -523,14 +532,26 @@ function decodeEntities(input: string): string {
     })
 }
 
+function safeSlice(value: string, maxChars: number): string {
+  if (value.length <= maxChars) return value
+  let end = maxChars
+  const last = value.charCodeAt(end - 1)
+  // Avoid cutting right between a high surrogate and its low surrogate pair.
+  if (last >= 0xd800 && last <= 0xdbff) end -= 1
+  return value.slice(0, end)
+}
+
 function stripDangerousBlocks(html: string): string {
   let clean = html.replace(/<!--[\s\S]*?-->/g, ' ')
-  // Remove active or embedded elements completely, including inner payloads.
-  for (const tag of ['script', 'style', 'noscript', 'template', 'iframe', 'object', 'embed', 'svg', 'math']) {
-    const re = new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}>`, 'gi')
-    clean = clean.replace(re, ' ')
-    // Also drop self-closing or unclosed opening tags.
-    clean = clean.replace(new RegExp(`<${tag}\\b[^>]*\\/?>`, 'gi'), ' ')
+  // Iterate to a fixed point (bounded) to defeat nested tag reconstruction like <scr<script></script>ipt>.
+  for (let pass = 0; pass < 4; pass += 1) {
+    const before = clean
+    for (const tag of ['script', 'style', 'noscript', 'template', 'iframe', 'object', 'embed', 'svg', 'math']) {
+      const re = new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}>`, 'gi')
+      clean = clean.replace(re, ' ')
+      clean = clean.replace(new RegExp(`<${tag}\\b[^>]*\\/?>`, 'gi'), ' ')
+    }
+    if (clean === before) break
   }
   return clean
 }
@@ -651,7 +672,7 @@ export function extractSanitizedWebContent(
     )
     return {
       title: '',
-      text: clean.slice(0, cap),
+      text: safeSlice(clean, cap),
       headings: [],
       tables: [],
       links: [],
@@ -671,7 +692,7 @@ export function extractSanitizedWebContent(
   const fullText = cleanText(blockSeparated)
   return {
     title,
-    text: fullText.slice(0, cap),
+    text: safeSlice(fullText, cap),
     headings,
     tables,
     links,
@@ -824,7 +845,7 @@ export function createBrowserTools(deps: BrowserToolsDeps): McpToolDefinition[] 
             finalUrl: page.finalUrl,
             status: page.status,
             title: page.extracted.title,
-            text: page.extracted.text.slice(0, maxChars),
+            text: safeSlice(page.extracted.text, maxChars),
             headings: page.extracted.headings,
             ...(args.includeTables === false ? {} : { tables: page.extracted.tables }),
             ...(args.includeLinks === false ? {} : { links: page.extracted.links }),

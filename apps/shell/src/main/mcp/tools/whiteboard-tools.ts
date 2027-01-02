@@ -64,6 +64,8 @@ export const MAX_WB_OUTLINE_TEXT = 24_000
 const MAX_IDEMPOTENCY_KEYS = 500
 
 const SAFE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/
+const WIN_RESERVED_NAME_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i
+const OUTLINE_PATH_RE = /^[MLCZ0-9 .-]+$/
 const DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/
 const VALID_COLOR_RE = /^#[0-9a-f]{6}$/i
 const DEFAULT_INK = '#253247'
@@ -109,6 +111,7 @@ export interface WhiteboardStore {
     requestId?: string
   }): { record: StoredBoard; deduplicated: boolean }
   get(boardId: string): StoredBoard | undefined
+  remove(boardId: string, requestId?: string): void
   list(): StoredBoard[]
   withLock<T>(boardId: string, signal: AbortSignal | undefined, fn: () => Promise<T>): Promise<T>
   hasActiveLock(boardId: string): boolean
@@ -185,6 +188,15 @@ export function createWhiteboardStore(): WhiteboardStore {
       return { record, deduplicated: false }
     },
     get: (boardId) => boards.get(boardId),
+    remove(boardId, requestId) {
+      boards.delete(boardId)
+      if (requestId && createRequests.get(requestId) === boardId) {
+        createRequests.delete(requestId)
+      }
+      for (const [reqKey, id] of createRequests) {
+        if (id === boardId) createRequests.delete(reqKey)
+      }
+    },
     list: () => [...boards.values()],
     hasActiveLock: (boardId) => (activeLockCount.get(boardId) ?? 0) > 0,
     async withLock<T>(boardId: string, signal: AbortSignal | undefined, fn: () => Promise<T>): Promise<T> {
@@ -300,6 +312,10 @@ export function resolveSafeWhiteboardPath(opts: {
     // Reject explicit parent-directory traversal segments before resolution.
     if (raw.split(/[/\\]+/).includes('..')) {
       throw new Error('path traversal ("..") is not allowed')
+    }
+    const baseName = raw.split(/[/\\]+/).pop() ?? ''
+    if (WIN_RESERVED_NAME_RE.test(baseName)) {
+      throw new Error(`path uses reserved Windows device name "${baseName}"`)
     }
   }
 
@@ -464,7 +480,19 @@ function renderArrowShape(arrow: ArrowShape, defs: Map<string, string>): string 
             ? `<polygon points="1,5 5,1 9,5 5,9" fill="${mark === 'hollowDiamond' ? '#ffffff' : color}" stroke="${color}" stroke-width="1"/>`
             : mark === 'triangle' || mark === 'hollowTriangle'
               ? `<polygon points="0,1 10,5 0,9" fill="${mark === 'hollowTriangle' ? '#ffffff' : color}" stroke="${color}" stroke-width="1"/>`
-              : `<polyline points="1,1 9,5 1,9" fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`
+              : mark === 'one'
+                ? `<line x1="7" y1="1" x2="7" y2="9" stroke="${color}" stroke-width="1.5"/>`
+                : mark === 'onlyOne'
+                  ? `<line x1="5" y1="1" x2="5" y2="9" stroke="${color}" stroke-width="1.4"/><line x1="8" y1="1" x2="8" y2="9" stroke="${color}" stroke-width="1.4"/>`
+                  : mark === 'many'
+                    ? `<polyline points="9,1 3,5 9,9" fill="none" stroke="${color}" stroke-width="1.4"/>`
+                    : mark === 'zeroOrOne'
+                      ? `<circle cx="3" cy="5" r="2.2" fill="#ffffff" stroke="${color}" stroke-width="1.3"/><line x1="8" y1="1" x2="8" y2="9" stroke="${color}" stroke-width="1.4"/>`
+                      : mark === 'oneOrMany'
+                        ? `<line x1="3" y1="1" x2="3" y2="9" stroke="${color}" stroke-width="1.4"/><polyline points="9,1 4,5 9,9" fill="none" stroke="${color}" stroke-width="1.4"/>`
+                        : mark === 'zeroOrMany'
+                          ? `<circle cx="2.5" cy="5" r="2" fill="#ffffff" stroke="${color}" stroke-width="1.3"/><polyline points="9,1 4.5,5 9,9" fill="none" stroke="${color}" stroke-width="1.4"/>`
+                          : `<polyline points="1,1 9,5 1,9" fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`
       defs.set(
         id,
         `<marker id="${id}" markerWidth="10" markerHeight="10" refX="${side === 'end' ? '9' : '1'}" refY="5" orient="auto-start-reverse" markerUnits="strokeWidth">${shape}</marker>`,
@@ -546,6 +574,16 @@ function renderShape(shape: Shape, defs: Map<string, string>): string {
     parts.push(`<rect x="${num(x)}" y="${num(y)}" width="${num(hw)}" height="${num(hh)}" fill="${fill}" stroke="${stroke}" stroke-width="1"/>`)
   } else if (shape.type === 'text') {
     // text-only box has no outline
+  } else if (shape.type === 'rectangle' && shape.outline && shape.outline.length > 0) {
+    parts.push(`<g transform="translate(${num(x)} ${num(y)}) scale(${num(w)} ${num(h)})">`)
+    for (const part of shape.outline) {
+      if (!OUTLINE_PATH_RE.test(part.d)) continue
+      const pf = part.fill === undefined ? fill : part.fill === 'none' ? 'none' : safeColor(part.fill, fill)
+      const ps = part.stroke === undefined ? stroke : part.stroke === 'none' ? 'none' : safeColor(part.stroke, stroke)
+      const po = part.opacity !== undefined ? ` fill-opacity="${num(part.opacity)}"` : fillOpacity
+      parts.push(`<path d="${part.d}" fill="${pf}"${po} stroke="${ps}" stroke-width="${num(Number(strokeWidth) / Math.max(1, Math.min(w, h)))}"/>`)
+    }
+    parts.push('</g>')
   } else if (layout.glyph) {
     const mark = glyphBox(w, h)
     parts.push(`<g transform="translate(${num(x + mark.x)} ${num(y + mark.y)}) scale(${num(mark.scale)})">`)
@@ -702,10 +740,16 @@ export function createWhiteboardTools(deps: WhiteboardToolsDeps): McpToolDefinit
 
         const { record, deduplicated } = store.create({ boardId, title, filePath, requestId })
         if (!deduplicated && filePath) {
-          await store.withLock(record.boardId, extra?.signal, async () => {
-            const bytes = Buffer.from(encodeBoard(record.board), 'utf8')
-            writeFileAtomicSafe(filePath, bytes, extra?.signal)
-          })
+          try {
+            await store.withLock(record.boardId, extra?.signal, async () => {
+              const bytes = Buffer.from(encodeBoard(record.board), 'utf8')
+              writeFileAtomicSafe(filePath, bytes, extra?.signal)
+            })
+          } catch (error) {
+            // Roll back the in-memory entry when initial file persistence fails or aborts.
+            store.remove(record.boardId, requestId)
+            throw error
+          }
         }
         return {
           boardId: record.boardId,
@@ -827,6 +871,15 @@ export function createWhiteboardTools(deps: WhiteboardToolsDeps): McpToolDefinit
             ? Math.min(MAX_WB_OUTLINE_TEXT, Math.max(0, Math.floor(args.maxText)))
             : 12_000
         const objects = describeBoard(page, { maxObjects, maxText })
+        const connectors = page.shapes
+          .filter((s): s is ArrowShape => s.type === 'arrow' && (Boolean(s.from) || Boolean(s.to)))
+          .slice(0, maxObjects)
+          .map((arrow) => ({
+            id: arrow.id,
+            ...(arrow.from ? { from: arrow.from } : {}),
+            ...(arrow.to ? { to: arrow.to } : {}),
+            ...(arrow.label?.trim() ? { label: arrow.label.trim().slice(0, 200) } : {}),
+          }))
         return {
           boardId: record.boardId,
           title: record.board.title,
@@ -834,6 +887,7 @@ export function createWhiteboardTools(deps: WhiteboardToolsDeps): McpToolDefinit
           page: pageSummary(record, page),
           pages: record.board.pages.map((p) => pageSummary(record, p)),
           objects,
+          connectors,
           truncated: page.shapes.length > objects.length,
         }
       },

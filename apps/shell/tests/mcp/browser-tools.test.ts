@@ -187,6 +187,7 @@ describe('browser-tools MCP suite', () => {
       'http://169.254.169.254/latest/meta-data/',
       'http://[::1]/admin',
       'http://[::ffff:127.0.0.1]/admin',
+      'http://[fe80::1%25eth0]/admin',
       'http://2130706433/admin',
       'http://0x7f000001/admin',
       'https://admin:supersecret@example.com/private',
@@ -239,6 +240,8 @@ describe('browser-tools MCP suite', () => {
       join(outside, 'escape.png'),
       'shot.png:stream',
       'shot\u0000.png',
+      'CON.png',
+      'LPT1.png',
       'shot.jpg',
     ]) {
       await expect(
@@ -270,11 +273,19 @@ describe('browser-tools MCP suite', () => {
       ).rejects.toThrow(/escapes/i)
     }
 
-    // Oversized text extraction truncates cleanly
+    // Oversized text extraction truncates cleanly without splitting surrogate pairs
     const huge = `<p>${'W'.repeat(100_000)}</p>`
     const extracted = extractSanitizedWebContent(huge, 'https://example.com/', 'text/html', 2000)
     expect(extracted.truncated).toBe(true)
     expect(extracted.text.length).toBeLessThanOrEqual(2000)
+
+    // Nested tag reconstruction and entity-encoded javascript: href are stripped
+    const bypassHtml =
+      '<div><scr<script></script>ipt>alert(42)</script>Safe<a href="java&#x09;script:alert(1)">X</a></div>'
+    const bypassExtracted = extractSanitizedWebContent(bypassHtml, 'https://example.com/')
+    expect(bypassExtracted.text).not.toContain('alert(42)')
+    expect(bypassExtracted.text).toContain('Safe')
+    expect(bypassExtracted.links).toEqual([])
   })
 
   it('T3: handles mid-flight AbortSignal cancellation with lock cleanup and recovery', async () => {
