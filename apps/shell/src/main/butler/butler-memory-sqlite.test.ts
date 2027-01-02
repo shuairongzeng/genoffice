@@ -798,7 +798,7 @@ describe('butler-memory-sqlite benchmarks (100 / 1,000 / 5,000)', () => {
         store.upsertEntries(dataset, { deduplicate: false, detectPreferenceConflicts: false })
         const buildMs = performance.now() - tBuild0
 
-        const allLegacy: ButlerMemoryEntry[] = store.readAll()
+        const allLegacy: readonly ButlerMemoryEntry[] = store.readAll()
         const iterations = 40
         const ftsLat: number[] = []
         const legLat: number[] = []
