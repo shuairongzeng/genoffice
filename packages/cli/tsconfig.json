@@ -13,6 +13,7 @@
       "@genoffice/pdf2docx": ["../pdf2docx/src/index.ts"],
       "@genoffice/pptx-ops": ["../pptx-ops/src/index.ts"],
       "@genoffice/pptx-render": ["../pptx-render/src/index.ts"],
+      "@genoffice/pipelines": ["../pipelines/src/index.ts"],
       "@genoffice/pipelines/slides": ["../pipelines/src/slides/index.ts"],
       "@genoffice/pptx-ops/op-docs": ["../pptx-ops/src/op-docs.ts"],
       "@genoffice/pptx-ops/font-size": ["../pptx-ops/src/font-size.ts"],

@@ -14,12 +14,21 @@ export default defineConfig({
         '../pptx-engine/src/background-promote.ts',
       ),
       '@genoffice/pptx-engine/custgeom': resolve(here, '../pptx-engine/src/custgeom.ts'),
+      '@genoffice/pptx-engine/chart-workbook': resolve(
+        here,
+        '../pptx-engine/src/chart-workbook.ts',
+      ),
+      '@genoffice/pptx-engine/dgm-hier': resolve(here, '../pptx-engine/src/dgm-hier.ts'),
       '@genoffice/pptx-engine': resolve(here, '../pptx-engine/src/index.ts'),
+      '@genoffice/agent-core/redact-range': resolve(here, '../agent-core/src/redact-range.ts'),
+      '@genoffice/font-metrics': resolve(here, '../font-metrics/src/index.ts'),
       '@genoffice/pptx-render/preset-geometry': resolve(
         here,
         '../pptx-render/src/preset-geometry.ts',
       ),
       '@genoffice/pptx-render': resolve(here, '../pptx-render/src/index.ts'),
+      '@genoffice/docx-engine': resolve(here, '../docx-engine/src/index.ts'),
+      '@genoffice/pdf2docx': resolve(here, '../pdf2docx/src/index.ts'),
     },
   },
   test: {

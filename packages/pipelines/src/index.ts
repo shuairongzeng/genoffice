@@ -1,1 +1,7 @@
 export * as slides from './slides/index'
+export * from './io'
+export * from './whiteboard-common'
+export * from './whiteboard-to-slides'
+export * from './whiteboard-to-docx'
+export * from './markdown-to-slides'
+export * from './pdf-tables-to-xlsx'

@@ -5,6 +5,7 @@ import { flagBool, parseArgs } from './args'
 import { appendAudit } from './audit'
 import { capabilitiesCommand } from './commands/capabilities'
 import { convertCommand } from './commands/convert'
+import { convertPipelineCommand } from './commands/convert-pipeline'
 import { desktopCommand } from './commands/desktop'
 import { workflowCommand } from './commands/workflow'
 import { docsCommand } from './commands/docs'
@@ -56,6 +57,7 @@ export function defaultRegistry(): CommandRegistry {
   return new CommandRegistry()
     .register(infoCommand)
     .register(convertCommand)
+    .register(convertPipelineCommand)
     .register(createCommand)
     .register(slidesCommand)
     .register(sheetCommand)

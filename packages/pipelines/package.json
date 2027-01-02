@@ -4,11 +4,15 @@
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
-  "description": "Electron-free generation stages and agent guides shared by the apps' AI pipelines and the genoffice CLI (slides today; docs and html to follow)",
+  "description": "Electron-free generation stages and cross-modal document pipelines shared by the apps and the genoffice CLI",
   "exports": {
     ".": "./src/index.ts",
     "./slides": "./src/slides/index.ts",
-    "./slides/layout-audit": "./src/slides/layout-audit.ts"
+    "./slides/layout-audit": "./src/slides/layout-audit.ts",
+    "./whiteboard-to-slides": "./src/whiteboard-to-slides.ts",
+    "./whiteboard-to-docx": "./src/whiteboard-to-docx.ts",
+    "./markdown-to-slides": "./src/markdown-to-slides.ts",
+    "./pdf-tables-to-xlsx": "./src/pdf-tables-to-xlsx.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -16,8 +20,11 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@genoffice/docx-engine": "*",
+    "@genoffice/pdf2docx": "*",
     "@genoffice/pptx-engine": "*",
-    "@genoffice/pptx-render": "*"
+    "@genoffice/pptx-render": "*",
+    "jszip": "^3.10.1"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",
