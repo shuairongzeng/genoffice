@@ -77,7 +77,8 @@ export async function buildSearchIndex(doc: PDFDocumentProxy): Promise<SearchInd
   for (let n = 1; n <= doc.numPages; n++) {
     const page = await doc.getPage(n)
     const content = await page.getTextContent()
-    let text = ''
+    const chunks: string[] = []
+    let len = 0
     const items: IndexedItem[] = []
     for (const it of content.items as RawTextItem[]) {
       if (typeof it.str !== 'string') continue
@@ -91,8 +92,8 @@ export async function buildSearchIndex(doc: PDFDocumentProxy): Promise<SearchInd
           // participating in block grouping.
           const rot = Math.abs(it.transform[1] ?? 0) > h * 1e-3
           items.push({
-            start: text.length,
-            end: text.length + it.str.length,
+            start: len,
+            end: len + it.str.length,
             x: it.transform[4] ?? 0,
             y: it.transform[5] ?? 0,
             w: it.width ?? 0,
@@ -101,10 +102,15 @@ export async function buildSearchIndex(doc: PDFDocumentProxy): Promise<SearchInd
             ...(typeof it.fontName === 'string' ? { font: it.fontName } : {}),
           })
         }
-        text += it.str
+        chunks.push(it.str)
+        len += it.str.length
       }
-      if (it.hasEOL) text += '\n'
+      if (it.hasEOL) {
+        chunks.push('\n')
+        len += 1
+      }
     }
+    const text = chunks.join('')
     entries.push({ text, lower: foldCase(text), items })
   }
   return entries
@@ -134,15 +140,33 @@ export function createSearchIndexCache(): SearchIndexCache {
   }
 }
 
-/** PDF-space boxes covering chars [s, e) of a page, interpolated within each item by char ratio */
-export function rangeRects(
+/** Binary search for the first item with `end > s`.
+ *  `buildSearchIndex` appends items monotonically by `start`/`end`, so callers
+ *  resolve match geometry in O(log N + k) instead of scanning the entire page. */
+function firstItemEndingAfter(items: readonly IndexedItem[], s: number): number {
+  let lo = 0
+  let hi = items.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (items[mid]!.end <= s) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+function rangeRectsAndRotated(
   items: readonly IndexedItem[],
   s: number,
   e: number,
-): [number, number, number, number][] {
+): { rects: [number, number, number, number][]; rotated: boolean } {
   const rects: [number, number, number, number][] = []
-  for (const it of items) {
-    if (it.end <= s || it.start >= e) continue
+  let rotated = false
+  if (s >= e || items.length === 0) return { rects, rotated }
+  for (let i = firstItemEndingAfter(items, s); i < items.length; i++) {
+    const it = items[i]!
+    if (it.start >= e) break
+    if (it.end <= s) continue
+    if (it.rot) rotated = true
     const len = it.end - it.start
     const lo = (Math.max(s, it.start) - it.start) / len
     const hi = (Math.min(e, it.end) - it.start) / len
@@ -151,7 +175,16 @@ export function rangeRects(
     if (x2 - x1 < 0.01) continue
     rects.push([x1, it.y, x2, it.y + it.h])
   }
-  return rects
+  return { rects, rotated }
+}
+
+/** PDF-space boxes covering chars [s, e) of a page, interpolated within each item by char ratio */
+export function rangeRects(
+  items: readonly IndexedItem[],
+  s: number,
+  e: number,
+): [number, number, number, number][] {
+  return rangeRectsAndRotated(items, s, e).rects
 }
 
 /** Full-text search with optional case/word modifiers; rects linearly interpolated within items by char ratio (approximate; bounding box for rotated glyphs) */
@@ -208,9 +241,8 @@ export function findPatternsInIndex(
     const { text, items } = index[pageIndex]!
     for (const pattern of patterns) {
       for (const [s, e] of findPattern(pattern, text)) {
-        const rects = rangeRects(items, s, e)
+        const { rects, rotated } = rangeRectsAndRotated(items, s, e)
         if (rects.length === 0) continue
-        const rotated = items.some((it) => it.rot && it.end > s && it.start < e)
         matches.push({
           pageIndex,
           rects,

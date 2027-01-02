@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { foldCase } from '@genoffice/ui'
-import { buildSearchIndex, searchInIndex, type SearchIndex } from '../src/renderer/search'
+import {
+  buildSearchIndex,
+  findPatternsInIndex,
+  rangeRects,
+  searchInIndex,
+  type SearchIndex,
+} from '../src/renderer/search'
 
 interface FakeItem {
   str?: string
@@ -320,5 +326,57 @@ describe('searchInIndex \u2014 wholeWord', () => {
     ]
     expect(searchInIndex(index, 'def', { wholeWord: true })).toHaveLength(1)
     expect(searchInIndex(index, 'c d', { wholeWord: true })).toHaveLength(0)
+  })
+})
+
+describe('rangeRects binary search & pattern rotation', () => {
+  it('handles empty, zero-length, out-of-range, and gap queries safely', () => {
+    const items: SearchIndex[number]['items'] = [
+      { start: 0, end: 4, x: 0, y: 0, w: 40, h: 10 },
+      { start: 6, end: 10, x: 60, y: 0, w: 40, h: 10 },
+    ]
+    expect(rangeRects([], 0, 5)).toEqual([])
+    expect(rangeRects(items, 5, 5)).toEqual([])
+    expect(rangeRects(items, 8, 2)).toEqual([])
+    expect(rangeRects(items, 4, 6)).toEqual([])
+    expect(rangeRects(items, 100, 120)).toEqual([])
+    expect(rangeRects(items, -5, 2)).toEqual([[0, 0, 20, 10]])
+    expect(rangeRects(items, 2, 8)).toEqual([
+      [20, 0, 40, 10],
+      [60, 0, 80, 10],
+    ])
+  })
+
+  it('matches linear scan across 5,000 items with gaps and detects rotated pattern hits', () => {
+    const items: SearchIndex[number]['items'] = []
+    const chunks: string[] = []
+    let pos = 0
+    for (let i = 0; i < 5000; i++) {
+      const s = i % 10 === 0 ? 'a@b.co' : 'word01'
+      items.push({
+        start: pos,
+        end: pos + s.length,
+        x: (i % 80) * 10,
+        y: Math.floor(i / 80) * 12,
+        w: 36,
+        h: 10,
+        ...(i === 20 ? { rot: true } : {}),
+      })
+      chunks.push(s, ' ')
+      pos += s.length + 1
+    }
+    const text = chunks.join('')
+    const index: SearchIndex = [{ text, lower: foldCase(text), items }]
+    const hits = searchInIndex(index, 'a@b.co')
+    expect(hits).toHaveLength(500)
+    // Verify last hit matches direct linear formula
+    const lastStart = text.lastIndexOf('a@b.co')
+    const expected = items.filter((it) => it.end > lastStart && it.start < lastStart + 6)
+    expect(hits[hits.length - 1]!.rects).toEqual(expected.map((it) => [it.x, it.y, it.x + it.w, it.y + it.h]))
+
+    const patterns = findPatternsInIndex(index, ['email'])
+    expect(patterns.length).toBeGreaterThanOrEqual(500)
+    expect(patterns.some((p) => p.rotated === true)).toBe(true)
+    expect(patterns.some((p) => !p.rotated)).toBe(true)
   })
 })
