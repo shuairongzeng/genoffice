@@ -20,10 +20,12 @@ import { COMMAND_PALETTE_STRINGS } from '../src/renderer/src/command-palette-str
 import { CommandPalette } from '../src/renderer/src/CommandPalette'
 import {
   createButlerRouteProvider,
+  createHelpTopicsProvider,
   createKbProvider,
   createStarredProvider,
   createTodosProvider,
   createWorkflowsProvider,
+  mergePaletteRows,
   type PaletteContext,
   type PaletteProvider,
 } from '../src/renderer/src/palette-providers'
@@ -124,7 +126,7 @@ describe('command-palette-ranker core & adversarial inputs', () => {
     expect(scoreItem('zzzzzzzz', docItem)).toBeNull()
   })
 
-  it('applies logarithmic recency boost and resolves shortcut hints', () => {
+  it('applies logarithmic recency boost and resolves shortcut hints safely', () => {
     const now = 1_700_000_000_000
     const recent = recencyBoost(now - 60_000, now)
     const old = recencyBoost(now - 30 * 24 * 3_600_000, now)
@@ -132,6 +134,11 @@ describe('command-palette-ranker core & adversarial inputs', () => {
     expect(recencyBoost(undefined, now)).toBe(0)
     expect(shortcutForRow('command:docs:save')).toBe('Ctrl+S')
     expect(shortcutForRow('create:terminal')).toBe('Ctrl+`')
+    // Prototype property guard (constructor / __proto__ / toString must never leak).
+    expect(shortcutForRow('constructor')).toBe('')
+    expect(shortcutForRow('__proto__')).toBe('')
+    expect(shortcutForRow('toString')).toBe('')
+    expect(shortcutForRow('command:constructor')).toBe('')
   })
 
   it('splits safe JSX highlight segments with merged ranges', () => {
@@ -268,9 +275,70 @@ describe('unified palette providers & stale cancellation', () => {
       const fresh = await p2
       expect(fresh.map((r) => r.id)).toEqual(['kb:C:\\KB\\new.md'])
       kb.dispose?.()
+
+      // Remounting with the same query after dispose() must re-query cleanly.
+      let kbCalls = 0
+      const kbRemount = createKbProvider({
+        debounceMs: 10,
+        search: async () => {
+          kbCalls += 1
+          return [{ path: 'C:\\KB\\alpha.md', name: 'alpha.md', ext: 'md', snippet: 'fresh' }]
+        },
+      })
+      const firstAfter = kbRemount.getRows('alpha', baseCtx())
+      kbRemount.dispose?.()
+      await expect(firstAfter).resolves.toEqual([])
+      const secondAfter = kbRemount.getRows('alpha', baseCtx())
+      await vi.advanceTimersByTimeAsync(20)
+      const remounted = await secondAfter
+      expect(kbCalls).toBe(1)
+      expect(remounted.map((r) => r.id)).toEqual(['kb:C:\\KB\\alpha.md'])
+      kbRemount.dispose?.()
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('dedupes Windows paths case- and separator-insensitively and clamps help query tokens', async () => {
+    const merged = mergePaletteRows([
+      {
+        priority: 20,
+        rows: [
+          {
+            id: 'r1',
+            group: 'recent',
+            title: 'A.docx',
+            detail: 'C:\\Docs',
+            icon: { kind: 'file', ext: 'docx' },
+            missing: false,
+            chip: '',
+            path: 'C:\\Docs\\A.docx',
+            run: () => {},
+          },
+        ],
+      },
+      {
+        priority: 30,
+        rows: [
+          {
+            id: 'f1',
+            group: 'files',
+            title: 'a.docx',
+            detail: 'c:/docs',
+            icon: { kind: 'file', ext: 'docx' },
+            missing: false,
+            chip: '',
+            path: 'c:/docs//a.docx',
+            run: () => {},
+          },
+        ],
+      },
+    ])
+    expect(merged.map((r) => r.id)).toEqual(['f1'])
+
+    const hugeTokens = 'a '.repeat(5000)
+    const helpRows = await createHelpTopicsProvider().getRows(hugeTokens, baseCtx())
+    expect(Array.isArray(helpRows)).toBe(true)
   })
 })
 

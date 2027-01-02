@@ -481,6 +481,8 @@ export function createKbProvider(options?: {
       timer = null
       abandon?.()
       abandon = null
+      lastQuery = ''
+      lastPromise = Promise.resolve([])
     },
     getRows(query, ctx) {
       const parsed = parsePaletteQuery(query)
@@ -568,7 +570,7 @@ function createSkillsProvider(): PaletteProvider {
     id: 'skills',
     priority: PRIORITY.skills,
     getRows(query, ctx) {
-      const q = query.trim()
+      const q = parsePaletteQuery(query).text
       if (!q) return []
       // the ask view keeps its attached skills in its own state with no bridge
       // to it from a self-contained component; the skills settings page is the
@@ -657,7 +659,7 @@ export function createSettingsProvider(): PaletteProvider {
     id: 'settings',
     priority: PRIORITY.settings,
     getRows(query, ctx) {
-      const q = query.trim()
+      const q = parsePaletteQuery(query).text
       if (!q) return []
       const rows: PaletteRow[] = []
       for (const section of SECTIONS) {
@@ -760,7 +762,7 @@ export function createTabsProvider(): PaletteProvider {
             tab.filePath,
           ),
         )
-      const q = query.trim()
+      const q = parsePaletteQuery(query).text
       return q ? rankRows(q, rows) : rows
     },
   }
@@ -783,7 +785,7 @@ export function createEditorCommandsProvider(): PaletteProvider {
     id: 'commands',
     priority: PRIORITY.commands,
     async getRows(query, ctx) {
-      const q = query.trim()
+      const q = parsePaletteQuery(query).text
       if (!q) return []
       if (typeof (window.aiOffice as Partial<HomeApi> | undefined)?.runEditorCommand !== 'function')
         return []
@@ -842,18 +844,20 @@ export function createHelpTopicsProvider(): PaletteProvider {
     id: 'help',
     priority: PRIORITY.help,
     async getRows(query, ctx) {
-      const q = query.trim()
+      const q = parsePaletteQuery(query).text
       if (!q) return []
       if (typeof (window.aiOffice as Partial<HomeApi> | undefined)?.openHelp !== 'function')
         return []
       const { HELP_TOPICS } = await import('./i18n/help/help-registry')
       const { groupTitle, topicTitle } = await import('./i18n/help/help-titles')
-      // edge punctuation (ASCII and full-width) is question grammar, not content
+      // Edge punctuation (ASCII and full-width) is question grammar, not content;
+      // cap token count so long whitespace-separated queries stay bounded.
       const tokens = q
         .toLowerCase()
         .split(/\s+/)
         .map((token) => token.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))
         .filter(Boolean)
+        .slice(0, 16)
       const scored: { row: PaletteRow; score: number }[] = []
       for (const topic of HELP_TOPICS) {
         const title = topicTitle(topic.id, ctx.lang)
@@ -962,7 +966,7 @@ function createPluginsProvider(): PaletteProvider {
     id: 'plugins',
     priority: PRIORITY.plugins,
     getRows(query, ctx) {
-      const q = query.trim()
+      const q = parsePaletteQuery(query).text
       if (!q) return []
       // the plugins settings section has no renderer-invokable open path; the
       // one per-plugin action the bridge offers is the (reversible) toggle
@@ -1161,10 +1165,12 @@ export function createFilesProvider(options?: {
       // settle the in-flight promise so a late consumer never hangs
       abandon?.()
       abandon = null
+      lastQuery = ''
+      lastPromise = Promise.resolve([])
       listeners.clear()
     },
     getRows(query, ctx) {
-      const q = query.trim()
+      const q = parsePaletteQuery(query).text
       if (!q) {
         gen += 1
         cancelPending()
@@ -1291,6 +1297,14 @@ export function createAskAiProvider(): PaletteProvider {
  *    skips paths already shown in files/tabs/starred/recent.
  * 5. The Ask AI Butler fallback survives the row cap.
  */
+function dedupePathKey(path: string): string {
+  const slashes = path.replace(/\\/g, '/')
+  const isUnc = slashes.startsWith('//')
+  const collapsed = (isUnc ? '//' : '') + slashes.slice(isUnc ? 2 : 0).replace(/\/+/g, '/')
+  // Case-fold Windows drive and UNC paths so C:\Docs\A.docx matches c:/docs/a.docx.
+  return /^[a-z]:\//i.test(collapsed) || isUnc ? collapsed.toLowerCase() : collapsed
+}
+
 export function mergePaletteRows(
   parts: ReadonlyArray<{ readonly priority: number; readonly rows: readonly PaletteRow[] }>,
 ): PaletteRow[] {
@@ -1301,10 +1315,12 @@ export function mergePaletteRows(
   const recentPaths = new Set<string>()
   for (const part of ordered) {
     for (const row of part.rows) {
-      if (row.group === 'files' && row.path) filePaths.add(row.path)
-      if (row.group === 'tabs' && row.path) tabPaths.add(row.path)
-      if (row.group === 'starred' && row.path) starredPaths.add(row.path)
-      if (row.group === 'recent' && row.path) recentPaths.add(row.path)
+      if (!row.path) continue
+      const key = dedupePathKey(row.path)
+      if (row.group === 'files') filePaths.add(key)
+      if (row.group === 'tabs') tabPaths.add(key)
+      if (row.group === 'starred') starredPaths.add(key)
+      if (row.group === 'recent') recentPaths.add(key)
     }
   }
   const askRows: PaletteRow[] = []
@@ -1315,27 +1331,28 @@ export function mergePaletteRows(
         askRows.push(row)
         continue
       }
+      const key = row.path ? dedupePathKey(row.path) : ''
       if (
         (row.group === 'recent' || row.group === 'starred' || row.group === 'tabs') &&
-        row.path &&
-        filePaths.has(row.path)
+        key &&
+        filePaths.has(key)
       ) {
         continue
       }
       if (
         (row.group === 'recent' || row.group === 'starred') &&
-        row.path &&
-        tabPaths.has(row.path)
+        key &&
+        tabPaths.has(key)
       ) {
         continue
       }
-      if (row.group === 'recent' && row.path && starredPaths.has(row.path)) {
+      if (row.group === 'recent' && key && starredPaths.has(key)) {
         continue
       }
       if (
         row.group === 'kb' &&
-        row.path &&
-        (filePaths.has(row.path) || tabPaths.has(row.path) || starredPaths.has(row.path) || recentPaths.has(row.path))
+        key &&
+        (filePaths.has(key) || tabPaths.has(key) || starredPaths.has(key) || recentPaths.has(key))
       ) {
         continue
       }

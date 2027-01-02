@@ -206,12 +206,21 @@ export const SHORTCUT_HINTS: Readonly<Record<string, string>> = {
 
 /** Resolve a display shortcut hint for a row ID or explicit command verb. */
 export function shortcutForRow(rowId: string): string {
-  const direct = SHORTCUT_HINTS[rowId]
-  if (direct) return direct
+  if (typeof rowId !== 'string' || !rowId) return ''
+  if (Object.prototype.hasOwnProperty.call(SHORTCUT_HINTS, rowId)) {
+    const direct = SHORTCUT_HINTS[rowId]
+    if (typeof direct === 'string') return direct
+  }
   if (rowId.startsWith('command:')) {
     const parts = rowId.split(':')
     const verb = parts[parts.length - 1]
-    if (verb) return SHORTCUT_HINTS[`command:${verb}`] ?? ''
+    if (verb) {
+      const key = `command:${verb}`
+      if (Object.prototype.hasOwnProperty.call(SHORTCUT_HINTS, key)) {
+        const val = SHORTCUT_HINTS[key]
+        if (typeof val === 'string') return val
+      }
+    }
   }
   return ''
 }
@@ -501,27 +510,39 @@ export function rankItems<T extends RankableItem>(
   if (len === 0) return []
   if (limit !== undefined && limit <= 0) return []
 
+  const useCap = limit !== undefined && limit < len
   const scoredIndices: number[] = []
   const scores: number[] = []
   const kinds: MatchKind[] = []
-  const useCap = limit !== undefined && limit < len
-  let minScore = -Infinity
+  let minIdx = 0
+  let minScore = Infinity
 
   for (let i = 0; i < len; i++) {
     const match = scoreItemInternal(pq, items[i]!, nowMs, false)
     if (match === null) continue
-    // Fast skip once we already have a full top-K buffer of strictly higher scores
-    // (only valid when buffer already exceeded limit by margin, exact sort below).
-    if (useCap && scoredIndices.length >= limit && match.score < minScore) continue
-    scoredIndices.push(i)
-    scores.push(match.score)
-    kinds.push(match.matchKind)
-    if (useCap && scoredIndices.length === limit) {
-      let localMin = scores[0]!
-      for (let j = 1; j < scores.length; j++) {
-        if (scores[j]! < localMin) localMin = scores[j]!
+    if (!useCap || scoredIndices.length < limit) {
+      const slot = scoredIndices.length
+      scoredIndices.push(i)
+      scores.push(match.score)
+      kinds.push(match.matchKind)
+      if (match.score < minScore) {
+        minScore = match.score
+        minIdx = slot
       }
-      minScore = localMin
+      continue
+    }
+    // Strictly greater preserves source order on ties without growing the buffer.
+    if (match.score <= minScore) continue
+    scoredIndices[minIdx] = i
+    scores[minIdx] = match.score
+    kinds[minIdx] = match.matchKind
+    minScore = scores[0]!
+    minIdx = 0
+    for (let j = 1; j < scores.length; j++) {
+      if (scores[j]! < minScore) {
+        minScore = scores[j]!
+        minIdx = j
+      }
     }
   }
 
