@@ -1427,27 +1427,31 @@ export class ButlerMemorySqliteStore {
           continue
         }
 
-        // 1. Exact sourceKey match updates in place idempotently.
-        const bySrc = db
-          .prepare('SELECT rowid, * FROM memories WHERE source_key = ?')
-          .get(candidate.sourceKey) as unknown as RawDbRow | undefined
+        // 1. Exact sourceKey match updates in place idempotently without regressing on older replays.
+        const bySrc = this.stmt(db, 'SELECT rowid, * FROM memories WHERE source_key = ?').get(
+          candidate.sourceKey,
+        ) as unknown as RawDbRow | undefined
         if (bySrc) {
           const prev = rowToRecord(bySrc)
+          const isIncomingNewer = candidate.updatedAt >= prev.updatedAt
+          const base = isIncomingNewer ? candidate : prev
           const nextEntry: ButlerMemorySqliteRecord = {
-            ...candidate,
+            ...base,
             id: prev.id,
             keywords: mergeStringLists(prev.keywords, candidate.keywords, BUTLER_MEMORY_MAX_KEYWORDS),
             artifacts: mergeArtifacts(prev.artifacts, candidate.artifacts),
             pinned: prev.pinned === true || candidate.pinned === true ? true : undefined,
             createdAt: Math.min(prev.createdAt, candidate.createdAt),
             updatedAt: Math.max(prev.updatedAt, candidate.updatedAt),
-            // Preserve superseded lineage if incoming content did not change.
+            // Preserve superseded lineage if incoming content did not change or is an older replay.
             supersededBy:
-              prev.contentHash === candidate.contentHash ? prev.supersededBy : undefined,
+              !isIncomingNewer || prev.contentHash === candidate.contentHash
+                ? prev.supersededBy
+                : undefined,
           }
           this.insertOrUpdateRow(db, nextEntry)
           updated += 1
-          if (detectConflicts && nextEntry.preferenceKey) {
+          if (detectConflicts && isIncomingNewer && nextEntry.preferenceKey) {
             superseded += this.supersedeConflictingPreferences(db, nextEntry)
           }
           continue
@@ -1455,13 +1459,12 @@ export class ButlerMemorySqliteStore {
 
         // 2. Exact normalized content hash deduplication (same kind, active entry).
         if (deduplicate) {
-          const byHash = db
-            .prepare(
-              `SELECT rowid, * FROM memories
-               WHERE content_hash = ? AND kind = ? AND archived = 0 AND superseded_by IS NULL
-               ORDER BY updated_at DESC LIMIT 1`,
-            )
-            .get(candidate.contentHash!, candidate.kind) as unknown as RawDbRow | undefined
+          const byHash = this.stmt(
+            db,
+            `SELECT rowid, * FROM memories
+             WHERE content_hash = ? AND kind = ? AND archived = 0 AND superseded_by IS NULL
+             ORDER BY updated_at DESC LIMIT 1`,
+          ).get(candidate.contentHash!, candidate.kind) as unknown as RawDbRow | undefined
           if (byHash) {
             const prev = rowToRecord(byHash)
             const mergedEntry: ButlerMemorySqliteRecord = {
@@ -1545,15 +1548,14 @@ export class ButlerMemorySqliteStore {
 
     let rows: RawDbRow[]
     try {
-      rows = db
-        .prepare(
-          `SELECT m.rowid, m.* FROM memories_fts f
-           JOIN memories m ON m.rowid = f.rowid
-           WHERE memories_fts MATCH ? AND m.kind = ? AND m.archived = 0 AND m.superseded_by IS NULL
-           ORDER BY bm25(memories_fts) ASC
-           LIMIT 12`,
-        )
-        .all(matchExpr, candidate.kind) as unknown as RawDbRow[]
+      rows = this.stmt(
+        db,
+        `SELECT m.rowid, m.* FROM memories_fts f
+         JOIN memories m ON m.rowid = f.rowid
+         WHERE memories_fts MATCH ? AND m.kind = ? AND m.archived = 0 AND m.superseded_by IS NULL
+         ORDER BY bm25(memories_fts) ASC
+         LIMIT 12`,
+      ).all(matchExpr, candidate.kind) as unknown as RawDbRow[]
     } catch {
       return null
     }
@@ -1586,22 +1588,22 @@ export class ButlerMemorySqliteStore {
     winner: ButlerMemorySqliteRecord,
   ): number {
     if (!winner.preferenceKey) return 0
-    const conflicts = db
-      .prepare(
-        `SELECT rowid, * FROM memories
-         WHERE preference_key = ? AND id != ? AND archived = 0 AND superseded_by IS NULL`,
-      )
-      .all(winner.preferenceKey, winner.id) as unknown as RawDbRow[]
+    const conflicts = this.stmt(
+      db,
+      `SELECT rowid, * FROM memories
+       WHERE preference_key = ? AND id != ? AND archived = 0 AND superseded_by IS NULL`,
+    ).all(winner.preferenceKey, winner.id) as unknown as RawDbRow[]
 
     let count = 0
+    const markSuperseded = this.stmt(db, 'UPDATE memories SET superseded_by = ? WHERE id = ?')
     for (const row of conflicts) {
       const older = rowToRecord(row)
       if (older.contentHash === winner.contentHash) continue
       if (winner.updatedAt >= older.updatedAt) {
-        db.prepare('UPDATE memories SET superseded_by = ? WHERE id = ?').run(winner.id, older.id)
+        markSuperseded.run(winner.id, older.id)
         count += 1
       } else {
-        db.prepare('UPDATE memories SET superseded_by = ? WHERE id = ?').run(older.id, winner.id)
+        markSuperseded.run(older.id, winner.id)
         count += 1
       }
     }

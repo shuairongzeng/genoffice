@@ -312,6 +312,36 @@ describe('butler-memory-sqlite (Memory Engine 2.5)', () => {
       expect(all[0]!.keywords).toContain('sqlite')
       expect(all[0]!.keywords).toContain('backup')
       expect(all[0]!.artifacts).toContain('docs/plan.md')
+
+      // Out-of-order stale replay on the same sourceKey must NOT regress newer summary text.
+      store.upsertEntries([
+        {
+          kind: 'mission',
+          sourceKey: 'mission:ooo',
+          title: 'Latest Title',
+          summary: 'Latest authoritative summary.',
+          keywords: ['latest'],
+          createdAt: 1000,
+          updatedAt: 9000,
+        },
+        {
+          kind: 'mission',
+          sourceKey: 'mission:ooo',
+          title: 'Stale Title',
+          summary: 'Older delayed replay summary.',
+          keywords: ['merged-kw'],
+          pinned: true,
+          createdAt: 500,
+          updatedAt: 3000,
+        },
+      ])
+      const oooEntry = store.readAll().find((m) => m.sourceKey === 'mission:ooo')!
+      expect(oooEntry.title).toBe('Latest Title')
+      expect(oooEntry.summary).toBe('Latest authoritative summary.')
+      expect(oooEntry.keywords).toContain('merged-kw')
+      expect(oooEntry.pinned).toBe(true)
+      expect(oooEntry.createdAt).toBe(500)
+      expect(oooEntry.updatedAt).toBe(9000)
     } finally {
       store.close()
     }
