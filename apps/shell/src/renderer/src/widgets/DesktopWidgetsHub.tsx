@@ -152,7 +152,15 @@ export function DesktopWidgetsHub({
                     title={pref.pinned ? s.hubUnpin : s.hubPin}
                     onClick={() => handleTogglePinned(id)}
                   >
-                    {pref.pinned ? '📌' : '○'}
+                    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <path
+                        d="M5.5 2.5h5l-.8 4 2.3 2v1.2H8.6V14l-.6.6-.6-.6V9.7H4V8.5l2.3-2-.8-4Z"
+                        fill={pref.pinned ? 'currentColor' : 'none'}
+                        stroke="currentColor"
+                        strokeWidth="1.25"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
                   </button>
                   <button
                     type="button"

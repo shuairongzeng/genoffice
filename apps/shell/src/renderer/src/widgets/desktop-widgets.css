@@ -4,6 +4,7 @@
 
 .dw-layer {
   --dw-glass-bg: color-mix(in srgb, var(--surface) 78%, transparent);
+  --dw-pop-bg: color-mix(in srgb, var(--surface) 96%, transparent);
   --dw-glass-border: color-mix(in srgb, var(--border) 62%, transparent);
   --dw-glass-highlight: rgb(255 255 255 / 18%);
   --dw-shadow: 0 10px 28px rgb(0 0 0 / 14%);
@@ -40,6 +41,7 @@
 [data-theme='dark'] .dw-layer {
   --dw-glass-dark-base: 16 20 23;
   --dw-glass-bg: color-mix(in srgb, rgb(var(--dw-glass-dark-base)) 64%, transparent);
+  --dw-pop-bg: color-mix(in srgb, rgb(var(--dw-glass-dark-base)) 94%, transparent);
   --dw-glass-border: rgb(255 255 255 / 12%);
   --dw-glass-highlight: rgb(255 255 255 / 10%);
   --dw-shadow: 0 12px 30px rgb(0 0 0 / 38%);
@@ -123,10 +125,10 @@
   padding: 10px;
   border-radius: 14px;
   border: 1px solid var(--dw-glass-border);
-  background: var(--dw-glass-bg);
+  background: var(--dw-pop-bg);
   color: var(--dw-ink);
-  -webkit-backdrop-filter: blur(22px) saturate(1.5);
-  backdrop-filter: blur(22px) saturate(1.5);
+  -webkit-backdrop-filter: blur(24px) saturate(1.5);
+  backdrop-filter: blur(24px) saturate(1.5);
   box-shadow:
     inset 0 1px 0 var(--dw-glass-highlight),
     var(--dw-shadow-pop);
@@ -181,6 +183,7 @@
 
 .dw-card {
   pointer-events: auto;
+  flex-shrink: 0;
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -471,7 +474,7 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
-  max-height: 220px;
+  max-height: 196px;
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -527,9 +530,9 @@
   padding: 4px;
   border-radius: 9px;
   border: 1px solid var(--dw-glass-border);
-  background: var(--dw-glass-bg);
-  -webkit-backdrop-filter: blur(20px) saturate(1.5);
-  backdrop-filter: blur(20px) saturate(1.5);
+  background: var(--dw-pop-bg);
+  -webkit-backdrop-filter: blur(22px) saturate(1.5);
+  backdrop-filter: blur(22px) saturate(1.5);
   box-shadow: var(--dw-shadow-pop);
   display: flex;
   flex-direction: column;
