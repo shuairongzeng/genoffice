@@ -226,11 +226,22 @@ describe('browser-tools MCP suite', () => {
       byName.get('browser_open')!.handler({ url: 'https://example.com/bounce' }),
     ).rejects.toThrow(/blocked/i)
 
-    // Invalid PNG signature rejected
+    // Invalid PNG buffer (too small and bad signature) rejected
     await expect(
       byName.get('browser_capture_screenshot')!.handler({
         url: 'https://example.com/bad-png',
         path: 'bad.png',
+      }),
+    ).rejects.toThrow(/buffer too small/i)
+    const badSigTools = createBrowserTools({
+      defaultSaveDir: () => dir,
+      validateHost: async () => true,
+      captureScreenshot: async () => Buffer.alloc(32, 0x41),
+    })
+    await expect(
+      badSigTools.find((t) => t.name === 'browser_capture_screenshot')!.handler({
+        url: 'https://example.com/bad-sig',
+        path: 'bad-sig.png',
       }),
     ).rejects.toThrow(/signature/i)
 

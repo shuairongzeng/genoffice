@@ -15,8 +15,8 @@ import {
   fetchWithSsrfGuard,
   isBlockedAddress,
   readBodyCapped,
-  resolveSafeRemoteTarget,
 } from '@genoffice/electron-utils'
+import { resolveSafeRemoteTarget } from '../../../../../../packages/electron-utils/src/safe-remote-url'
 import { redactStringSecrets } from '../mcp-audit-log'
 import type { McpToolDefinition } from '../mcp-server'
 
@@ -542,16 +542,19 @@ function safeSlice(value: string, maxChars: number): string {
 }
 
 function stripDangerousBlocks(html: string): string {
+  const tags = ['script', 'style', 'noscript', 'template', 'iframe', 'object', 'embed', 'svg', 'math']
   let clean = html.replace(/<!--[\s\S]*?-->/g, ' ')
-  // Iterate to a fixed point (bounded) to defeat nested tag reconstruction like <scr<script></script>ipt>.
+  // Remove paired blocks to a fixed point first so nested smuggling (<scr<script></script>ipt>)
+  // collapses and gets stripped with its inner payload before unclosed tags are cleaned.
   for (let pass = 0; pass < 4; pass += 1) {
     const before = clean
-    for (const tag of ['script', 'style', 'noscript', 'template', 'iframe', 'object', 'embed', 'svg', 'math']) {
-      const re = new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}>`, 'gi')
-      clean = clean.replace(re, ' ')
-      clean = clean.replace(new RegExp(`<${tag}\\b[^>]*\\/?>`, 'gi'), ' ')
+    for (const tag of tags) {
+      clean = clean.replace(new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}>`, 'gi'), '')
     }
     if (clean === before) break
+  }
+  for (const tag of tags) {
+    clean = clean.replace(new RegExp(`<\\/?${tag}\\b[^>]*\\/?>`, 'gi'), '')
   }
   return clean
 }
@@ -745,7 +748,7 @@ export function createBrowserTools(deps: BrowserToolsDeps): McpToolDefinition[] 
     }
   }
 
-  return [
+  const tools: McpToolDefinition[] = [
     {
       name: 'browser_open',
       description:
@@ -919,7 +922,8 @@ export function createBrowserTools(deps: BrowserToolsDeps): McpToolDefinition[] 
         })
       },
     },
-  ].map((tool) => ({
+  ]
+  return tools.map((tool) => ({
     ...tool,
     handler: async (args, extra) => {
       try {

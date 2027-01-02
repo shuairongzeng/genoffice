@@ -10,7 +10,7 @@ import {
 } from 'node:fs'
 import { dirname, extname, isAbsolute, relative, resolve } from 'node:path'
 import { z } from 'zod'
-import { applyBoardOps } from '../../../../../whiteboard/src/ops/board-ops'
+import { applyBoardOps } from '../../../../../whiteboard/src/ops/page-ops'
 import { describeBoard } from '../../../../../whiteboard/src/ops/describe-board'
 import {
   OP_CATALOG,
@@ -638,7 +638,10 @@ export function renderBoardPageToSvg(page: Page, title: string): {
   width: number
   height: number
 } {
-  const box = page.shapes.length > 0 ? bounds(page.shapes) : { x: 0, y: 0, width: 320, height: 200 }
+  const box =
+    page.shapes.length > 0
+      ? bounds(page.shapes)
+      : { x: 0, y: 0, width: 320 - MARGIN * 2, height: 200 - MARGIN * 2 }
   const rawW = Math.max(320, box.width + MARGIN * 2)
   const rawH = Math.max(200, box.height + MARGIN * 2)
   const scale = Math.min(1, MAX_WB_SIDE / Math.max(rawW, rawH))
@@ -704,7 +707,7 @@ function checkByteSize(value: unknown, limit: number, label: string): number {
 export function createWhiteboardTools(deps: WhiteboardToolsDeps): McpToolDefinition[] {
   const store = deps.store ?? createWhiteboardStore()
 
-  return [
+  const tools: McpToolDefinition[] = [
     {
       name: 'whiteboard_create',
       description:
@@ -995,7 +998,8 @@ export function createWhiteboardTools(deps: WhiteboardToolsDeps): McpToolDefinit
         })
       },
     },
-  ].map((tool) => ({
+  ]
+  return tools.map((tool) => ({
     ...tool,
     handler: async (args, extra) => {
       try {

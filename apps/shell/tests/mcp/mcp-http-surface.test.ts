@@ -54,6 +54,13 @@ const DEFAULT_NAMES = [
   'replace_blocks',
   'sheet_links',
   'save_session',
+  'whiteboard_create',
+  'whiteboard_apply_ops',
+  'whiteboard_outline',
+  'whiteboard_export',
+  'browser_open',
+  'browser_extract',
+  'browser_capture_screenshot',
 ].sort()
 
 const BACKGROUND_NAMES = [
@@ -245,7 +252,14 @@ describe('MCP surface over Streamable HTTP (/mcp)', () => {
       // ── 1. handshake + tools/list ──────────────────────────────────────────
       const listed = (await client.listTools()).tools.map((t) => t.name).sort()
       expect(listed).toEqual(DEFAULT_NAMES)
-      expect(mcpStatus().capabilities).toEqual(['docs', 'slides', 'sheets', 'pdf'])
+      expect(mcpStatus().capabilities).toEqual([
+        'docs',
+        'slides',
+        'sheets',
+        'pdf',
+        'whiteboard',
+        'browser',
+      ])
 
       // ── 2. get_app_info: editor matrix + exposed formats ──────────────────
       const info = await call(client, 'get_app_info', {})
