@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
 import type { Lang } from '@genoffice/i18n'
-import type { HomeApi, RecentEntry, UserSkillEntry } from '../../shared/home-api'
+import type { HomeApi, RecentEntry, TodoItem, UserSkillEntry } from '../../shared/home-api'
 import type { InstalledPlugin } from '../../shared/found-skill'
 import { FileBadge } from './file-badge'
 import type { SettingsTarget } from './SettingsModal'
 import { COMMAND_PALETTE_STRINGS, type CommandPaletteStrings } from './command-palette-strings'
+import { highlightSegments, parsePaletteQuery } from './command-palette-ranker'
 import {
   defaultPaletteProviders,
   mergePaletteRows,
   RECENT_LOAD_LIMIT,
+  STARRED_LOAD_LIMIT,
   type GroupId,
   type PaletteContext,
   type PaletteProvider,
@@ -17,73 +19,87 @@ import {
 } from './palette-providers'
 import './command-palette.css'
 
-// the matching/scoring helpers live with the providers now; re-exported so
-// existing imports (and their tests) keep working against this module
+// Re-export helpers so existing imports and tests keep working against this module.
 export { folderOf, scoreMatch } from './palette-providers'
 
 const noopAskAi = (_query: string): void => {}
 const noopSettings = (_target: SettingsTarget): void => {}
 
 /**
- * The Ctrl/Cmd+K launcher: a centered top-of-screen overlay in the Spotlight /
- * PowerToys Run shape. The main process summons it (`home:palette-open`, after
- * focusing the window and switching to Home); the parent mounts this component
- * in response and unmounts it on close.
+ * The Ctrl/Cmd+K Spotlight launcher across GenOffice Shell.
  *
- * The row sources form a provider registry (`palette-providers.ts`): the
- * create actions, open tabs, recent files, the file index (debounced, async),
- * skills, editor commands, the settings catalog, help topics and plugins each
- * contribute, and an Ask AI row trails every non-empty query as the
- * natural-language fallback. Sync providers publish on the keystroke; async
- * rows fold in when they land. Enter runs the row's action; Esc / backdrop
- * click / Enter all hand control back via `onClose`.
- *
- * Degraded picks, because the component contract is `lang` + `onClose` +
- * routes only: attaching a skill to the AI ask view lives in Home's internals
- * (the ask panel's own state) with no bridge to reach it, so picking a skill
- * or a plugin component opens the skills settings page instead, and settings
- * and help rows route through `onOpenSettings` / the openHelp bridge for the
- * same reason. Picking a plugin toggles it on or off — noted in the module
- * docs.
- *
- * The palette also mounts in a file scope (Home's Ctrl/Cmd+P, VS Code
- * quick-open semantics — issue #56 P0 #3's chord treaty): the providers
- * marked `fileQuickOpen` (recents, open tabs, the file index, the ask
- * fallback) answer and the command-shaped sources stand down, so Ctrl/Cmd+P
- * lists documents while Ctrl/Cmd+K lists everything.
+ * Features:
+ * - Pure fuzzy + prefix + recency + typo-tolerance + Pinyin-safe/CJK ranking
+ * - `> ` prefix routes directly to AI Butler
+ * - Unified sources: Suite apps (incl. Whiteboard & Terminal), open tabs,
+ *   starred & recent files, desktop todos, file index, KB quick search,
+ *   built-in workflows, skills, editor commands, settings, help, plugins,
+ *   and Ask AI Butler fallback
+ * - Accessibility & safety guards: smooth focus trap, focus restoration on close,
+ *   listbox/combobox ARIA roles, live announcement, IME composition guard,
+ *   `defaultPrevented` respect, double-Enter launch idempotency, stale async drop
  */
 export function CommandPalette({
   lang,
   onClose,
   onAskAi = noopAskAi,
+  onAskButler,
   onOpenSettings = noopSettings,
+  onOpenTerminal,
+  onOpenWorkflow,
   providers,
   scope,
 }: {
   readonly lang: Lang
   readonly onClose: () => void
-  /** the Ask AI fallback row's query goes here (Home routes it into the ask view) */
+  /** fallback Ask AI handler (Home routes it into the Ask panel) */
   readonly onAskAi?: (query: string) => void
-  /** settings rows open the host's settings modal on their section (issue #56 P0 #2) */
+  /** direct AI Butler handler (used by `> ` prefix and Ask AI Butler fallback) */
+  readonly onAskButler?: (query: string) => void
+  /** settings rows open the host's settings modal on their section */
   readonly onOpenSettings?: (target: SettingsTarget) => void
-  /** test seam: a custom registry; production uses the default providers */
+  /** open/toggle the terminal drawer from the palette */
+  readonly onOpenTerminal?: () => void
+  /** launch/open a built-in workflow recipe */
+  readonly onOpenWorkflow?: (workflowId: string) => void
+  /** test seam: custom provider registry */
   readonly providers?: readonly PaletteProvider[]
-  /** 'files': the quick-open shape — only the providers marked fileQuickOpen
-   *  answer (also applies to a custom registry); the full registry is the
-   *  no-scope mount */
+  /** 'files': quick-open scope (Ctrl/Cmd+P) */
   readonly scope?: 'files'
 }) {
   const strings = COMMAND_PALETTE_STRINGS[lang]
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const [recentsList, setRecentsList] = useState<readonly RecentEntry[] | null>(null)
+  const [starredList, setStarredList] = useState<readonly RecentEntry[] | null>(null)
+  const [todosList, setTodosList] = useState<readonly TodoItem[] | null>(null)
   const [skills, setSkills] = useState<readonly UserSkillEntry[] | null>(null)
   const [plugins, setPlugins] = useState<readonly InstalledPlugin[] | null>(null)
+  const dialogRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
+  const previousFocusRef = useRef<HTMLElement | null>(null)
+  const composingRef = useRef(false)
+  const launchedRef = useRef(false)
+  const closingRef = useRef(false)
 
+  const parsedQuery = useMemo(() => parsePaletteQuery(query), [query])
+  const isButlerMode = parsedQuery.mode === 'butler'
+
+  const closeOnce = useCallback(() => {
+    if (closingRef.current) return
+    closingRef.current = true
+    onClose()
+  }, [onClose])
+
+  // Capture prior focus on mount, focus search input, and restore focus on close.
   useEffect(() => {
+    const activeEl = document.activeElement
+    if (activeEl instanceof HTMLElement && activeEl !== document.body) {
+      previousFocusRef.current = activeEl
+    }
     inputRef.current?.focus()
+
     let alive = true
     const load = <T,>(request: Promise<T> | undefined, fallback: T, set: (value: T) => void) => {
       if (!request) {
@@ -99,20 +115,55 @@ export function CommandPalette({
         },
       )
     }
-    // an app update can leave the previous preload in place for one launch:
-    // absent methods read as "nothing of that kind" rather than crashing
     const api: HomeApi | undefined = window.aiOffice
-    load(
-      api?.recents?.({ limit: RECENT_LOAD_LIMIT }).then((page) => page.entries),
-      [],
-      setRecentsList,
-    )
-    load(api?.skillsList?.(), [], setSkills)
-    load(api?.pluginsList?.(), [], setPlugins)
+    // Skip redundant setState when an older preload omits optional list APIs so
+    // mount never triggers an extra async provider pass.
+    if (api?.recents) {
+      load(api.recents({ limit: RECENT_LOAD_LIMIT }).then((page) => page.entries), [], setRecentsList)
+    }
+    if (api?.starred) {
+      load(api.starred({ limit: STARRED_LOAD_LIMIT }).then((page) => page.entries), [], setStarredList)
+    }
+    if (api?.todosList) {
+      load(api.todosList(), [], setTodosList)
+    }
+    if (api?.skillsList) {
+      load(api.skillsList(), [], setSkills)
+    }
+    if (api?.pluginsList) {
+      load(api.pluginsList(), [], setPlugins)
+    }
+
     return () => {
       alive = false
+      const prev = previousFocusRef.current
+      if (prev && prev.isConnected && typeof prev.focus === 'function') {
+        const current = document.activeElement
+        // Restore only if focus is still inside the unmounting dialog or fell back to body.
+        if (!current || current === document.body || dialogRef.current?.contains(current)) {
+          try {
+            prev.focus({ preventScroll: true })
+          } catch {
+            prev.focus()
+          }
+        }
+      }
     }
   }, [])
+
+  const toggleTodo = useCallback(
+    (todoId: string) => {
+      const current = todosList ?? []
+      const next = current.map((item) =>
+        item.id === todoId ? { ...item, done: !item.done } : item,
+      )
+      setTodosList(next)
+      void (window.aiOffice as Partial<HomeApi> | undefined)
+        ?.todosSave?.(next)
+        ?.catch(() => undefined)
+    },
+    [todosList],
+  )
 
   const providerList = useMemo(
     () =>
@@ -122,18 +173,10 @@ export function CommandPalette({
     [providers, scope],
   )
   const [rows, setRows] = useState<PaletteRow[]>([])
-  /** bumped when a provider improves an already-answered query (the files
-   *  source reorders once the decision model's judgement lands) */
   const [providerTick, setProviderTick] = useState(0)
   const querySeqRef = useRef(0)
-  /** each async provider's last landed answer, keyed by provider and query —
-   *  a re-run for the same query seeds its slot instead of blanking it */
   const asyncLandedRef = useRef(new Map<string, { query: string; rows: PaletteRow[] }>())
-  // subscribe for improved answers while the palette is open; dispose the
-  // providers' background work (pending timers) when it closes. React
-  // StrictMode double-mounts this effect in dev (setup -> cleanup -> setup on
-  // one mount), so the first cleanup disposes mid-mount: the files provider
-  // tolerates that by reviving on its next live query (palette-providers.ts)
+
   useEffect(() => {
     const offs = providerList.map((p) => p.subscribe?.(() => setProviderTick((n) => n + 1)))
     return () => {
@@ -141,6 +184,7 @@ export function CommandPalette({
       for (const p of providerList) p.dispose?.()
     }
   }, [providerList])
+
   useEffect(() => {
     let alive = true
     const seq = ++querySeqRef.current
@@ -148,22 +192,30 @@ export function CommandPalette({
       strings,
       lang,
       recents: recentsList,
+      starred: starredList,
+      todos: todosList,
       skills,
       plugins,
+      queryMode: parsedQuery.mode,
       onAskAi,
+      onAskButler,
+      onToggleTodo: toggleTodo,
+      onOpenWorkflow,
+      onOpenTerminal,
       openSettings: onOpenSettings,
     }
-    // sync providers publish on this keystroke; an async provider's slot waits
-    // for its promise, and a stale keystroke's late answer is discarded. A
-    // re-run whose query did not change (recents landing, a rerank tick) seeds
-    // the async slots with what they answered for this same query rather than
-    // blanking them: the palette re-renders for an unrelated source, and a
-    // group the reader was navigating must not flash out and re-land.
     const parts: { priority: number; rows: PaletteRow[] }[] = []
     const publish = () => {
       if (alive && querySeqRef.current === seq) setRows(mergePaletteRows(parts))
     }
-    for (const provider of providerList) {
+    const cacheKey = `${parsedQuery.mode}:${parsedQuery.text}`
+    // In AI Butler mode (`> ` prefix), hide unrelated file/settings/tab providers
+    // so the user gets a focused direct-delegation surface.
+    const activeProviders =
+      parsedQuery.mode === 'butler'
+        ? providerList.filter((p) => p.id === 'butler')
+        : providerList
+    for (const provider of activeProviders) {
       let out: PaletteRow[] | Promise<PaletteRow[]>
       try {
         out = provider.getRows(query, ctx)
@@ -174,11 +226,6 @@ export function CommandPalette({
         parts.push({ priority: provider.priority, rows: out })
         continue
       }
-      // the cache key is the trimmed query: a whitespace-only edit ("ab" ->
-      // " ab") re-runs the effect but is not a new question, and the providers
-      // themselves answer by the trimmed query (the files provider already
-      // caches that way)
-      const cacheKey = query.trim()
       const landed = asyncLandedRef.current.get(provider.id)
       const part = {
         priority: provider.priority,
@@ -187,13 +234,9 @@ export function CommandPalette({
       parts.push(part)
       void Promise.resolve(out).then(
         (resolved) => {
-          // only the newest run's answer may land in the cache: a late
-          // resolution from an older run would otherwise poison the seed the
-          // next same-query re-run reads, regressing the rows to a stale
-          // snapshot (a closed tab reappearing) even though its own publish
-          // is seq-discarded
-          if (querySeqRef.current === seq)
+          if (querySeqRef.current === seq) {
             asyncLandedRef.current.set(provider.id, { query: cacheKey, rows: resolved })
+          }
           part.rows = resolved
           publish()
         },
@@ -209,16 +252,22 @@ export function CommandPalette({
     strings,
     lang,
     query,
+    parsedQuery.mode,
+    parsedQuery.text,
     recentsList,
+    starredList,
+    todosList,
     skills,
     plugins,
     onAskAi,
+    onAskButler,
+    onOpenWorkflow,
+    onOpenTerminal,
     onOpenSettings,
+    toggleTodo,
     providerTick,
   ])
 
-  // a new result set starts from the top, whether it came from the query or a
-  // source landing late
   useEffect(() => {
     setActive(0)
   }, [rows])
@@ -231,21 +280,97 @@ export function CommandPalette({
   }, [active])
 
   const runRow = (row: PaletteRow) => {
-    row.run()
-    onClose()
+    // Idempotency guard: prevent double-Enter or click+Enter from launching twice.
+    if (launchedRef.current || closingRef.current) return
+    launchedRef.current = true
+    try {
+      row.run()
+    } finally {
+      closeOnce()
+    }
+  }
+
+  const isImeComposing = (event: ReactKeyboardEvent<HTMLElement>): boolean => {
+    const native = event.nativeEvent as KeyboardEvent | undefined
+    return Boolean(
+      composingRef.current ||
+        native?.isComposing ||
+        native?.keyCode === 229,
+    )
+  }
+
+  const trapFocus = (event: ReactKeyboardEvent<HTMLElement>) => {
+    const root = dialogRef.current
+    if (!root) return
+    const focusables = [...root.querySelectorAll<HTMLElement>('input, button:not([disabled])')].filter(
+      (el) => el.tabIndex !== -1,
+    )
+    if (focusables.length === 0) return
+    const first = focusables[0]!
+    const last = focusables[focusables.length - 1]!
+    const current = document.activeElement
+    event.preventDefault()
+    if (event.shiftKey) {
+      if (current === first || !root.contains(current)) last.focus()
+      else {
+        const idx = focusables.indexOf(current as HTMLElement)
+        focusables[idx > 0 ? idx - 1 : focusables.length - 1]!.focus()
+      }
+    } else {
+      if (current === last || !root.contains(current)) first.focus()
+      else {
+        const idx = focusables.indexOf(current as HTMLElement)
+        focusables[(idx + 1) % focusables.length]!.focus()
+      }
+    }
+  }
+
+  const onDialogKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || isImeComposing(event)) return
+    if (event.key === 'Tab') {
+      trapFocus(event)
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      closeOnce()
+      return
+    }
+    // Allow arrow navigation when focus moved to a row option via Tab.
+    if (event.target !== inputRef.current && rows.length > 0) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        const delta = event.key === 'ArrowDown' ? 1 : -1
+        const next = (active + delta + rows.length) % rows.length
+        setActive(next)
+        const nextEl = listRef.current?.querySelector<HTMLElement>(`[data-idx='${next}']`)
+        nextEl?.focus()
+      }
+    }
   }
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (rows.length === 0 && event.key !== 'Escape') return
+    if (event.defaultPrevented || isImeComposing(event)) return
     if (event.key === 'Escape') {
       event.preventDefault()
-      onClose()
-    } else if (event.key === 'ArrowDown') {
+      event.stopPropagation()
+      closeOnce()
+      return
+    }
+    if (rows.length === 0) return
+    if (event.key === 'ArrowDown') {
       event.preventDefault()
       setActive((current) => (current + 1) % rows.length)
     } else if (event.key === 'ArrowUp') {
       event.preventDefault()
       setActive((current) => (current - 1 + rows.length) % rows.length)
+    } else if (event.key === 'Home' && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault()
+      setActive(0)
+    } else if (event.key === 'End' && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault()
+      setActive(rows.length - 1)
     } else if (event.key === 'Enter') {
       event.preventDefault()
       const row = rows[active]
@@ -254,11 +379,9 @@ export function CommandPalette({
   }
 
   const onBackdropDown = (event: ReactMouseEvent<HTMLElement>) => {
-    if (event.target === event.currentTarget) onClose()
+    if (event.target === event.currentTarget) closeOnce()
   }
 
-  // the flat list is already in group order; split it back into runs so each
-  // group renders one header, while row ids stay positions in the flat list
   const groups = useMemo(() => {
     const out: { id: GroupId; label: string; offset: number; rows: PaletteRow[] }[] = []
     for (const row of rows) {
@@ -280,17 +403,34 @@ export function CommandPalette({
     return out
   }, [rows, strings])
 
+  const liveAnnouncement = isButlerMode
+    ? strings.butlerModeHint
+    : `${rows.length} ${strings.resultsLabel}`
+
   return (
     <div className="cmd-overlay" onMouseDown={onBackdropDown}>
-      <div className="cmd-palette" role="dialog" aria-modal="true" aria-label={strings.inputLabel}>
+      <div
+        ref={dialogRef}
+        className={`cmd-palette${isButlerMode ? ' butler-mode' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={strings.inputLabel}
+        onKeyDown={onDialogKeyDown}
+      >
         <div className="cmd-input-row">
           <span className="cmd-search-icon" aria-hidden="true">
-            <SearchIcon />
+            {isButlerMode ? <SparkleIcon /> : <SearchIcon />}
           </span>
+          {isButlerMode && (
+            <span className="cmd-butler-badge" aria-hidden="true">
+              {strings.groupButler}
+            </span>
+          )}
           <input
             ref={inputRef}
             className="cmd-input"
             value={query}
+            dir="auto"
             placeholder={scope === 'files' ? strings.placeholderFiles : strings.placeholder}
             aria-label={strings.inputLabel}
             role="combobox"
@@ -301,13 +441,23 @@ export function CommandPalette({
             spellCheck={false}
             autoComplete="off"
             onChange={(event) => setQuery(event.target.value)}
+            onCompositionStart={() => {
+              composingRef.current = true
+            }}
+            onCompositionEnd={() => {
+              composingRef.current = false
+            }}
             onKeyDown={onKeyDown}
           />
-          <span className="cmd-esc" aria-hidden="true">
+          <kbd className="cmd-esc" aria-hidden="true">
             Esc
-          </span>
+          </kbd>
         </div>
+        {isButlerMode && <div className="cmd-mode-banner">{strings.butlerModeHint}</div>}
         <div className="cmd-divider" />
+        <div className="cmd-sr-only" role="status" aria-live="polite" aria-atomic="true">
+          {liveAnnouncement}
+        </div>
         {rows.length === 0 ? (
           <div className="cmd-empty">{strings.empty}</div>
         ) : (
@@ -321,10 +471,13 @@ export function CommandPalette({
             {groups.map((group) => (
               <div key={group.id} role="group" aria-label={group.label}>
                 <div className="cmd-group-title" aria-hidden="true">
-                  {group.label}
+                  <span>{group.label}</span>
                 </div>
                 {group.rows.map((row, index) => {
                   const flat = group.offset + index
+                  const segments = row.matchRanges
+                    ? highlightSegments(row.title, row.matchRanges)
+                    : null
                   return (
                     <button
                       key={row.id}
@@ -333,7 +486,7 @@ export function CommandPalette({
                       data-idx={flat}
                       role="option"
                       aria-selected={flat === active}
-                      className={`cmd-row${flat === active ? ' active' : ''}${row.missing ? ' missing' : ''}`}
+                      className={`cmd-row${flat === active ? ' active' : ''}${row.missing ? ' missing' : ''}${row.done ? ' todo-done' : ''}`}
                       onMouseEnter={() => setActive(flat)}
                       onClick={() => runRow(row)}
                     >
@@ -341,10 +494,31 @@ export function CommandPalette({
                         <RowIcon icon={row.icon} />
                       </span>
                       <span className="cmd-row-text">
-                        <span className="cmd-row-title">{row.title}</span>
-                        {row.detail && <span className="cmd-row-detail">{row.detail}</span>}
+                        <span className="cmd-row-title" dir="auto">
+                          {segments
+                            ? segments.map((seg, i) =>
+                                seg.match ? (
+                                  <mark key={i} className="cmd-match">
+                                    {seg.text}
+                                  </mark>
+                                ) : (
+                                  seg.text
+                                ),
+                              )
+                            : row.title}
+                        </span>
+                        {row.detail && (
+                          <span className="cmd-row-detail" dir="auto">
+                            {row.detail}
+                          </span>
+                        )}
                       </span>
-                      {row.chip && <span className="cmd-chip">{row.chip}</span>}
+                      {(row.chip || row.shortcut) && (
+                        <span className="cmd-row-meta">
+                          {row.chip && <span className="cmd-chip">{row.chip}</span>}
+                          {row.shortcut && <kbd className="cmd-kbd">{row.shortcut}</kbd>}
+                        </span>
+                      )}
                     </button>
                   )
                 })}
@@ -353,7 +527,8 @@ export function CommandPalette({
           </div>
         )}
         <div className="cmd-footer" aria-hidden="true">
-          {strings.kbdHint}
+          <span className="cmd-footer-hint">{strings.kbdHint}</span>
+          <span className="cmd-footer-mode">&gt; {strings.groupButler}</span>
         </div>
       </div>
     </div>
@@ -362,14 +537,24 @@ export function CommandPalette({
 
 function groupLabel(strings: CommandPaletteStrings, group: GroupId): string {
   switch (group) {
+    case 'butler':
+      return strings.groupButler
     case 'create':
       return strings.groupCreate
     case 'tabs':
       return strings.groupTabs
+    case 'starred':
+      return strings.groupStarred
     case 'recent':
       return strings.groupRecent
+    case 'todos':
+      return strings.groupTodos
     case 'files':
       return strings.groupFiles
+    case 'kb':
+      return strings.groupKb
+    case 'workflows':
+      return strings.groupWorkflows
     case 'skills':
       return strings.groupSkills
     case 'commands':
@@ -396,7 +581,52 @@ function RowIcon({ icon }: { icon: PaletteRow['icon'] }) {
   if (icon.kind === 'globe') return <GlobeIcon />
   if (icon.kind === 'book') return <BookIcon />
   if (icon.kind === 'command') return <CommandIcon />
+  if (icon.kind === 'star') return <StarIcon />
+  if (icon.kind === 'check') return <CheckIcon />
+  if (icon.kind === 'workflow') return <WorkflowIcon />
+  if (icon.kind === 'terminal') return <TerminalIcon />
   return <PlugIcon />
+}
+
+function StarIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M8 1.8l1.9 3.85 4.25.62-3.07 3 .72 4.23L8 11.5l-3.8 2 .72-4.23-3.07-3 4.25-.62L8 1.8z"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+function CheckIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="2.2" y="2.2" width="11.6" height="11.6" rx="2.5" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M5 8.1l2 2 4-4.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function WorkflowIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="2" y="2.5" width="4.5" height="4" rx="1" stroke="currentColor" strokeWidth="1.3" />
+      <rect x="9.5" y="9.5" width="4.5" height="4" rx="1" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M6.5 4.5h3v5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function TerminalIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="1.8" y="2.6" width="12.4" height="10.8" rx="2" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M4.6 6.1L6.9 8l-2.3 1.9M8.3 10h3.1" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
 }
 
 function GlobeIcon() {
@@ -444,7 +674,7 @@ function GearIcon() {
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="2" />
       <path
-        d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3-1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5-1z"
+        d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5-1z"
         stroke="currentColor"
         strokeWidth="2"
         strokeLinecap="round"
@@ -481,7 +711,6 @@ function SparkleIcon() {
   )
 }
 
-/** the manual's topics: an open book */
 function BookIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -496,7 +725,6 @@ function BookIcon() {
   )
 }
 
-/** an editor command: the keyboard-verb prompt */
 function CommandIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">

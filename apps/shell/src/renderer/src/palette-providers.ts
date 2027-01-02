@@ -3,7 +3,9 @@ import type {
   FileSearchPage,
   FileSearchRerank,
   HomeApi,
+  KbRecallHit,
   RecentEntry,
+  TodoItem,
   UserSkillEntry,
 } from '../../shared/home-api'
 import { hitTargetText } from '../../shared/home-api'
@@ -15,11 +17,27 @@ import type { SettingsTarget } from './SettingsModal'
 import { SECTIONS } from './settings-sections'
 import { translate, type StringKey } from './strings'
 import type { CommandPaletteStrings } from './command-palette-strings'
+import {
+  parsePaletteQuery,
+  rankItems,
+  scoreMatch,
+  shortcutForRow,
+  type PaletteQueryMode,
+} from './command-palette-ranker'
+
+export { scoreMatch }
 
 /** recents pulled once on open; the palette filters this page client-side */
 const RECENT_LOAD_LIMIT = 100
+/** starred files pulled once on open */
+const STARRED_LOAD_LIMIT = 50
 /** rows shown before the query narrows anything (recent files top 5 + the create actions) */
 const RECENT_EMPTY_LIMIT = 5
+/** starred rows shown on an empty query */
+const STARRED_EMPTY_LIMIT = 5
+/** KB quick search hit cap and debounce window */
+const KB_ROW_LIMIT = 5
+const KB_DEBOUNCE_MS = 180
 /** overall row cap, applied after the provider priority order */
 const RESULT_CAP = 50
 /** the file index contributes at most this many hits per query */
@@ -37,10 +55,15 @@ const FILES_RERANK_SETTLE_MS = 600
 const FILES_BUSY_POLL_MS = 1500
 
 export type GroupId =
+  | 'butler'
   | 'create'
   | 'tabs'
+  | 'starred'
   | 'recent'
+  | 'todos'
   | 'files'
+  | 'kb'
+  | 'workflows'
   | 'skills'
   | 'commands'
   | 'settings'
@@ -57,12 +80,36 @@ export interface PaletteRow {
   readonly detail: string
   readonly icon:
     | { kind: 'file'; ext: string }
-    | { kind: 'folder' | 'pen' | 'gear' | 'plug' | 'sparkle' | 'globe' | 'book' | 'command' }
+    | {
+        kind:
+          | 'folder'
+          | 'pen'
+          | 'gear'
+          | 'plug'
+          | 'sparkle'
+          | 'globe'
+          | 'book'
+          | 'command'
+          | 'star'
+          | 'check'
+          | 'workflow'
+          | 'terminal'
+      }
   /** the file failed to stat; the row dims but still tries to open */
   readonly missing: boolean
-  /** plugins: the chip naming what Enter does (Disable / Enable) */
+  /** plugins/todos/workflows: the chip naming status or what Enter does */
   readonly chip: string
-  /** file-backed rows (recents, file-index hits) carry their path for cross-source dedupe */
+  /** optional keyboard shortcut badge displayed right-aligned */
+  readonly shortcut?: string
+  /** optional recency timestamp (ms) used for rank boost */
+  readonly recencyMs?: number
+  /** optional extra search keywords (aliases, extensions, command verbs) */
+  readonly keywords?: readonly string[]
+  /** optional character ranges in `title` to highlight */
+  readonly matchRanges?: readonly [number, number][]
+  /** optional done state for todo rows */
+  readonly done?: boolean
+  /** file-backed rows (recents, starred, file-index hits) carry their path for cross-source dedupe */
   readonly path?: string
   readonly run: () => void
 }
@@ -74,10 +121,22 @@ export interface PaletteContext {
    *  dictionaries, whose words must not drift from the panes they open */
   readonly lang: Lang
   readonly recents: readonly RecentEntry[] | null
+  readonly starred?: readonly RecentEntry[] | null
+  readonly todos?: readonly TodoItem[] | null
   readonly skills: readonly UserSkillEntry[] | null
   readonly plugins: readonly InstalledPlugin[] | null
+  /** parsed input mode ('butler' when prefixed with `> `) */
+  readonly queryMode?: PaletteQueryMode
   /** the Ask AI fallback hands its query to the host (Home switches to the ask view) */
   readonly onAskAi: (query: string) => void
+  /** direct route to AI Butler (used by `> ` prefix and Ask AI Butler fallback) */
+  readonly onAskButler?: (query: string) => void
+  /** optional handler when a Desktop Todo is toggled from the palette */
+  readonly onToggleTodo?: (todoId: string) => void
+  /** optional handler when a Built-in Workflow is selected */
+  readonly onOpenWorkflow?: (workflowId: string) => void
+  /** optional handler to open/toggle the terminal drawer */
+  readonly onOpenTerminal?: () => void
   /** settings rows route through the host's settings modal (Home's
    *  SettingsTarget state) — the modal itself is a Home internal, not a bridge */
   readonly openSettings: (target: SettingsTarget) => void
@@ -110,11 +169,17 @@ export interface PaletteProvider {
 // ── the default registry ──
 
 export const PRIORITY = {
+  /** direct `> ` AI Butler mode always takes top slot */
+  butler: 1,
   create: 10,
   /** switching to what is already open outranks opening something new */
   tabs: 15,
+  starred: 18,
   recent: 20,
+  todos: 25,
   files: 30,
+  kb: 35,
+  workflows: 38,
   skills: 40,
   commands: 45,
   settings: 50,
@@ -124,13 +189,45 @@ export const PRIORITY = {
   ask: 100,
 } as const
 
+/** renderer-safe catalog of built-in workflow recipes (mirrors workflow-schema.ts) */
+export const BUILTIN_WORKFLOW_ITEMS: readonly {
+  readonly id: string
+  readonly title: string
+  readonly detail: string
+  readonly keywords: readonly string[]
+}[] = [
+  {
+    id: 'batch-doc-sanitize',
+    title: 'Batch Document Sanitize & Manifest',
+    detail: 'Sanitize CSV/MD/TXT/JSON files and emit deterministic manifest',
+    keywords: ['workflow', 'sanitize', 'csv', 'manifest', 'bom', 'clean'],
+  },
+  {
+    id: 'desktop-window-layout',
+    title: 'Desktop Window Layout Preset',
+    detail: 'Apply split/grid/focus window layout arrangement preset',
+    keywords: ['workflow', 'layout', 'window', 'split', 'grid', 'desktop'],
+  },
+  {
+    id: 'open-docs-summary',
+    title: 'Open Documents Summary Report',
+    detail: 'Gather open documents into a redacted Markdown summary report',
+    keywords: ['workflow', 'summary', 'report', 'markdown', 'docs'],
+  },
+]
+
 /** the palette's full source set, in display order */
 export function defaultPaletteProviders(): PaletteProvider[] {
   return [
+    createButlerRouteProvider(),
     createActionsProvider(),
     createTabsProvider(),
+    createStarredProvider(),
     createRecentsProvider(),
+    createTodosProvider(),
     createFilesProvider(),
+    createKbProvider(),
+    createWorkflowsProvider(),
     createSkillsProvider(),
     createEditorCommandsProvider(),
     createSettingsProvider(),
@@ -140,14 +237,76 @@ export function defaultPaletteProviders(): PaletteProvider[] {
   ]
 }
 
+/**
+ * Direct AI Butler command router activated by the `> ` prefix. When active,
+ * the prompt sits at the top so pressing Enter delegates immediately.
+ */
+export function createButlerRouteProvider(): PaletteProvider {
+  return {
+    id: 'butler',
+    priority: PRIORITY.butler,
+    fileQuickOpen: true,
+    getRows(query, ctx) {
+      const parsed = parsePaletteQuery(query)
+      const isButler = ctx.queryMode === 'butler' || parsed.mode === 'butler'
+      if (!isButler) return []
+      const text = parsed.text
+      const label = text ? `${ctx.strings.askButler}: ${text}` : ctx.strings.askButler
+      return [
+        {
+          ...plainRow(
+            'butler',
+            'butler:ask',
+            label,
+            ctx.strings.butlerModeHint,
+            { kind: 'sparkle' },
+            () => dispatchButlerQuery(text, ctx),
+            'AI Butler',
+          ),
+          shortcut: shortcutForRow('butler:ask'),
+        },
+      ]
+    },
+  }
+}
+
 function createActionsProvider(): PaletteProvider {
   return {
     id: 'create',
     priority: PRIORITY.create,
     getRows(query, ctx) {
-      const rows = buildCreateRows(ctx.strings)
-      const q = query.trim()
-      return q ? rankRows(q, rows) : rows
+      const parsed = parsePaletteQuery(query)
+      if (ctx.queryMode === 'butler' || parsed.mode === 'butler') return []
+      const rows = buildCreateRows(ctx.strings, ctx.onOpenTerminal)
+      return parsed.text ? rankRows(parsed.text, rows) : rows
+    },
+  }
+}
+
+export function createStarredProvider(): PaletteProvider {
+  return {
+    id: 'starred',
+    priority: PRIORITY.starred,
+    fileQuickOpen: true,
+    getRows(query, ctx) {
+      const parsed = parsePaletteQuery(query)
+      if (ctx.queryMode === 'butler' || parsed.mode === 'butler') return []
+      const rows = (ctx.starred ?? []).map((entry) => ({
+        ...plainRow(
+          'starred',
+          `starred:${entry.path}`,
+          entry.name,
+          entry.missing ? ctx.strings.missingFile : folderOf(entry.path),
+          { kind: 'star' },
+          () => void window.aiOffice?.openPath?.(entry.path),
+          '',
+          entry.missing,
+          entry.path,
+        ),
+        recencyMs: entry.mtimeMs,
+        keywords: ['starred', 'star', 'favorite', entry.ext],
+      }))
+      return parsed.text ? rankRows(parsed.text, rows) : rows.slice(0, STARRED_EMPTY_LIMIT)
     },
   }
 }
@@ -158,8 +317,10 @@ function createRecentsProvider(): PaletteProvider {
     priority: PRIORITY.recent,
     fileQuickOpen: true,
     getRows(query, ctx) {
-      const rows = (ctx.recents ?? []).map((entry) =>
-        plainRow(
+      const parsed = parsePaletteQuery(query)
+      if (ctx.queryMode === 'butler' || parsed.mode === 'butler') return []
+      const rows = (ctx.recents ?? []).map((entry) => ({
+        ...plainRow(
           'recent',
           `recent:${entry.path}`,
           entry.name,
@@ -170,11 +331,236 @@ function createRecentsProvider(): PaletteProvider {
           entry.missing,
           entry.path,
         ),
-      )
-      const q = query.trim()
-      return q ? rankRows(q, rows) : rows.slice(0, RECENT_EMPTY_LIMIT)
+        recencyMs: entry.mtimeMs,
+        keywords: [entry.ext],
+      }))
+      return parsed.text ? rankRows(parsed.text, rows) : rows.slice(0, RECENT_EMPTY_LIMIT)
     },
   }
+}
+
+/**
+ * Desktop Todos quick search and toggle source. Typing "todo" or any task word
+ * finds matching items and Enter flips their completion state via `todosSave`.
+ */
+export function createTodosProvider(): PaletteProvider {
+  return {
+    id: 'todos',
+    priority: PRIORITY.todos,
+    getRows(query, ctx) {
+      const parsed = parsePaletteQuery(query)
+      if (ctx.queryMode === 'butler' || parsed.mode === 'butler') return []
+      if (!parsed.text) return []
+      const items = ctx.todos ?? []
+      if (items.length === 0) return []
+      const rows: PaletteRow[] = items.map((item) => ({
+        ...plainRow(
+          'todos',
+          `todo:${item.id}`,
+          item.text,
+          ctx.strings.groupTodos,
+          { kind: 'check' },
+          () => {
+            if (ctx.onToggleTodo) {
+              ctx.onToggleTodo(item.id)
+              return
+            }
+            const next = items.map((entry) =>
+              entry.id === item.id ? { ...entry, done: !entry.done } : entry,
+            )
+            void (window.aiOffice as Partial<HomeApi> | undefined)?.todosSave?.(next)?.catch(() => undefined)
+          },
+          item.done ? ctx.strings.todoDone : ctx.strings.todoOpen,
+        ),
+        done: item.done,
+        keywords: ['todo', 'task', 'desktop'],
+      }))
+      return rankRows(parsed.text, rows)
+    },
+  }
+}
+
+/**
+ * Built-in declarative workflows quick launcher. Selecting a workflow opens
+ * the Butler Desk workbench or invokes the host workflow callback.
+ */
+export function createWorkflowsProvider(): PaletteProvider {
+  return {
+    id: 'workflows',
+    priority: PRIORITY.workflows,
+    getRows(query, ctx) {
+      const parsed = parsePaletteQuery(query)
+      if (ctx.queryMode === 'butler' || parsed.mode === 'butler') return []
+      if (!parsed.text) return []
+      const rows: PaletteRow[] = BUILTIN_WORKFLOW_ITEMS.map((wf) => ({
+        ...plainRow(
+          'workflows',
+          `workflow:${wf.id}`,
+          wf.title,
+          wf.detail,
+          { kind: 'workflow' },
+          () => {
+            if (ctx.onOpenWorkflow) {
+              ctx.onOpenWorkflow(wf.id)
+              return
+            }
+            const api = window.aiOffice as Partial<HomeApi> | undefined
+            if (typeof api?.butlerOpenDesk === 'function') {
+              void api.butlerOpenDesk().catch(() => undefined)
+            } else {
+              ctx.onAskAi(`${ctx.strings.workflowDryRun}: ${wf.title}`)
+            }
+          },
+          ctx.strings.workflowRun,
+        ),
+        keywords: wf.keywords,
+      }))
+      return rankRows(parsed.text, rows)
+    },
+  }
+}
+
+/**
+ * Knowledge Base quick search provider with debounce, stale-generation drop,
+ * and graceful fallback when the bridge is missing or rejects.
+ */
+export function createKbProvider(options?: {
+  readonly search?: (q: string) => Promise<readonly KbRecallHit[]>
+  readonly open?: (path: string) => void
+  readonly debounceMs?: number
+  readonly limit?: number
+}): PaletteProvider {
+  const limit = options?.limit ?? KB_ROW_LIMIT
+  const debounceMs = options?.debounceMs ?? KB_DEBOUNCE_MS
+  const search =
+    options?.search ??
+    (async (q: string): Promise<readonly KbRecallHit[]> => {
+      if (typeof window === 'undefined') return []
+      const api = window.aiOffice as Partial<HomeApi> | undefined
+      if (typeof api?.kbRecallTest === 'function') {
+        try {
+          return (await api.kbRecallTest({ q, limit })) ?? []
+        } catch {
+          return []
+        }
+      }
+      if (typeof api?.kbSearch === 'function') {
+        try {
+          const result = await api.kbSearch({ q, limit })
+          const hits = Array.isArray(result) ? result : result?.hits ?? []
+          return hits.map((hit) => ({
+            path: hit.path,
+            name: hit.name,
+            ext: hit.ext,
+            snippet: hit.snippet ?? '',
+          }))
+        } catch {
+          return []
+        }
+      }
+      return []
+    })
+  const open =
+    options?.open ??
+    ((path: string) => void (window.aiOffice as Partial<HomeApi> | undefined)?.openPath?.(path))
+
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let abandon: (() => void) | null = null
+  let gen = 0
+  let disposed = false
+  let lastQuery = ''
+  let lastPromise: Promise<PaletteRow[]> = Promise.resolve([])
+
+  return {
+    id: 'kb',
+    priority: PRIORITY.kb,
+    dispose() {
+      disposed = true
+      gen += 1
+      if (timer) clearTimeout(timer)
+      timer = null
+      abandon?.()
+      abandon = null
+    },
+    getRows(query, ctx) {
+      const parsed = parsePaletteQuery(query)
+      if (ctx.queryMode === 'butler' || parsed.mode === 'butler' || !parsed.text) {
+        gen += 1
+        if (timer) clearTimeout(timer)
+        timer = null
+        abandon?.()
+        abandon = null
+        lastQuery = ''
+        lastPromise = Promise.resolve([])
+        return []
+      }
+      const q = parsed.text
+      if (q === lastQuery) return lastPromise
+      disposed = false
+      gen += 1
+      const myGen = gen
+      if (timer) clearTimeout(timer)
+      abandon?.()
+      lastQuery = q
+      lastPromise = new Promise<PaletteRow[]>((resolve) => {
+        abandon = () => resolve([])
+        timer = setTimeout(() => {
+          timer = null
+          abandon = null
+          if (disposed || gen !== myGen) {
+            resolve([])
+            return
+          }
+          search(q).then(
+            (hits) => {
+              if (disposed || gen !== myGen) {
+                resolve([])
+                return
+              }
+              resolve(
+                hits.slice(0, limit).map((hit) =>
+                  plainRow(
+                    'kb',
+                    `kb:${hit.path}`,
+                    hit.name,
+                    hit.snippet || folderOf(hit.path),
+                    { kind: 'book' },
+                    () => open(hit.path),
+                    ctx.strings.groupKb,
+                    false,
+                    hit.path,
+                  ),
+                ),
+              )
+            },
+            () => resolve([]),
+          )
+        }, debounceMs)
+      })
+      return lastPromise
+    },
+  }
+}
+
+function dispatchButlerQuery(query: string, ctx: PaletteContext): void {
+  const text = query.trim()
+  if (ctx.onAskButler) {
+    ctx.onAskButler(text)
+    return
+  }
+  const api = typeof window === 'undefined' ? undefined : (window.aiOffice as Partial<HomeApi> | undefined)
+  if (text && typeof api?.butlerSubmit === 'function') {
+    void api.butlerSubmit(text).catch(() => undefined)
+    if (typeof api.butlerOpenDesk === 'function') {
+      void api.butlerOpenDesk().catch(() => undefined)
+    }
+    return
+  }
+  if (typeof api?.butlerOpenDesk === 'function') {
+    void api.butlerOpenDesk().catch(() => undefined)
+    return
+  }
+  if (text) ctx.onAskAi(text)
 }
 
 function createSkillsProvider(): PaletteProvider {
@@ -869,17 +1255,22 @@ export function createAskAiProvider(): PaletteProvider {
     priority: PRIORITY.ask,
     fileQuickOpen: true,
     getRows(query, ctx) {
-      const q = query.trim()
+      const parsed = parsePaletteQuery(query)
+      if (ctx.queryMode === 'butler' || parsed.mode === 'butler') return []
+      const q = parsed.text
       if (!q) return []
       return [
-        plainRow(
-          'ask',
-          'ask:ai',
-          `${ctx.strings.askAi}: ${q}`,
-          ctx.strings.hintAskAi,
-          { kind: 'sparkle' },
-          () => ctx.onAskAi(q),
-        ),
+        {
+          ...plainRow(
+            'ask',
+            'ask:ai',
+            `${ctx.strings.askButler}: ${q}`,
+            ctx.strings.hintAskButler,
+            { kind: 'sparkle' },
+            () => (ctx.onAskButler ? ctx.onAskButler(q) : ctx.onAskAi(q)),
+          ),
+          shortcut: shortcutForRow('butler:ask'),
+        },
       ]
     },
   }
@@ -889,18 +1280,16 @@ export function createAskAiProvider(): PaletteProvider {
 
 /**
  * Folds every provider's rows into the flat list the palette renders:
- * priority order, then three cross-source rules —
+ * priority order, then cross-source dedupe rules —
  *
- * 1. A file-index hit shadows the recents row and the open-tab row of the same
- *    path. All three rows end at the same tab, and the hit earned its slot by
- *    matching the live query against the file's content while the others only
- *    repeat its name or title, so they yield.
- * 2. An open tab shadows the recents row of the same path: an open document
- *    is by definition recently used, so the recents row would repeat the
- *    switcher row on every empty query. The switcher (higher priority) keeps
- *    the slot.
- * 3. The Ask AI fallback survives the row cap: it is the one row that always
- *    answers, so the cap applies to everything else and the fallback appends.
+ * 1. A file-index hit shadows recents, starred, and open-tab rows of the same
+ *    path because it matched the live query against content.
+ * 2. An open tab shadows recents and starred rows of the same path.
+ * 3. A starred row shadows the recents row of the same path.
+ * 4. A KB hit shadows duplicate file/recent/starred rows of the same path?
+ *    No — files take priority over KB so content hits stay visible, and KB
+ *    skips paths already shown in files/tabs/starred/recent.
+ * 5. The Ask AI Butler fallback survives the row cap.
  */
 export function mergePaletteRows(
   parts: ReadonlyArray<{ readonly priority: number; readonly rows: readonly PaletteRow[] }>,
@@ -908,10 +1297,14 @@ export function mergePaletteRows(
   const ordered = [...parts].sort((a, b) => a.priority - b.priority)
   const filePaths = new Set<string>()
   const tabPaths = new Set<string>()
+  const starredPaths = new Set<string>()
+  const recentPaths = new Set<string>()
   for (const part of ordered) {
     for (const row of part.rows) {
       if (row.group === 'files' && row.path) filePaths.add(row.path)
       if (row.group === 'tabs' && row.path) tabPaths.add(row.path)
+      if (row.group === 'starred' && row.path) starredPaths.add(row.path)
+      if (row.group === 'recent' && row.path) recentPaths.add(row.path)
     }
   }
   const askRows: PaletteRow[] = []
@@ -922,24 +1315,44 @@ export function mergePaletteRows(
         askRows.push(row)
         continue
       }
-      if ((row.group === 'recent' || row.group === 'tabs') && row.path && filePaths.has(row.path)) {
+      if (
+        (row.group === 'recent' || row.group === 'starred' || row.group === 'tabs') &&
+        row.path &&
+        filePaths.has(row.path)
+      ) {
         continue
       }
-      // an open document is by definition recently used, so its recents row
-      // would always repeat its switcher row; the switcher (higher priority)
-      // keeps the slot, exactly as a files hit does
-      if (row.group === 'recent' && row.path && tabPaths.has(row.path)) continue
+      if (
+        (row.group === 'recent' || row.group === 'starred') &&
+        row.path &&
+        tabPaths.has(row.path)
+      ) {
+        continue
+      }
+      if (row.group === 'recent' && row.path && starredPaths.has(row.path)) {
+        continue
+      }
+      if (
+        row.group === 'kb' &&
+        row.path &&
+        (filePaths.has(row.path) || tabPaths.has(row.path) || starredPaths.has(row.path) || recentPaths.has(row.path))
+      ) {
+        continue
+      }
       rest.push(row)
     }
   }
   return [...rest.slice(0, Math.max(0, RESULT_CAP - askRows.length)), ...askRows]
 }
 
-export { RECENT_LOAD_LIMIT }
+export { RECENT_LOAD_LIMIT, STARRED_LOAD_LIMIT }
 
 // ── row helpers ──
 
-function buildCreateRows(strings: CommandPaletteStrings): PaletteRow[] {
+function buildCreateRows(
+  strings: CommandPaletteStrings,
+  onOpenTerminal?: () => void,
+): PaletteRow[] {
   return [
     commandRow(
       'doc',
@@ -976,6 +1389,13 @@ function buildCreateRows(strings: CommandPaletteStrings): PaletteRow[] {
       'html',
       () => void window.aiOffice.newHtml(),
     ),
+    commandRow(
+      'whiteboard',
+      strings.cmdNewWhiteboard,
+      strings.hintNewWhiteboard,
+      'board',
+      () => void (window.aiOffice as Partial<HomeApi> | undefined)?.newWhiteboard?.(),
+    ),
     // the browser is the Web tile's app: browsing the live web, not editing files
     commandRow(
       'browser',
@@ -991,6 +1411,28 @@ function buildCreateRows(strings: CommandPaletteStrings): PaletteRow[] {
       'pdf',
       () => void window.aiOffice.newPdf(),
     ),
+    {
+      ...plainRow(
+        'create',
+        'create:terminal',
+        strings.cmdOpenTerminal,
+        strings.hintOpenTerminal,
+        { kind: 'terminal' },
+        () => {
+          if (onOpenTerminal) {
+            onOpenTerminal()
+            return
+          }
+          const api = window.aiOffice as Partial<HomeApi> | undefined
+          if (typeof api?.terminalOpenTab === 'function') {
+            void api.terminalOpenTab().catch(() => undefined)
+          } else if (typeof api?.terminalRequestDrawer === 'function') {
+            void api.terminalRequestDrawer({ action: 'toggle' }).catch(() => undefined)
+          }
+        },
+      ),
+      shortcut: shortcutForRow('create:terminal'),
+    },
     commandRow(
       'browse',
       strings.cmdBrowse,
@@ -1008,14 +1450,16 @@ function commandRow(
   ext: string,
   run: () => void,
 ): PaletteRow {
+  const id = `create:${key}`
   return {
-    id: `create:${key}`,
+    id,
     group: 'create',
     title,
     detail,
-    icon: ext === 'folder' ? { kind: 'folder' } : { kind: 'file', ext },
+    icon: ext === 'folder' ? { kind: 'folder' } : ext === 'globe' ? { kind: 'globe' } : { kind: 'file', ext },
     missing: false,
     chip: '',
+    shortcut: shortcutForRow(id),
     run,
   }
 }
@@ -1031,54 +1475,28 @@ function plainRow(
   missing = false,
   path?: string,
 ): PaletteRow {
-  return { id, group, title, detail, icon, missing, chip, path, run }
+  const shortcut = shortcutForRow(id)
+  return {
+    id,
+    group,
+    title,
+    detail,
+    icon,
+    missing,
+    chip,
+    ...(shortcut ? { shortcut } : {}),
+    path,
+    run,
+  }
 }
 
 /** keep the rows whose title or detail matches, best first, source order on ties */
 function rankRows(query: string, rows: readonly PaletteRow[]): PaletteRow[] {
-  return rows
-    .map((row, index) => ({ row, index, score: scoreMatch(query, row.title, row.detail) }))
-    .filter((entry) => entry.score !== null)
-    .sort((a, b) => b.score! - a.score! || a.index - b.index)
-    .map((entry) => entry.row)
-}
-
-/**
- * Case-insensitive substring + subsequence score, higher = better; null means
- * "no match". A substring beats a subsequence, the title beats the detail line,
- * and an earlier hit beats a later one; equal scores keep the source order
- * (`rankRows` sorts stably by construction).
- */
-export function scoreMatch(query: string, title: string, detail = ''): number | null {
-  const q = query.trim().toLowerCase()
-  if (!q) return 0
-  const t = title.toLowerCase()
-  const d = detail.toLowerCase()
-  const inTitle = t.indexOf(q)
-  if (inTitle === 0) return 1000
-  if (inTitle > 0) return 900 - Math.min(inTitle, 100)
-  const inDetail = d.indexOf(q)
-  if (inDetail === 0) return 800
-  if (inDetail > 0) return 700 - Math.min(inDetail, 100)
-  const titleSpread = subsequenceSpread(q, t)
-  if (titleSpread !== null) return 600 - Math.min(titleSpread, 200)
-  const detailSpread = subsequenceSpread(q, d)
-  if (detailSpread !== null) return 500 - Math.min(detailSpread, 200)
-  return null
-}
-
-/** how far apart the query's characters sit in `text` when matched in order
- *  (0 = contiguous), or null when they do not all appear in order */
-function subsequenceSpread(query: string, text: string): number | null {
-  let from = 0
-  let spread = 0
-  for (const ch of query) {
-    const at = text.indexOf(ch, from)
-    if (at === -1) return null
-    spread += at - from
-    from = at + 1
-  }
-  return spread
+  return rankItems(query, rows).map((ranked) =>
+    ranked.titleMatches.length > 0
+      ? { ...ranked.item, matchRanges: ranked.titleMatches }
+      : ranked.item,
+  )
 }
 
 /** the directory part of a path, both separators honored; '' at the root */

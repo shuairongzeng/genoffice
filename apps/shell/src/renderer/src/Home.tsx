@@ -877,11 +877,14 @@ export function Home() {
   // the shell's Ctrl/Cmd+K summon (tab views, global hotkey, tray) is always
   // the full registry — every open path stamps the scope it opened with
   const [paletteScope, setPaletteScope] = useState<'files' | undefined>(undefined)
+  const paletteScopeRef = useRef<'files' | undefined>(undefined)
+  paletteScopeRef.current = paletteScope
   useEffect(
     () =>
       window.aiOffice.onPaletteOpen?.(() => {
+        const wasFiles = paletteScopeRef.current === 'files'
         setPaletteScope(undefined)
-        setPaletteOpen(true)
+        setPaletteOpen((open) => (wasFiles ? true : !open))
       }),
     [],
   )
@@ -4119,6 +4122,7 @@ export function Home() {
             onClose={() => setPaletteOpen(false)}
             onAskAi={submitAskQuery}
             onOpenSettings={openSettings}
+            onOpenTerminal={toggleTerminalDrawer}
             scope={paletteScope}
           />
         </Suspense>
