@@ -113,6 +113,8 @@ describe('drop-shelf-store', () => {
       'relative/file.txt',
       '\\\\server\\share\\a.txt',
       'C:\\tmp\\bad\0name.txt',
+      'C:\\tmp\\a\\..\\b.txt',
+      '/tmp/a/../b.txt',
       'C:\\tmp\\CON.txt',
       'C:\\tmp\\NUL .docx',
       'C:\\tmp\\com0.json',

@@ -153,6 +153,7 @@ export function isValidShelfFilePathSyntax(raw: string): boolean {
 
   const segments = body.split(/[\\/]+/).filter(Boolean)
   for (const segment of segments) {
+    if (segment === '..') return false
     const cleaned = segment.replace(/[ .]+$/, '')
     const dotIdx = cleaned.indexOf('.')
     const stem = (dotIdx === -1 ? cleaned : cleaned.slice(0, dotIdx)).replace(/[ .]+$/, '')

@@ -4,7 +4,7 @@
  * - Quick Workflow Tiles listing, single-flight execution, and AbortSignal cancel
  */
 
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, ipcMain, shell } from 'electron'
 import {
@@ -95,13 +95,22 @@ export function registerDesktopWidgetsIpc(deps: DesktopWidgetsIpcDeps = {}): voi
         if (!isSafeRevealPath(item.content) || !existsSync(item.content)) {
           return { ok: false, error: 'File path is missing or inaccessible.' }
         }
-        if (isProgramLaunchPath(item.content)) {
+        let realPath: string
+        try {
+          realPath = realpathSync(item.content)
+        } catch {
+          return { ok: false, error: 'File path is missing or inaccessible.' }
+        }
+        if (!isSafeRevealPath(realPath)) {
+          return { ok: false, error: 'Refused to open unsafe or network file target.' }
+        }
+        if (isProgramLaunchPath(item.content) || isProgramLaunchPath(realPath)) {
           return { ok: false, error: 'Refused to launch executable or program bundle.' }
         }
-        if (deps.openDocumentPath?.(item.content)) {
+        if (deps.openDocumentPath?.(realPath)) {
           return { ok: true }
         }
-        const errText = await shell.openPath(item.content)
+        const errText = await shell.openPath(realPath)
         return errText ? { ok: false, error: errText } : { ok: true }
       }
       return { ok: false, error: 'Text snippets cannot be opened directly.' }

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -79,13 +79,31 @@ describe('desktop-widgets-ipc', () => {
     expect(openPathMock).not.toHaveBeenCalled()
     expect(openedDocs).toEqual([])
 
+    // Symlink disguised as .md pointing to an executable must be refused after realpath resolution.
+    const symlinkMd = join(dir, 'disguised.md')
+    let symlinkCreated = false
+    try {
+      symlinkSync(exePath, symlinkMd, 'file')
+      symlinkCreated = true
+    } catch {
+      // Unprivileged Windows environments may forbid file symlinks.
+    }
+    if (symlinkCreated) {
+      const symAdd = (await add({}, { kind: 'file', content: symlinkMd })) as DropShelfAddResult
+      expect(symAdd.ok).toBe(true)
+      const symOpen = (await open({}, symAdd.item!.id)) as DropShelfOpenResult
+      expect(symOpen.ok).toBe(false)
+      expect(openPathMock).not.toHaveBeenCalled()
+      expect(openedDocs).toEqual([])
+    }
+
     const docPath = join(dir, 'note.md')
     writeFileSync(docPath, '# note', 'utf8')
     const docAdd = (await add({}, { kind: 'file', content: docPath })) as DropShelfAddResult
     expect(docAdd.ok).toBe(true)
     const docOpen = (await open({}, docAdd.item!.id)) as DropShelfOpenResult
     expect(docOpen.ok).toBe(true)
-    expect(openedDocs).toEqual([docPath])
+    expect(openedDocs).toEqual([realpathSync(docPath)])
 
     rmSync(docPath)
     const missingOpen = (await open({}, docAdd.item!.id)) as DropShelfOpenResult
