@@ -98,6 +98,7 @@ import { desktopStrings } from './desktop-strings'
 import type { DesktopStrings } from './desktop-strings'
 import { applyDesktopStacks, effectiveRecentsMode } from './desktop-stacks'
 import { MAX_SCOPE_PATHS } from './ask-intent'
+import { DesktopWidgetsHub } from './widgets/DesktopWidgetsHub'
 import './desktop.css'
 
 // ── grid geometry ───────────────────────────────────────
@@ -847,6 +848,7 @@ export function DesktopView({
   const ownerByItemIdRef = useRef(ownerByItemId)
   ownerByItemIdRef.current = ownerByItemId
   const widgetCount = items.length - icons.length
+  const [extraWidgetCount, setExtraWidgetCount] = useState(0)
   const openStackItem = useMemo(
     () =>
       openStackId
@@ -1342,8 +1344,8 @@ export function DesktopView({
   const freeLayout = prefs.sortMode === 'custom'
   const layoutPositions = freeLayout ? positions : EMPTY_POSITIONS
   const reservedCells = useMemo(
-    () => widgetReservedCellKeys(widgetCount, rows, viewportCols),
-    [widgetCount, rows, viewportCols],
+    () => widgetReservedCellKeys(widgetCount + extraWidgetCount, rows, viewportCols),
+    [widgetCount, extraWidgetCount, rows, viewportCols],
   )
 
   const resolvedGrid = useMemo(() => {
@@ -4201,6 +4203,11 @@ export function DesktopView({
           </div>
         )}
       </div>
+      <DesktopWidgetsHub
+        lang={lang}
+        onOpenButler={onOpenButler}
+        onPinnedCountChange={setExtraWidgetCount}
+      />
       {propsTarget !== null && (
         <IconPropsDialog
           key={propsTarget.path}

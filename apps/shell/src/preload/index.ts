@@ -946,6 +946,44 @@ const homeApi: HomeApi = {
   async todosSave(items) {
     await ipcRenderer.invoke(HOME_CHANNELS.todosSave, items)
   },
+  async dropShelfList() {
+    const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.dropShelfList)
+    return Array.isArray(result) ? result : []
+  },
+  async dropShelfAdd(input) {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.dropShelfAdd, input)) as Awaited<
+      ReturnType<NonNullable<HomeApi['dropShelfAdd']>>
+    >
+  },
+  async dropShelfRemove(id) {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.dropShelfRemove, id)) as Awaited<
+      ReturnType<NonNullable<HomeApi['dropShelfRemove']>>
+    >
+  },
+  async dropShelfClear(opts) {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.dropShelfClear, opts)) as Awaited<
+      ReturnType<NonNullable<HomeApi['dropShelfClear']>>
+    >
+  },
+  async dropShelfOpen(id) {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.dropShelfOpen, id)) as Awaited<
+      ReturnType<NonNullable<HomeApi['dropShelfOpen']>>
+    >
+  },
+  async workflowsList() {
+    const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.workflowsList)
+    return Array.isArray(result) ? result : []
+  },
+  async workflowsRun(recipeId) {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.workflowsRun, recipeId)) as Awaited<
+      ReturnType<NonNullable<HomeApi['workflowsRun']>>
+    >
+  },
+  async workflowsCancel(recipeId) {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.workflowsCancel, recipeId)) as Awaited<
+      ReturnType<NonNullable<HomeApi['workflowsCancel']>>
+    >
+  },
   async desktopLayout() {
     return (await ipcRenderer.invoke(HOME_CHANNELS.desktopLayout)) as DesktopLayout
   },

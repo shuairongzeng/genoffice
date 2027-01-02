@@ -179,6 +179,7 @@ import {
   registerTodosIpc,
   readTodos,
 } from './todos-ipc'
+import { registerDesktopWidgetsIpc } from './desktop-widgets-ipc'
 import { statPathEntries } from './recent-files'
 import { runEditorCommand as dispatchEditorCommand } from './editor-command-dispatch'
 import {
@@ -7478,6 +7479,18 @@ registerDesktopIpc({
   onDesktopPrefsChanged: (prefs) => {
     tabManager?.setTopBarAutoHideEnabled(prefs.autoHideTopBarOnMaximize !== false)
   },
+})
+registerDesktopWidgetsIpc({
+  openDocumentPath: (filePath) => openDocumentPath(filePath),
+  listOpenDocuments: async () =>
+    (tabManager ? await tabManager.listWithDirty() : []).map((t) => ({
+      id: t.id,
+      kind: t.kind,
+      title: t.title,
+      ...(t.filePath !== undefined ? { filePath: t.filePath } : {}),
+      dirty: t.dirty,
+      active: t.active,
+    })),
 })
 registerDetachedPinsIpc()
 registerSystemPresenceIpc(() => systemPresence)
