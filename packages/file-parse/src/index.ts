@@ -8,5 +8,14 @@ export { docToText } from './doc'
 export { docxToText } from './docx'
 export { pptToText } from './ppt'
 export { pptxToText } from './pptx'
-export { xlsxToText } from './xlsx'
+export {
+  XlsxRangeReadError,
+  readXlsxChartSnapshot,
+  readXlsxRange,
+  xlsxToText,
+  type XlsxChartReadOptions,
+  type XlsxRangeReadErrorCode,
+  type XlsxRangeReadOptions,
+  type XlsxRangeReadResult,
+} from './xlsx'
 export { pdfToText, type PdfToTextOptions } from './pdf'

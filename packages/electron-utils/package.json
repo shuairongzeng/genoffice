@@ -16,6 +16,7 @@
     "./font-store": "./src/font-store.ts",
     "./generated-images": "./src/generated-images.ts",
     "./headless-export": "./src/headless-export.ts",
+    "./live-link-manifest": "./src/live-link-manifest.ts",
     "./main-proxy": "./src/main-proxy.ts",
     "./print-cups": "./src/print-cups.ts",
     "./printer-options": "./src/printer-options.ts",
