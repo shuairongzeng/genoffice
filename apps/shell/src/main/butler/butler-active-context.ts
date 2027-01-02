@@ -76,6 +76,7 @@ export interface ButlerActiveContextDeps {
   readonly statePath: string
   readonly now?: () => number
   readonly getActiveTab: () => ActiveTabCandidate | null
+  readonly getSplitTabs?: () => readonly ActiveTabCandidate[]
   readonly isPathGranted: (filePath: string) => boolean
   readonly readExcerptOverride?: (tab: ActiveTabCandidate, maxChars: number) => Promise<string | undefined> | string | undefined
 }
@@ -234,6 +235,9 @@ export function formatActiveContextPromptBlock(
     lines.push(`Excerpt${snapshot.excerptTruncated ? ' (truncated)' : ''}:`)
     lines.push(sanitizeFenceText(snapshot.excerpt))
   }
+  if (snapshot.splitTabs?.length) {
+    lines.push('Split panes:', ...snapshot.splitTabs.map((p) => `- ${sanitizeFenceText(p.title)} (${sanitizeFenceText(p.kind)}) | ${p.pathGranted && p.filePath ? sanitizeFenceText(p.filePath) : '[not granted]'}`))
+  }
 
   const inner = lines.join('\n')
   const openTag = '<active_document_context>\n'
@@ -306,6 +310,13 @@ export function createButlerActiveContextBridge(
     // Re-check active tab after async read to flag mid-capture switches.
     const latestTab = deps.getActiveTab()
     const stale = Boolean(latestTab && latestTab.id !== tab.id)
+    const seenSplitIds = new Set<string>()
+    const splitTabs = (deps.getSplitTabs?.() ?? []).filter((p) => p?.id && !SKIPPED_TAB_KINDS.has(p.kind) && !seenSplitIds.has(p.id) && seenSplitIds.add(p.id)).slice(0, 2).map((p) => {
+      const fp = typeof p.filePath === 'string' && !p.filePath.includes('\0') ? p.filePath.trim() : ''
+      const granted = Boolean(fp && deps.isPathGranted(fp))
+      const rt = redactActiveContextSecrets(sanitizeFenceText(p.title || 'Untitled')); const rp = granted ? redactActiveContextSecrets(sanitizeFenceText(fp)) : null; redactedCount += rt.redactedCount + (rp?.redactedCount ?? 0)
+      return { id: p.id, kind: clipCodePointSafe(sanitizeFenceText(p.kind || 'unknown'), MAX_KIND_LEN).text, title: clipCodePointSafe(rt.text || 'Untitled', MAX_TITLE_LEN).text, pathGranted: granted, ...(rp ? { filePath: clipCodePointSafe(rp.text, MAX_PATH_LEN).text } : {}) }
+    })
 
     return {
       captureId: `ctx-${randomBytes(4).toString('hex')}`,
@@ -319,6 +330,7 @@ export function createButlerActiveContextBridge(
       excerptTruncated,
       redactedCount,
       stale,
+      ...(splitTabs.length >= 2 ? { splitTabs } : {}),
     }
   }
 

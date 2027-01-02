@@ -5439,6 +5439,16 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
         ...(tab.filePath ? { filePath: tab.filePath } : {}),
       }
     },
+    getSplitTabs: () => {
+      if (!tabManager) return []
+      const pair = tabManager.getSplitTabs()
+      if (!pair) return []
+      const byId = new Map(tabManager.list().map((item) => [item.id, item]))
+      return [pair.left, pair.right].flatMap((entry) => {
+        const meta = entry ? byId.get(entry.id) : undefined
+        return meta ? [{ id: meta.id, kind: meta.kind, title: meta.title, ...(meta.filePath ? { filePath: meta.filePath } : {}) }] : []
+      })
+    },
     isPathGranted: (filePath) => {
       if (!shellWindow || shellWindow.isDestroyed()) return false
       return sharedPathGrants().has(shellWindow.webContents.id, filePath)

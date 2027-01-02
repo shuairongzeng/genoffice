@@ -38,12 +38,8 @@ import type { DocumentTabKind, OpenDocumentTab, TabKind, TabSummary } from '../s
 import { SPLIT_DEFAULT_RATIO, type SplitPaneSide, type SplitState } from '../shared/split-api'
 import { COMPARE_CHANNELS, type CompareOpenOptions } from '../shared/compare-api'
 import { TERMINAL_CHANNELS, type TerminalOpenTabOpts } from '../shared/terminal-api'
-import {
-  clampSplitRatio,
-  computeSplitRects,
-  isSplitEligibleKind,
-  pickSplitPair,
-} from './split-geometry'
+import { isSplitEligibleKind, pickSplitPair } from './split-geometry'
+import { clampSplitViewRatio, computeSplitViewLayout, isNarrowSplitViewport, SPLIT_DIVIDER_WIDTH, swapSplitViewPanes } from '../shared/split-view-layout'
 import { intersectRect, isSettledRect } from '../shared/tab-drag-geometry'
 import { DOCK_ITEM_COUNT, DOCK_SEPARATOR_COUNT } from '../shared/desktop-geometry'
 import {
@@ -932,27 +928,22 @@ export class TabManager {
     if (this.split && !this.split.suspended && !isPresenting) {
       const leftTab = this.tabs.find((t) => t.id === this.split!.leftTabId)
       const rightTab = this.tabs.find((t) => t.id === this.split!.rightTabId)
-      if (
-        !leftTab ||
-        !rightTab ||
-        leftTab.id === rightTab.id ||
-        !isSplitEligibleKind(leftTab.kind) ||
-        !isSplitEligibleKind(rightTab.kind)
-      ) {
+      if (!leftTab || !rightTab || (!leftTab.dormant && leftTab.view?.webContents?.isDestroyed?.()) || (!rightTab.dormant && rightTab.view?.webContents?.isDestroyed?.()) || leftTab.id === rightTab.id || !isSplitEligibleKind(leftTab.kind) || !isSplitEligibleKind(rightTab.kind)) {
         this.split = null
         this.notifySplitChange()
       } else {
         if (leftTab.dormant) this.reviveTab(leftTab)
         if (rightTab.dormant) this.reviveTab(rightTab)
-        const rects = computeSplitRects(bounds, this.split.ratio)
-        const ratioChanged = Math.abs(rects.effectiveRatio - this.split.ratio) > 1e-6
-        this.split.ratio = rects.effectiveRatio
+        const splitLayout = computeSplitViewLayout(bounds, this.split.ratio)
+        const ratioChanged = !splitLayout.collapsed && Math.abs(splitLayout.effectiveRatio - this.split.ratio) > 1e-6
+        if (!splitLayout.collapsed) this.split.ratio = splitLayout.effectiveRatio
         const ready = this.stageRect !== null
+        const focusedTab = this.split.activePane === 'right' ? rightTab : leftTab
         for (const t of this.tabs) {
-          t.view?.setVisible(ready && (t.id === leftTab.id || t.id === rightTab.id))
+          t.view?.setVisible(ready && (splitLayout.collapsed ? t.id === focusedTab.id : t.id === leftTab.id || t.id === rightTab.id))
         }
-        leftTab.view?.setBounds(rects.left)
-        rightTab.view?.setBounds(rects.right)
+        if (splitLayout.collapsed) focusedTab.view?.setBounds(splitLayout.single)
+        else { leftTab.view?.setBounds(splitLayout.left); rightTab.view?.setBounds(splitLayout.right) }
         if (leftTab.view) this.installPaletteShortcut(leftTab.view.webContents)
         if (rightTab.view) this.installPaletteShortcut(rightTab.view.webContents)
         if (ratioChanged) this.notifySplitChange()
@@ -1395,15 +1386,16 @@ export class TabManager {
   openSplit(targetTabId?: string, side?: SplitPaneSide): SplitState | null {
     const pair = pickSplitPair(this.tabs, this.activeId, this.split, targetTabId, side)
     if (!pair) return null
+    const nextActiveId = pair.activePane === 'left' ? pair.leftTabId : pair.rightTabId
+    if (this.split && !this.split.suspended && this.split.leftTabId === pair.leftTabId && this.split.rightTabId === pair.rightTabId && this.split.activePane === pair.activePane && this.activeId === nextActiveId) return this.getSplitState()
     this.split = {
       leftTabId: pair.leftTabId,
       rightTabId: pair.rightTabId,
       activePane: pair.activePane,
-      ratio: this.split?.ratio ?? SPLIT_DEFAULT_RATIO,
+      ratio: clampSplitViewRatio(this.split?.ratio ?? SPLIT_DEFAULT_RATIO),
       syncScroll: this.split?.syncScroll ?? false,
       suspended: false,
     }
-    const nextActiveId = pair.activePane === 'left' ? pair.leftTabId : pair.rightTabId
     this.activateTab(nextActiveId)
     return this.getSplitState()
   }
@@ -1421,16 +1413,8 @@ export class TabManager {
 
   swapSplit(): SplitState | null {
     if (!this.split) return null
-    const nextLeft = this.split.rightTabId
-    const nextRight = this.split.leftTabId
-    this.split.leftTabId = nextLeft
-    this.split.rightTabId = nextRight
-    if (this.activeId === nextLeft) this.split.activePane = 'left'
-    else if (this.activeId === nextRight) this.split.activePane = 'right'
-    else this.split.activePane = this.split.activePane === 'left' ? 'right' : 'left'
-    if (!this.split.suspended) {
-      this.layout()
-    }
+    this.split = swapSplitViewPanes(this.split)
+    if (!this.split.suspended) this.layout()
     this.notifySplitChange()
     this.onChanged()
     return this.getSplitState()
@@ -1439,13 +1423,9 @@ export class TabManager {
   setSplitRatio(ratio: number, commit = false): void {
     if (!this.split) return
     const bounds = this.contentBounds()
-    const clamped = isSettledRect(bounds)
-      ? clampSplitRatio(ratio, bounds.width)
-      : clampSplitRatio(ratio)
-    this.split.ratio = clamped
-    if (!this.split.suspended) {
-      this.layout()
-    }
+    const available = isSettledRect(bounds) && !isNarrowSplitViewport(bounds.width) ? Math.max(0, bounds.width - SPLIT_DIVIDER_WIDTH) : undefined
+    this.split.ratio = clampSplitViewRatio(ratio, available)
+    if (!this.split.suspended) this.layout()
     if (commit) {
       this.notifySplitChange()
       this.onChanged()
@@ -1556,23 +1536,17 @@ export class TabManager {
     if (this.split && !this.split.suspended && !isPresenting) {
       const leftTab = this.tabs.find((t) => t.id === this.split!.leftTabId)
       const rightTab = this.tabs.find((t) => t.id === this.split!.rightTabId)
-      if (
-        leftTab &&
-        rightTab &&
-        leftTab.id !== rightTab.id &&
-        isSplitEligibleKind(leftTab.kind) &&
-        isSplitEligibleKind(rightTab.kind)
-      ) {
+      if (leftTab && rightTab && (leftTab.dormant || !leftTab.view?.webContents?.isDestroyed?.()) && (rightTab.dormant || !rightTab.view?.webContents?.isDestroyed?.()) && leftTab.id !== rightTab.id && isSplitEligibleKind(leftTab.kind) && isSplitEligibleKind(rightTab.kind)) {
         if (leftTab.dormant) this.reviveTab(leftTab)
         if (rightTab.dormant) this.reviveTab(rightTab)
+        const splitLayout = isSettledRect(bounds) ? computeSplitViewLayout(bounds, this.split.ratio) : null
+        const focusedTab = this.split.activePane === 'right' ? rightTab : leftTab
         for (const t of this.tabs) {
-          t.view?.setVisible(ready && (t.id === leftTab.id || t.id === rightTab.id))
+          t.view?.setVisible(ready && (splitLayout?.collapsed ? t.id === focusedTab.id : t.id === leftTab.id || t.id === rightTab.id))
         }
-        if (isSettledRect(bounds)) {
-          const rects = computeSplitRects(bounds, this.split.ratio)
-          this.split.ratio = rects.effectiveRatio
-          leftTab.view?.setBounds(rects.left)
-          rightTab.view?.setBounds(rects.right)
+        if (splitLayout) {
+          if (splitLayout.collapsed) focusedTab.view?.setBounds(splitLayout.single)
+          else { this.split.ratio = splitLayout.effectiveRatio; leftTab.view?.setBounds(splitLayout.left); rightTab.view?.setBounds(splitLayout.right) }
         }
         if (leftTab.view) this.installPaletteShortcut(leftTab.view.webContents)
         if (rightTab.view) this.installPaletteShortcut(rightTab.view.webContents)
