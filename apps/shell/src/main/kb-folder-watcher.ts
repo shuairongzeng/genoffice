@@ -16,7 +16,7 @@
  *   FSWatcher/PerFolderWatch handle with zero leaks.
  */
 import { createHash } from 'node:crypto'
-import { createReadStream, watch, type FSWatcher } from 'node:fs'
+import { createReadStream, realpathSync, watch, type FSWatcher } from 'node:fs'
 import { lstat, readdir, realpath, stat } from 'node:fs/promises'
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import { isHiddenEntry, isSupportedTreeFile } from './folder-tree'
@@ -173,6 +173,15 @@ function mergeSummary(target: KbSyncSummary, delta: KbSyncSummary): void {
   if (delta.aborted) target.aborted = true
 }
 
+function canonicalizeRootPath(raw: string): string {
+  const resolved = resolve(raw)
+  try {
+    return realpathSync.native(resolved)
+  } catch {
+    return resolved
+  }
+}
+
 export class KbFolderWatcher {
   private readonly debounceMs: number
   private readonly pollIntervalMs: number
@@ -268,13 +277,13 @@ export class KbFolderWatcher {
     }
   }
 
-  /** Replace the watched root set cleanly; idempotent for unchanged roots. */
+    /** Replace the watched root set cleanly; idempotent for unchanged roots. */
   setRoots(nextRoots: readonly string[]): void {
     if (this.disposed) return
     const normalized = new Set<string>()
     for (const raw of nextRoots) {
       if (typeof raw !== 'string' || !raw.trim() || !isAbsolute(raw)) continue
-      normalized.add(resolve(raw))
+      normalized.add(canonicalizeRootPath(raw))
     }
     this.roots = [...normalized].sort()
 
@@ -474,7 +483,8 @@ export class KbFolderWatcher {
         continue
       }
       if (!lst.isFile() || !this.isIndexableName(rawPath)) continue
-      await this.processFile(rawPath, realRoots, summary, signal)
+      const realFile = await realpath(rawPath).catch(() => rawPath)
+      await this.processFile(realFile, realRoots, summary, signal)
     }
 
     if (toRemove.length > 0 && !signal.aborted && !this.disposed) {

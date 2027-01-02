@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { mkdir, mkdtemp, readFile, rename, rm, symlink, unlink, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, unlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -393,10 +393,11 @@ describe('kb-folder-watcher incremental sync & adversarial guards', () => {
 
   it('indexes filenames with spaces, Unicode, #, &, and shell metachars safely', async () => {
     const root = await makeTempDir('kb-watch-special-')
+    const realRoot = await realpath(root)
     const trickyNames = [
       'hello world #1 & report.txt',
       'contract $(id) `echo`.txt',
-      'memo_file_name_unicode.md',
+      '\u6d4b\u8bd5_\u65e5\u672c\u8a9e_\u{1f4c4}.md',
     ]
     for (const name of trickyNames) {
       await writeFile(join(root, name), `content of ${name}`)
@@ -418,7 +419,7 @@ describe('kb-folder-watcher incremental sync & adversarial guards', () => {
     expect(summary.indexed).toBe(trickyNames.length)
     expect(summary.errors).toBe(0)
     for (const name of trickyNames) {
-      expect(indexed.get(join(root, name))).toBe(`content of ${name}`)
+      expect(indexed.get(join(realRoot, name))).toBe(`content of ${name}`)
     }
     watcher.dispose()
   })
@@ -562,6 +563,7 @@ describe('kb-folder-watcher incremental sync & adversarial guards', () => {
 
   it('auto-syncs newly created files via real fs.watch debounce', async () => {
     const root = await makeTempDir('kb-watch-live-')
+    const realRoot = await realpath(root)
     const upserted: string[] = []
     const watcher = new KbFolderWatcher({
       roots: [root],
@@ -574,7 +576,7 @@ describe('kb-folder-watcher incremental sync & adversarial guards', () => {
       remove: async () => undefined,
     })
 
-    const target = join(root, 'live-note.txt')
+    const target = join(realRoot, 'live-note.txt')
     await writeFile(target, 'live watch payload')
     const deadline = Date.now() + 2500
     while (upserted.length === 0 && Date.now() < deadline) {
