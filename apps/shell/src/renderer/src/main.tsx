@@ -17,6 +17,7 @@ import '@genoffice/ui/ai-confirm-card.css'
 import '@genoffice/ui/scrollbar.css'
 import './home.css'
 import { ButlerHudEntry, isButlerHudView } from './butler-hud-entry'
+import { LiveLinkView, isLiveLinksView } from './LiveLinkStatusBar'
 import { applyAiPanelPrefs, installScreenTips } from '@genoffice/ui'
 import { loadStrings } from './strings'
 
@@ -49,6 +50,7 @@ const isAskPanel = isAskPanelView()
 const isDock = isDockView()
 const isTopBar = isTopBarView()
 const isButlerHud = isButlerHudView()
+const isLiveLinks = isLiveLinksView()
 
 const snap =
   !isHelp &&
@@ -58,7 +60,8 @@ const snap =
   !isAskPanel &&
   !isDock &&
   !isTopBar &&
-  !isButlerHud
+  !isButlerHud &&
+  !isLiveLinks
     ? window.aiOffice.bootSnapshot
     : undefined
 
@@ -127,6 +130,8 @@ void bootPrefsPromise.then(async ([lang, onboardingSeen, theme]) => {
           <TopBarEntry />
         ) : isButlerHud ? (
           <ButlerHudEntry />
+        ) : isLiveLinks ? (
+          <LiveLinkView />
         ) : isCompare ? (
           <React.Suspense fallback={<div className="boot" />}>
             <CompareView />

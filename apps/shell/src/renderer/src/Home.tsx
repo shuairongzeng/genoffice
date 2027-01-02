@@ -123,6 +123,7 @@ import { bindRecentsChanged, onFilesChanged } from './file-events'
 import { aiSetupNeeded } from './ai-setup-state'
 import { SettingsModalHost } from './settings-modal-host'
 import { DropToOpenOverlay } from './DropToOpenOverlay'
+import { ActiveTabLiveLinkSlot } from './LiveLinkStatusBar'
 
 const TemplateGallery = lazy(() =>
   import('./TemplateGallery').then((m) => ({ default: m.TemplateGallery })),
@@ -540,6 +541,15 @@ export function Home() {
   }, [])
   /** a document tab is the active tab right now (the desktop item is not) */
   const docTabActive = workActiveId !== null && workActiveId !== 'home'
+  const activeWorkTab = workTabs.find((tab) => tab.id === workActiveId) ?? null
+  const activeLiveLinkHost =
+    activeWorkTab &&
+    (activeWorkTab.kind === 'docs' ||
+      activeWorkTab.kind === 'slides' ||
+      activeWorkTab.kind === 'whiteboard')
+      ? activeWorkTab.kind
+      : null
+  const activeLiveLinkDocKey = activeWorkTab ? activeWorkTab.filePath || activeWorkTab.id : null
   const {
     onSplitToggle: handleSplitToggle,
     onSplitSwap: handleSplitSwap,
@@ -3875,6 +3885,13 @@ export function Home() {
          *  when a document tab is up — the strip keeps its margin above
          *  whatever lands here, and the AI drawer overlays it rather than
          *  carving anything off */}
+        {activeLiveLinkHost && activeLiveLinkDocKey && (
+          <ActiveTabLiveLinkSlot
+            documentKey={activeLiveLinkDocKey}
+            hostKind={activeLiveLinkHost}
+            lang={lang}
+          />
+        )}
         <div className="home-stage" ref={stageRef}>
           {docTabActive && splitState && !splitState.suspended && (
             <SplitDivider
