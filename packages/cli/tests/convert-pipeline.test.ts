@@ -102,4 +102,58 @@ describe('convert-pipeline CLI command', () => {
     expect(ok.json().detail.stats.pages).toBe(1)
     expect(ok.json().detail.stats.tablesExtracted).toBe(0)
   })
+
+  it('handles cyclic boards, 100KB single-heading markdown, empty markdown, and CJK/RTL idempotency', async () => {
+    const dir = tempDir()
+    const cyclicPath = join(dir, 'cycle.json')
+    writeFileSync(
+      cyclicPath,
+      JSON.stringify({
+        title: 'خطة دورة 周期评审 🚀',
+        nodes: [
+          { id: 'a', text: 'Draft 起草' },
+          { id: 'b', text: 'Review 评审' },
+          { id: 'c', text: 'Fix 修复' },
+        ],
+        edges: [
+          { from: 'a', to: 'b', label: 'send' },
+          { from: 'b', to: 'c', label: 'reject' },
+          { from: 'c', to: 'a', label: 'retry' },
+        ],
+      }),
+      'utf8',
+    )
+
+    const cycSlides = await run(['convert-pipeline', cyclicPath, '--format', 'outline', '--dry-run', '--json'], { cwd: dir })
+    expect(cycSlides.code).toBe(0)
+    expect(cycSlides.json().detail.stats.cyclesDetected).toBeGreaterThanOrEqual(1)
+
+    const docx1 = join(dir, 'cycle1.docx')
+    const docx2 = join(dir, 'cycle2.docx')
+    expect((await run(['convert-pipeline', cyclicPath, '--format', 'docx', '--out', docx1, '--json'], { cwd: dir })).code).toBe(0)
+    expect((await run(['convert-pipeline', cyclicPath, '--format', 'docx', '--out', docx2, '--json'], { cwd: dir })).code).toBe(0)
+    const z1 = await JSZip.loadAsync(readFileSync(docx1))
+    const z2 = await JSZip.loadAsync(readFileSync(docx2))
+    const xml1 = await z1.file('word/document.xml')!.async('string')
+    const xml2 = await z2.file('word/document.xml')!.async('string')
+    expect(xml1).toBe(xml2)
+    expect(xml1).toContain('<w:bidi/>')
+
+    const emptyMd = join(dir, 'empty.md')
+    writeFileSync(emptyMd, '   \n\n', 'utf8')
+    const emptyRes = await run(['convert-pipeline', emptyMd, '--format', 'outline', '--dry-run', '--json'], { cwd: dir })
+    expect(emptyRes.code).toBe(0)
+    expect(emptyRes.json().detail.stats.pages).toBe(3)
+
+    const hugeMd = join(dir, 'huge.md')
+    writeFileSync(hugeMd, `# Big Heading\n\n${'Chunk me safely across slides. '.repeat(3500)}`, 'utf8')
+    const hugeRes = await run(
+      ['convert-pipeline', hugeMd, '--format', 'outline', '--max-slides', '8', '--dry-run', '--json'],
+      { cwd: dir },
+    )
+    expect(hugeRes.code).toBe(0)
+    expect(hugeRes.json().detail.stats.pages).toBeLessThanOrEqual(8)
+    expect(hugeRes.json().detail.stats.chunksCreated).toBeGreaterThan(1)
+    expect(readdirSync(dir).filter((f) => f.endsWith('.part'))).toEqual([])
+  })
 })

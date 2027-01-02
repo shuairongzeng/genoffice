@@ -9,6 +9,7 @@
 import { HeuristicMetrics, type FontMetricsProvider } from '@genoffice/pptx-render'
 import {
   assertNotAborted,
+  clampInt,
   hasRtlText,
   sanitizeGeneratedTitle,
   stripIllegalXml,
@@ -88,6 +89,7 @@ const PALETTE = {
   primary: '#0F172A',
   secondary: '#334155',
   muted: '#64748B',
+  subtitle: '#CBD5E1',
   accent: '#0EA5E9',
   codeBg: '#F1F5F9',
   white: '#FFFFFF',
@@ -102,6 +104,7 @@ Palette:
 - ${PALETTE.primary} primary text
 - ${PALETTE.secondary} secondary text
 - ${PALETTE.muted} muted text
+- ${PALETTE.subtitle} dark-slide subtitle text
 - ${PALETTE.accent} accent
 - ${PALETTE.codeBg} code block surface
 `
@@ -139,7 +142,7 @@ export function parseMarkdownSections(
   opts: { splitLevel?: number; signal?: AbortSignal } = {},
 ): { docTitle?: string; sections: MarkdownSection[] } {
   assertNotAborted(opts.signal, 'parsing markdown')
-  const splitLevel = Math.max(1, Math.min(6, opts.splitLevel ?? 2))
+  const splitLevel = clampInt(opts.splitLevel, 2, 1, 6)
   const lines = markdown.replace(/\r\n?/g, '\n').split('\n')
 
   let docTitle: string | undefined
@@ -557,9 +560,9 @@ export async function convertMarkdownToSlides(
 ): Promise<MarkdownToSlidesResult> {
   assertNotAborted(opts.signal, 'markdown-to-slides start')
   const source = typeof markdown === 'string' ? markdown : ''
-  const maxSlides = Math.max(2, Math.min(MAX_DECK_PAGES, opts.maxSlides ?? MAX_DECK_PAGES))
-  const maxItems = Math.max(1, Math.min(12, opts.maxItemsPerSlide ?? 6))
-  const maxLines = Math.max(4, Math.min(20, opts.maxLinesPerSlide ?? 14))
+  const maxSlides = clampInt(opts.maxSlides, MAX_DECK_PAGES, 2, MAX_DECK_PAGES)
+  const maxItems = clampInt(opts.maxItemsPerSlide, 6, 1, 12)
+  const maxLines = clampInt(opts.maxLinesPerSlide, 14, 4, 20)
   const warnings: string[] = []
 
   const parsed = parseMarkdownSections(source, {
@@ -656,6 +659,9 @@ export async function convertMarkdownToSlides(
     if (opts.audit !== false) {
       audit = await auditDeck(pptx, { metrics })
       auditIssuesCount = audit.reduce((sum, page) => sum + page.findings.length, 0)
+      if (auditIssuesCount > 0) {
+        warnings.push(`layout audit reported ${auditIssuesCount} issue(s) across ${audit.length} slide(s)`)
+      }
     }
   }
 

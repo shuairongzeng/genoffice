@@ -6,6 +6,7 @@
 import { HeuristicMetrics, type FontMetricsProvider } from '@genoffice/pptx-render'
 import {
   assertNotAborted,
+  clampInt,
   hasRtlText,
   sanitizeGeneratedTitle,
   truncateByVisualWidth,
@@ -15,7 +16,7 @@ import { auditDeck, type DeckAuditPage } from './slides/audit-deck'
 import { buildDeckPptx, MAX_DECK_PAGES, type DeckSpec } from './slides/deck-spec'
 import { parseOutline, type DeckOutline, type OutlineIssue, type OutlinePage } from './slides/outline'
 import { SPEC_CANVAS_H, SPEC_CANVAS_W, type PageSpec, type SpecElement } from './slides/page-spec'
-import { checkPageAgainstOutline } from './slides/stage-check'
+import { checkPageAgainstOutline, offPaletteColors, stylePalette } from './slides/stage-check'
 import {
   parseWhiteboard,
   type BoardEdge,
@@ -35,6 +36,8 @@ export interface WhiteboardToSlidesOptions {
   buildPptx?: boolean
   /** Run layout audit on built PPTX (default true when buildPptx is true). */
   audit?: boolean
+  /** Optional style sheet markdown whose #RRGGBB colors are checked via stage-check. */
+  styleMarkdown?: string
   /** Optional font metrics provider; defaults to HeuristicMetrics. */
   fontMetrics?: FontMetricsProvider
   /** Cancellation signal checked between slide generation stages. */
@@ -59,6 +62,7 @@ export interface WhiteboardToSlidesResult {
   audit?: DeckAuditPage[]
   outlineIssues: OutlineIssue[]
   stageCheckIssues: OutlineIssue[]
+  offPalette: string[][]
   stats: WhiteboardToSlidesStats
   warnings: string[]
   board: ParsedWhiteboard
@@ -74,10 +78,16 @@ const PALETTE = {
   muted: '#64748B',
   accent: '#2563EB',
   accentSoft: '#DBEAFE',
+  darkBorder: '#334155',
+  darkAccentText: '#93C5FD',
+  darkBodyText: '#E2E8F0',
   warningBg: '#FEF3C7',
+  warningBorder: '#F59E0B',
   warningText: '#92400E',
   white: '#FFFFFF',
 } as const
+
+const STYLE_SHEET_FALLBACK = Object.values(PALETTE).join(' ')
 
 const BODY_LAYOUTS = ['three_column_cards', 'two_column_comparison', 'timeline_horizontal'] as const
 const ITEMS_PER_SLIDE = 6
@@ -529,7 +539,7 @@ export async function convertWhiteboardToSlides(
   assertNotAborted(opts.signal, 'whiteboard-to-slides start')
   const board = parseWhiteboard(input, { signal: opts.signal, fallbackTitle: opts.title })
   const title = sanitizeGeneratedTitle(opts.title ?? board.title, 'Whiteboard Deck')
-  const maxSlides = Math.max(2, Math.min(MAX_DECK_PAGES, opts.maxSlides ?? MAX_DECK_PAGES))
+  const maxSlides = clampInt(opts.maxSlides, MAX_DECK_PAGES, 2, MAX_DECK_PAGES)
   const warnings = [...board.warnings]
 
   const totalNodes = board.pages.reduce((s, p) => s + p.nodes.length, 0)
@@ -581,7 +591,9 @@ export async function convertWhiteboardToSlides(
   const outlineCheck = parseOutline(JSON.stringify(outlineObj))
   const outlineIssues = outlineCheck.ok ? outlineCheck.issues : [{ level: 'error' as const, message: outlineCheck.error }]
 
+  const palette = stylePalette(opts.styleMarkdown ?? STYLE_SHEET_FALLBACK)
   const stageCheckIssues: OutlineIssue[] = []
+  const offPalette: string[][] = []
   for (const [i, slide] of allSlides.entries()) {
     stageCheckIssues.push(
       ...checkPageAgainstOutline(
@@ -591,6 +603,7 @@ export async function convertWhiteboardToSlides(
         i,
       ),
     )
+    offPalette.push(offPaletteColors(slide.spec, palette))
   }
 
   const deckSpec: DeckSpec = { pages: allSlides.map((s) => s.spec) }
@@ -618,6 +631,7 @@ export async function convertWhiteboardToSlides(
     ...(audit ? { audit } : {}),
     outlineIssues,
     stageCheckIssues,
+    offPalette,
     stats: {
       pages: allSlides.length,
       boardPages: board.pages.length,
