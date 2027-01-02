@@ -1,9 +1,9 @@
 .kb-watch-ocr-bar {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 8px;
+  margin-top: 10px;
   font-size: 11.5px;
   color: var(--text-secondary, var(--text));
 }
