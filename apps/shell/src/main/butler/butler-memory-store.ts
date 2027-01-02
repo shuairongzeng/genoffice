@@ -29,6 +29,7 @@ import {
   type ButlerMemoryUpdateRequest,
 } from '../../shared/butler-v2-api'
 import { atomicWriteSecureFile } from './butler-secure-write'
+import { listButlerMemoriesViaSqlite, syncButlerMemoriesToSqlite } from './butler-memory-sqlite'
 
 const BUTLER_MEMORIES_FILENAME = 'butler-memories.json'
 const MAX_STORED_MEMORIES = BUTLER_MEMORY_MAX_STORED
@@ -347,8 +348,20 @@ export async function writeButlerMemories(
     memories: trimmed,
     updatedAt: Date.now(),
   }
-  await atomicWriteSecureFile(filePath, `${JSON.stringify(payload, null, 2)}\n`)
+  const json = `${JSON.stringify(payload, null, 2)}\n`
+  await atomicWriteSecureFile(filePath, json)
+  syncButlerMemoriesToSqlite(filePath, trimmed, json)
   return trimmed
+}
+
+/** Query memories via SQLite FTS5 hybrid backend, falling back cleanly to legacy JSON scan. */
+export async function queryButlerMemories(
+  filePath: string,
+  opts?: ButlerMemoryListQuery,
+): Promise<{ readonly items: readonly ButlerMemoryEntry[]; readonly queryTruncated: boolean }> {
+  const sqliteResult = listButlerMemoriesViaSqlite(filePath, opts)
+  if (sqliteResult) return sqliteResult
+  return listButlerMemories(await readButlerMemories(filePath), opts)
 }
 
 /** Idempotently insert or update long-term memories keyed by `sourceKey`. */
