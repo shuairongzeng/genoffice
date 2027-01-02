@@ -88,7 +88,7 @@ const CJK_RANGES: ReadonlyArray<readonly [number, number]> = [
 ]
 
 const WORD_CHAR_RE = /^[\p{L}\p{N}\p{M}]$/u
-const EMOJI_RUN_RE = /\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*/gu
+const EMOJI_RUN_RE = /(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*)/gu
 
 const EPHEMERAL_KEYWORD_SET = new Set([
   'temp',
@@ -958,7 +958,59 @@ export class ButlerMemorySqliteStore {
       if (!SQLITE_CORRUPT_RE.test(msg)) {
         throw err
       }
+      if (this.tryRepairCorruptFtsOnly()) {
+        return
+      }
       this.recoverFromCorruptDb()
+    }
+  }
+
+  /**
+   * When only the FTS5 shadow tables are corrupted while the authoritative
+   * `memories` table remains readable, rebuild FTS5 in place without losing rows.
+   */
+  private tryRepairCorruptFtsOnly(): boolean {
+    let db: DatabaseSync | null = null
+    try {
+      db = new this.sqlite.DatabaseSync(this.dbPath)
+      db.exec('PRAGMA busy_timeout = 3000')
+      const countRow = db.prepare('SELECT COUNT(*) AS cnt FROM memories').get() as
+        | { cnt?: number }
+        | undefined
+      if (!countRow || typeof countRow.cnt !== 'number') {
+        db.close()
+        return false
+      }
+      // Verify all rows can be scanned cleanly before trusting the base table.
+      db.prepare('SELECT rowid, id, source_key, title, summary FROM memories').all()
+      db.exec('DROP TABLE IF EXISTS memories_fts')
+      db.exec(`
+        CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
+          title_bi, summary_bi, kw_bi, art_bi,
+          title_u, summary_u, kw_u, art_u,
+          content='',
+          contentless_delete=1,
+          tokenize='unicode61 remove_diacritics 2'
+        );
+      `)
+      this.db = db
+      this.clearStmtCache()
+      const res = this.reindex()
+      if (!res.ok) {
+        this.db = null
+        db.close()
+        return false
+      }
+      enforceDbSidecarModes(this.dbPath)
+      return true
+    } catch {
+      try {
+        db?.close()
+      } catch {
+        // Fall through to full quarantine recovery.
+      }
+      this.db = null
+      return false
     }
   }
 
@@ -1087,7 +1139,10 @@ export class ButlerMemorySqliteStore {
     return `mem-${randomBytes(10).toString('hex')}`
   }
 
-  private insertOrUpdateRow(db: DatabaseSync, entry: ButlerMemorySqliteRecord): number {
+  private insertOrUpdateRow(
+    db: DatabaseSync,
+    entry: ButlerMemorySqliteRecord,
+  ): { readonly rowid: number; readonly id: string } {
     const safeId = this.resolveUniqueId(db, entry.id, entry.sourceKey)
     this.stmt(
       db,
@@ -1133,7 +1188,13 @@ export class ButlerMemorySqliteStore {
       entry.sourceKey,
     ) as { rowid: number }
     this.upsertFtsRow(db, row.rowid, entry)
-    return row.rowid
+    return { rowid: row.rowid, id: safeId }
+  }
+
+  private clearDanglingSupersededRefs(db: DatabaseSync): void {
+    db.exec(
+      'UPDATE memories SET superseded_by = NULL WHERE superseded_by IS NOT NULL AND superseded_by NOT IN (SELECT id FROM memories)',
+    )
   }
 
   /**
@@ -1142,7 +1203,12 @@ export class ButlerMemorySqliteStore {
    */
   migrateFromJsonIfNeeded(
     jsonPath = this.legacyJsonPath,
-    opts?: { readonly signal?: AbortSignal; readonly nowMs?: number; readonly force?: boolean },
+    opts?: {
+      readonly signal?: AbortSignal
+      readonly nowMs?: number
+      readonly force?: boolean
+      readonly pruneMissingActive?: boolean
+    },
   ): ButlerMemoryMigrationResult {
     const db = this.requireDb()
     if (!jsonPath || !existsSync(jsonPath)) {
@@ -1232,30 +1298,56 @@ export class ButlerMemorySqliteStore {
         const entry = normalizeEntry(rawItem, { allowGeneratedId: true, preserveLongSummary: true })
         if (!entry) continue
         const prev = bySource.get(entry.sourceKey)
-        if (!prev || entry.updatedAt >= prev.updatedAt) {
+        if (!prev) {
           bySource.set(entry.sourceKey, entry)
+        } else {
+          const preferIncoming = entry.updatedAt >= prev.updatedAt
+          const base = preferIncoming ? entry : prev
+          bySource.set(entry.sourceKey, {
+            ...base,
+            id: prev.id,
+            keywords: mergeStringLists(prev.keywords, entry.keywords, BUTLER_MEMORY_MAX_KEYWORDS),
+            artifacts: mergeArtifacts(prev.artifacts, entry.artifacts),
+            pinned: prev.pinned === true || entry.pinned === true ? true : undefined,
+            createdAt: Math.min(prev.createdAt, entry.createdAt),
+            updatedAt: Math.max(prev.updatedAt, entry.updatedAt),
+          })
         }
       }
 
       let idx = 0
       for (const entry of bySource.values()) {
         if (idx % 25 === 0) throwIfAborted(opts?.signal)
-        const existing = db
-          .prepare('SELECT id, pinned, created_at FROM memories WHERE source_key = ?')
-          .get(entry.sourceKey) as
-          | { id: string; pinned: number; created_at: number }
-          | undefined
+        const existingRow = this.stmt(db, 'SELECT rowid, * FROM memories WHERE source_key = ?').get(
+          entry.sourceKey,
+        ) as unknown as RawDbRow | undefined
+        const existing = existingRow ? rowToRecord(existingRow) : undefined
         const merged: ButlerMemorySqliteRecord = existing
           ? {
               ...entry,
               id: existing.id,
-              pinned: entry.pinned === true || existing.pinned === 1 ? true : undefined,
-              createdAt: Math.min(existing.created_at, entry.createdAt),
+              keywords: mergeStringLists(existing.keywords, entry.keywords, BUTLER_MEMORY_MAX_KEYWORDS),
+              artifacts: mergeArtifacts(existing.artifacts, entry.artifacts),
+              pinned: entry.pinned === true || existing.pinned === true ? true : undefined,
+              createdAt: Math.min(existing.createdAt, entry.createdAt),
             }
           : entry
         this.insertOrUpdateRow(db, merged)
         imported += 1
         idx += 1
+      }
+
+      if (opts?.pruneMissingActive) {
+        const existingActive = db
+          .prepare('SELECT rowid, source_key FROM memories WHERE archived = 0 AND superseded_by IS NULL')
+          .all() as Array<{ rowid: number; source_key: string }>
+        for (const row of existingActive) {
+          if (!bySource.has(row.source_key)) {
+            this.stmt(db, 'DELETE FROM memories_fts WHERE rowid = ?').run(row.rowid)
+            this.stmt(db, 'DELETE FROM memories WHERE rowid = ?').run(row.rowid)
+          }
+        }
+        this.clearDanglingSupersededRefs(db)
       }
 
       throwIfAborted(opts?.signal)
@@ -1363,10 +1455,11 @@ export class ButlerMemorySqliteStore {
         .all() as Array<{ rowid: number; source_key: string }>
       for (const row of existingActive) {
         if (!keepKeys.has(row.source_key)) {
-          db.prepare('DELETE FROM memories_fts WHERE rowid = ?').run(row.rowid)
-          db.prepare('DELETE FROM memories WHERE rowid = ?').run(row.rowid)
+          this.stmt(db, 'DELETE FROM memories_fts WHERE rowid = ?').run(row.rowid)
+          this.stmt(db, 'DELETE FROM memories WHERE rowid = ?').run(row.rowid)
         }
       }
+      this.clearDanglingSupersededRefs(db)
 
       const nowMs = Date.now()
       this.writeMeta('last_sync_at', String(nowMs))
@@ -1502,10 +1595,10 @@ export class ButlerMemorySqliteStore {
         }
 
         // 4. Insert new record and supersede conflicting active preference entries if needed.
-        this.insertOrUpdateRow(db, candidate)
+        const written = this.insertOrUpdateRow(db, candidate)
         inserted += 1
         if (detectConflicts && candidate.preferenceKey) {
-          superseded += this.supersedeConflictingPreferences(db, candidate)
+          superseded += this.supersedeConflictingPreferences(db, { ...candidate, id: written.id })
         }
       }
 
@@ -1619,8 +1712,12 @@ export class ButlerMemorySqliteStore {
     readonly aborted: boolean
   } {
     const db = this.requireDb()
-    const nowMs = opts?.nowMs ?? Date.now()
-    const maxAgeDays = Math.max(1, opts?.maxAgeDays ?? DEFAULT_EPHEMERAL_MAX_AGE_DAYS)
+    const nowMs =
+      typeof opts?.nowMs === 'number' && Number.isFinite(opts.nowMs) ? opts.nowMs : Date.now()
+    const maxAgeDays =
+      typeof opts?.maxAgeDays === 'number' && Number.isFinite(opts.maxAgeDays) && opts.maxAgeDays > 0
+        ? Math.max(1, opts.maxAgeDays)
+        : DEFAULT_EPHEMERAL_MAX_AGE_DAYS
     const cutoffMs = nowMs - maxAgeDays * DAY_MS
 
     try {
@@ -1723,8 +1820,14 @@ export class ButlerMemorySqliteStore {
     readonly queryTruncated: boolean
   } {
     const db = this.requireDb()
-    const nowMs = opts?.nowMs ?? Date.now()
-    const halfLifeDays = Math.max(1, opts?.recencyHalfLifeDays ?? DEFAULT_RECENCY_HALF_LIFE_DAYS)
+    const nowMs =
+      typeof opts?.nowMs === 'number' && Number.isFinite(opts.nowMs) ? opts.nowMs : Date.now()
+    const halfLifeDays =
+      typeof opts?.recencyHalfLifeDays === 'number' &&
+      Number.isFinite(opts.recencyHalfLifeDays) &&
+      opts.recencyHalfLifeDays > 0
+        ? Math.max(1, opts.recencyHalfLifeDays)
+        : DEFAULT_RECENCY_HALF_LIFE_DAYS
     const limitRaw = opts?.limit
     const limit =
       typeof limitRaw === 'number' && Number.isFinite(limitRaw)
@@ -2001,7 +2104,7 @@ export function listButlerMemoriesViaSqlite(
   try {
     store = ButlerMemorySqliteStore.open(jsonFilePath)
     if (!store) return null
-    store.migrateFromJsonIfNeeded(jsonFilePath)
+    store.migrateFromJsonIfNeeded(jsonFilePath, { pruneMissingActive: true })
     const { hits, queryTruncated } = store.searchHybrid(opts)
     return {
       items: hits.map((h) => h.entry),

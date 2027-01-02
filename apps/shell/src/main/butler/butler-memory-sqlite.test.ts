@@ -549,6 +549,211 @@ describe('butler-memory-sqlite (Memory Engine 2.5)', () => {
     }
   })
 
+  it('fixes v6-butler Round 4 defects: ID collision lineage, ghost prune, dup metadata merge, NaN guard, dangling supersededBy, and flag emoji', async () => {
+    const dir = makeTempDir()
+    const jsonPath = butlerMemoriesPath(dir)
+
+    // 1. ID collision must not corrupt supersededBy lineage onto an unrelated row.
+    const store = ButlerMemorySqliteStore.open(jsonPath)!
+    try {
+      store.upsertEntries([
+        {
+          id: 'shared-id',
+          kind: 'fact',
+          sourceKey: 'note:unrelated',
+          title: 'Unrelated Note',
+          summary: 'Must never be targeted by supersededBy.',
+          keywords: ['unrelated'],
+          createdAt: 1000,
+          updatedAt: 1000,
+        },
+        {
+          id: 'pref-1',
+          kind: 'fact',
+          sourceKey: 'pref:theme-1',
+          title: '偏好主题: 浅色模式',
+          summary: 'Old theme preference.',
+          keywords: ['theme'],
+          createdAt: 1500,
+          updatedAt: 1500,
+        },
+        {
+          id: 'shared-id',
+          kind: 'fact',
+          sourceKey: 'pref:theme-2',
+          title: '偏好主题: 深色模式',
+          summary: 'New theme preference with colliding ID.',
+          keywords: ['theme'],
+          createdAt: 2000,
+          updatedAt: 2000,
+        },
+      ])
+      const allWithHist = store.readAll({ includeSuperseded: true })
+      const oldPref = allWithHist.find((m) => m.sourceKey === 'pref:theme-1')!
+      const newPref = allWithHist.find((m) => m.sourceKey === 'pref:theme-2')!
+      expect(newPref.id).not.toBe('shared-id')
+      expect(oldPref.supersededBy).toBe(newPref.id)
+
+      // 4. NaN / non-finite options must never produce NaN scores or break archive cutoff.
+      const nanRes = store.searchHybrid({
+        query: 'Unrelated',
+        limit: Number.NaN,
+        recencyHalfLifeDays: Number.NaN,
+        nowMs: Number.NaN,
+      })
+      expect(nanRes.hits.length).toBeGreaterThan(0)
+      expect(nanRes.hits.every((h) => Number.isFinite(h.score))).toBe(true)
+      expect(() =>
+        store.archiveStaleEphemeral({ nowMs: Number.NaN, maxAgeDays: Number.NaN }),
+      ).not.toThrow()
+
+      // 5. Deleting a preference winner via syncFromActiveSnapshot must clear dangling supersededBy.
+      const pa = {
+        id: 'pa',
+        kind: 'fact' as const,
+        sourceKey: 'pref:lang-1',
+        title: '偏好语言: 英文',
+        summary: 'Older language preference.',
+        keywords: ['lang'],
+        createdAt: 1000,
+        updatedAt: 1000,
+      }
+      const pb = {
+        id: 'pb',
+        kind: 'fact' as const,
+        sourceKey: 'pref:lang-2',
+        title: '偏好语言: 中文',
+        summary: 'Newer language preference.',
+        keywords: ['lang'],
+        createdAt: 2000,
+        updatedAt: 2000,
+      }
+      store.upsertEntries([pa, pb])
+      expect(store.readAll().find((m) => m.sourceKey === 'pref:lang-1')).toBeUndefined()
+      // Snapshot drops winner pb while keeping unrelated entry -> dangling supersededBy cleared.
+      store.syncFromActiveSnapshot([
+        allWithHist.find((m) => m.sourceKey === 'note:unrelated')!,
+      ])
+      const restoredPa = store.readAll().find((m) => m.sourceKey === 'pref:lang-1')
+      expect(restoredPa).toBeDefined()
+      expect(restoredPa!.supersededBy).toBeUndefined()
+
+      // Optional: regional-indicator flag emoji tokenization & recall.
+      store.upsertEntries([
+        {
+          kind: 'fact',
+          sourceKey: 'fact:flag',
+          title: 'Region Flag',
+          summary: 'Locale sample 🇨🇳 test note.',
+          keywords: ['flag'],
+          createdAt: 3000,
+          updatedAt: 3000,
+        },
+      ])
+      expect(tokenizeForMemoryFts('🇨🇳').emojis.length).toBe(1)
+      expect(store.searchHybrid({ query: '🇨🇳' }).hits[0]?.entry.sourceKey).toBe('fact:flag')
+    } finally {
+      store.close()
+    }
+
+    // 2. Ghost sensitive entry must be pruned when JSON drops an active record after divergence.
+    const ghostDir = makeTempDir()
+    const ghostJson = butlerMemoriesPath(ghostDir)
+    await upsertButlerMemories(ghostJson, [
+      {
+        kind: 'fact',
+        sourceKey: 'fact:sensitive',
+        title: 'Sensitive Secret Note',
+        summary: 'Should disappear once removed from authoritative JSON.',
+        keywords: ['sensitive'],
+        createdAt: 1000,
+        updatedAt: 1000,
+      },
+      {
+        kind: 'fact',
+        sourceKey: 'fact:keep',
+        title: 'Kept Entry',
+        summary: 'Remains in JSON.',
+        keywords: ['keep'],
+        createdAt: 2000,
+        updatedAt: 2000,
+      },
+    ])
+    // Simulate external JSON deletion or diverged SQLite state after failed sync.
+    writeFileSync(
+      ghostJson,
+      JSON.stringify({
+        version: 1,
+        updatedAt: 5000,
+        memories: [
+          {
+            id: 'keep-1',
+            kind: 'fact',
+            sourceKey: 'fact:keep',
+            title: 'Kept Entry',
+            summary: 'Remains in JSON.',
+            keywords: ['keep'],
+            createdAt: 2000,
+            updatedAt: 2000,
+          },
+        ],
+      }),
+      'utf8',
+    )
+    const ghostQuery = await queryButlerMemories(ghostJson, { query: 'Sensitive' })
+    expect(ghostQuery.items).toHaveLength(0)
+
+    // 3. Duplicate sourceKey rows in legacy JSON must merge pinned/artifacts/keywords/min(createdAt).
+    const dupDir = makeTempDir()
+    const dupJson = butlerMemoriesPath(dupDir)
+    writeFileSync(
+      dupJson,
+      JSON.stringify({
+        version: 1,
+        updatedAt: 900,
+        memories: [
+          {
+            id: 'old-id',
+            kind: 'fact',
+            sourceKey: 'fact:dup-meta',
+            title: 'Old Title',
+            summary: 'Old summary',
+            keywords: ['important-old'],
+            artifacts: ['D:/docs/legacy.docx'],
+            pinned: true,
+            createdAt: 100,
+            updatedAt: 200,
+          },
+          {
+            id: 'new-id',
+            kind: 'fact',
+            sourceKey: 'fact:dup-meta',
+            title: 'Fresh Title',
+            summary: 'Fresh summary',
+            keywords: ['fresh'],
+            createdAt: 900,
+            updatedAt: 1000,
+          },
+        ],
+      }),
+      'utf8',
+    )
+    const dupStore = ButlerMemorySqliteStore.open(dupJson)!
+    try {
+      const m = dupStore.migrateFromJsonIfNeeded(dupJson)
+      expect(m.migrated).toBe(true)
+      const merged = dupStore.readAll().find((x) => x.sourceKey === 'fact:dup-meta')!
+      expect(merged.title).toBe('Fresh Title')
+      expect(merged.pinned).toBe(true)
+      expect(merged.artifacts).toEqual(['D:/docs/legacy.docx'])
+      expect(merged.createdAt).toBe(100)
+      expect(merged.keywords).toContain('important-old')
+      expect(merged.keywords).toContain('fresh')
+    } finally {
+      dupStore.close()
+    }
+  })
+
   it('recovers automatically from corrupt SQLite DB and quarantines corrupt JSON without pollution', () => {
     const dir = makeTempDir()
     const jsonPath = butlerMemoriesPath(dir)
