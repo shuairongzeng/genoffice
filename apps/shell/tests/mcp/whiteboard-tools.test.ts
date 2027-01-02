@@ -269,6 +269,15 @@ describe('whiteboard-tools MCP suite', () => {
       }),
     ).rejects.toThrow(/unavailable/i)
 
+    // Board titled "CON" exports safely via sanitized non-reserved stem (board-CON.svg)
+    await byName.get('whiteboard_create')!.handler({ title: 'CON', boardId: 'wb-con' })
+    const conExport = (await byName.get('whiteboard_export')!.handler({
+      boardId: 'wb-con',
+      format: 'svg',
+    })) as { path: string }
+    expect(conExport.path.toLowerCase()).toContain('board-con.svg')
+    expect(existsSync(conExport.path)).toBe(true)
+
     // Ensure renderBoardPageToSvg rejects oversized/empty pages gracefully
     const emptySvg = renderBoardPageToSvg({ id: 'p1', shapes: [] }, 'Empty')
     expect(emptySvg.width).toBe(320)
@@ -412,6 +421,16 @@ describe('whiteboard-tools MCP suite', () => {
     expect(e1.deduplicated).toBe(false)
     expect(e2.deduplicated).toBe(true)
     expect(e2.sha256).toBe(e1.sha256)
+
+    // Reusing the same requestId with a different format raises a conflict error
+    await expect(
+      byName.get('whiteboard_export')!.handler({
+        boardId: 'idem-1',
+        format: 'vsdx',
+        path: 'idem.vsdx',
+        requestId: 'req-export',
+      }),
+    ).rejects.toThrow(/different export parameters/i)
   })
 
   it('T5: integrates with McpServerService + McpAuditLog approval gate and 0o600 persistence', async () => {

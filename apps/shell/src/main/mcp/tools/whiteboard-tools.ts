@@ -8,7 +8,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
-import { dirname, extname, isAbsolute, relative, resolve } from 'node:path'
+import { basename, dirname, extname, isAbsolute, relative, resolve } from 'node:path'
 import { z } from 'zod'
 import { applyBoardOps } from '../../../../../whiteboard/src/ops/page-ops'
 import { describeBoard } from '../../../../../whiteboard/src/ops/describe-board'
@@ -320,6 +320,10 @@ export function resolveSafeWhiteboardPath(opts: {
   }
 
   const candidate = raw && raw.length > 0 ? (isAbsolute(raw) ? resolve(raw) : resolve(defaultRoot, raw)) : resolve(defaultRoot, opts.defaultFileName)
+  const finalBase = basename(candidate)
+  if (WIN_RESERVED_NAME_RE.test(finalBase)) {
+    throw new Error(`path uses reserved Windows device name "${finalBase}"`)
+  }
   const ext = extname(candidate).toLowerCase()
   const expectedExts = opts.allowedExtensions.map((e) => (e.startsWith('.') ? e.toLowerCase() : `.${e.toLowerCase()}`))
   if (!expectedExts.includes(ext)) {
@@ -376,7 +380,8 @@ function sanitizeFileStem(title: string): string {
     .slice(0, 64)
     .replace(/^\.+|\.+$/g, '')
     .trim()
-  return cleaned || 'whiteboard'
+  const stem = cleaned && cleaned !== '.' && cleaned !== '..' ? cleaned : 'whiteboard'
+  return WIN_RESERVED_NAME_RE.test(stem) ? `board-${stem}` : stem
 }
 
 // ── pure-Node XSS-safe SVG renderer ─────────────────────────────────────────
@@ -921,15 +926,30 @@ export function createWhiteboardTools(deps: WhiteboardToolsDeps): McpToolDefinit
         const requestId = typeof args.requestId === 'string' ? args.requestId.trim() : undefined
 
         return store.withLock(boardId, extra?.signal, async () => {
-          if (requestId) {
-            const cached = store.getIdempotent(record, `export:${requestId}`)
-            if (cached) return { ...(cached as Record<string, unknown>), deduplicated: true }
-          }
-
           const ext = `.${format}`
           const defaultName = `${sanitizeFileStem(record.board.title)}${ext}`
+          const requestedPath = typeof args.path === 'string' ? args.path.trim() : undefined
+          const targetPage =
+            format === 'vsdx' ? undefined : resolvePage(record.board, args.page, record.activePageId)
+          const fingerprint = JSON.stringify({
+            format,
+            page: targetPage?.id ?? 'ALL',
+            path: requestedPath ?? defaultName,
+          })
+          if (requestId) {
+            const cached = store.getIdempotent(record, `export:${requestId}`) as
+              | { fingerprint: string; payload: Record<string, unknown> }
+              | undefined
+            if (cached) {
+              if (cached.fingerprint !== fingerprint) {
+                throw new Error(`requestId "${requestId}" was already used with different export parameters`)
+              }
+              return { ...cached.payload, deduplicated: true }
+            }
+          }
+
           const targetPath = resolveSafeWhiteboardPath({
-            requestedPath: typeof args.path === 'string' ? args.path : undefined,
+            requestedPath,
             defaultSaveDir: deps.defaultSaveDir,
             allowedRoots: deps.allowedRoots,
             defaultFileName: defaultName,
@@ -943,8 +963,7 @@ export function createWhiteboardTools(deps: WhiteboardToolsDeps): McpToolDefinit
           let skippedPictures = 0
 
           if (format === 'svg' || format === 'png') {
-            const page = resolvePage(record.board, args.page, record.activePageId)
-            const rendered = renderBoardPageToSvg(page, record.board.title)
+            const rendered = renderBoardPageToSvg(targetPage!, record.board.title)
             width = rendered.width
             height = rendered.height
             throwIfAborted(extra?.signal, `${format} render`)
@@ -993,7 +1012,7 @@ export function createWhiteboardTools(deps: WhiteboardToolsDeps): McpToolDefinit
             revision: record.revision,
             deduplicated: false,
           }
-          if (requestId) store.recordIdempotent(record, `export:${requestId}`, payload)
+          if (requestId) store.recordIdempotent(record, `export:${requestId}`, { fingerprint, payload })
           return payload
         })
       },

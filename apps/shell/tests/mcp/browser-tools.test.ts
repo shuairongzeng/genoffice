@@ -290,13 +290,53 @@ describe('browser-tools MCP suite', () => {
     expect(extracted.truncated).toBe(true)
     expect(extracted.text.length).toBeLessThanOrEqual(2000)
 
-    // Nested tag reconstruction and entity-encoded javascript: href are stripped
+    // Nested tag reconstruction (shallow + deep >=5 layers), trailing whitespace in closing tag,
+    // and entity-encoded javascript: href are stripped cleanly
     const bypassHtml =
       '<div><scr<script></script>ipt>alert(42)</script>Safe<a href="java&#x09;script:alert(1)">X</a></div>'
     const bypassExtracted = extractSanitizedWebContent(bypassHtml, 'https://example.com/')
     expect(bypassExtracted.text).not.toContain('alert(42)')
     expect(bypassExtracted.text).toContain('Safe')
     expect(bypassExtracted.links).toEqual([])
+
+    const trailingWsHtml = '<div><script>alert(1)</script >Hello<style\n>body{}</style\t>World</div>'
+    const trailingWsExtracted = extractSanitizedWebContent(trailingWsHtml, 'https://example.com/')
+    expect(trailingWsExtracted.text).not.toContain('alert(1)')
+    expect(trailingWsExtracted.text).not.toContain('body{}')
+    expect(trailingWsExtracted.text).toContain('Hello')
+    expect(trailingWsExtracted.text).toContain('World')
+
+    // Deep symmetric nested smuggling (6 layers) is completely removed by the 32-pass fixed-point loop
+    const deepSymmetric = `<div>${'<scr'.repeat(6)}<script></script>${'ipt></script>'.repeat(6)}Clean</div>`
+    const deepSymExtracted = extractSanitizedWebContent(deepSymmetric, 'https://example.com/')
+    expect(deepSymExtracted.text).toBe('Clean')
+
+    // Unbalanced nested smuggling strips the script payload and leaves no closing bracket or tag
+    const deepNested = `<div>${'<scr'.repeat(6)}<script></script>${'ipt>'.repeat(6)}alert(99)</script>Clean</div>`
+    const deepExtracted = extractSanitizedWebContent(deepNested, 'https://example.com/')
+    expect(deepExtracted.text).not.toContain('alert(99)')
+    expect(deepExtracted.text).not.toContain('>')
+    expect(deepExtracted.text).toContain('Clean')
+
+    // Non-finite screenshot dimensions rejected; out-of-range finite dimensions clamped before hook
+    let seenWidth: number | undefined
+    let seenHeight: number | undefined
+    const dimTools = createBrowserTools({
+      defaultSaveDir: () => dir,
+      validateHost: async () => true,
+      captureScreenshot: async ({ width, height }) => {
+        seenWidth = width
+        seenHeight = height
+        return fakePng(width ?? 640, height ?? 480)
+      },
+    })
+    const dimShot = dimTools.find((t) => t.name === 'browser_capture_screenshot')!
+    await expect(
+      dimShot.handler({ url: 'https://example.com/dim', width: Number.NaN, height: 600 }),
+    ).rejects.toThrow(/finite number/i)
+    await dimShot.handler({ url: 'https://example.com/dim', width: 50, height: 999999, path: 'clamped.png' })
+    expect(seenWidth).toBe(320)
+    expect(seenHeight).toBe(4096)
   })
 
   it('T3: handles mid-flight AbortSignal cancellation with lock cleanup and recovery', async () => {
@@ -422,6 +462,15 @@ describe('browser-tools MCP suite', () => {
     expect(s1.deduplicated).toBe(false)
     expect(s2.deduplicated).toBe(true)
     expect(s2.sha256).toBe(s1.sha256)
+
+    // Reusing requestId with different screenshot parameters throws conflict error
+    await expect(
+      byName.get('browser_capture_screenshot')!.handler({
+        url: 'https://example.com/idem',
+        path: 'different.png',
+        requestId: 'sh-1',
+      }),
+    ).rejects.toThrow(/different screenshot parameters/i)
   })
 
   it('T5: integrates with McpServerService + McpAuditLog redacting URL credentials and enforcing 0o600', async () => {

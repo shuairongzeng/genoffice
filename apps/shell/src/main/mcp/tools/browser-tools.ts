@@ -546,10 +546,11 @@ function stripDangerousBlocks(html: string): string {
   let clean = html.replace(/<!--[\s\S]*?-->/g, ' ')
   // Remove paired blocks to a fixed point first so nested smuggling (<scr<script></script>ipt>)
   // collapses and gets stripped with its inner payload before unclosed tags are cleaned.
-  for (let pass = 0; pass < 4; pass += 1) {
+  // Allow trailing whitespace/slash/attributes in closing tags (valid HTML5 like </script >).
+  for (let pass = 0; pass < 32; pass += 1) {
     const before = clean
     for (const tag of tags) {
-      clean = clean.replace(new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}>`, 'gi'), '')
+      clean = clean.replace(new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}(?:[\\s/][^>]*)?>`, 'gi'), '')
     }
     if (clean === before) break
   }
@@ -882,13 +883,46 @@ export function createBrowserTools(deps: BrowserToolsDeps): McpToolDefinition[] 
         const safeUrl = await assertSafeRemoteUrl(rawUrl, deps.validateHost)
         const requestId = typeof args.requestId === 'string' ? args.requestId.trim() : undefined
 
+        const reqWidth =
+          args.width === undefined
+            ? undefined
+            : typeof args.width === 'number' && Number.isFinite(args.width)
+              ? Math.min(MAX_BROWSER_SCREENSHOT_SIDE, Math.max(320, Math.floor(args.width)))
+              : (() => {
+                  throw new Error(`width must be a finite number (320-${MAX_BROWSER_SCREENSHOT_SIDE})`)
+                })()
+        const reqHeight =
+          args.height === undefined
+            ? undefined
+            : typeof args.height === 'number' && Number.isFinite(args.height)
+              ? Math.min(MAX_BROWSER_SCREENSHOT_SIDE, Math.max(200, Math.floor(args.height)))
+              : (() => {
+                  throw new Error(`height must be a finite number (200-${MAX_BROWSER_SCREENSHOT_SIDE})`)
+                })()
+        const fullPage = args.fullPage === true
+
         return store.withLock(`shot:${safeUrl.toString()}`, extra?.signal, async () => {
+          const requestedPath = typeof args.path === 'string' ? args.path.trim() : undefined
+          const fingerprint = JSON.stringify({
+            url: safeUrl.toString(),
+            path: requestedPath ?? null,
+            width: reqWidth ?? null,
+            height: reqHeight ?? null,
+            fullPage,
+          })
           if (requestId) {
-            const seen = store.getIdempotent(`shot:${requestId}`)
-            if (seen) return { ...(seen as Record<string, unknown>), deduplicated: true }
+            const seen = store.getIdempotent(`shot:${requestId}`) as
+              | { fingerprint: string; payload: Record<string, unknown> }
+              | undefined
+            if (seen) {
+              if (seen.fingerprint !== fingerprint) {
+                throw new Error(`requestId "${requestId}" was already used with different screenshot parameters`)
+              }
+              return { ...seen.payload, deduplicated: true }
+            }
           }
           const targetPath = resolveSafeScreenshotPath({
-            requestedPath: typeof args.path === 'string' ? args.path : undefined,
+            requestedPath,
             defaultSaveDir: deps.defaultSaveDir,
             allowedRoots: deps.allowedRoots,
             url: safeUrl,
@@ -899,9 +933,9 @@ export function createBrowserTools(deps: BrowserToolsDeps): McpToolDefinition[] 
           }
           const png = await deps.captureScreenshot({
             url: safeUrl.toString(),
-            ...(typeof args.width === 'number' ? { width: Math.floor(args.width) } : {}),
-            ...(typeof args.height === 'number' ? { height: Math.floor(args.height) } : {}),
-            ...(args.fullPage === true ? { fullPage: true } : {}),
+            ...(reqWidth !== undefined ? { width: reqWidth } : {}),
+            ...(reqHeight !== undefined ? { height: reqHeight } : {}),
+            ...(fullPage ? { fullPage: true } : {}),
             signal: extra?.signal,
           })
           throwIfAborted(extra?.signal, 'screenshot validation')
@@ -917,7 +951,7 @@ export function createBrowserTools(deps: BrowserToolsDeps): McpToolDefinition[] 
             sha256,
             deduplicated: false,
           }
-          if (requestId) store.setIdempotent(`shot:${requestId}`, payload)
+          if (requestId) store.setIdempotent(`shot:${requestId}`, { fingerprint, payload })
           return payload
         })
       },
