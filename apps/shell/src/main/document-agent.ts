@@ -90,6 +90,20 @@ export interface DocumentAgentBridgeDeps {
    * webContents is refused before the call is parsed.
    */
   panelWebContents(): readonly WebContents[]
+  /** optional pre-AI-edit snapshot hook (never blocks delegation if it fails) */
+  onBeforeRun?(ctx: {
+    tabId: string
+    kind: string
+    title: string
+    task: string
+  }): Promise<{ checkpointId?: string } | void>
+  /** optional post-AI-edit finalization hook */
+  onAfterRun?(ctx: {
+    tabId: string
+    checkpointId?: string
+    ok: boolean
+    summary?: string
+  }): Promise<void>
 }
 
 interface ActiveTask {
@@ -98,6 +112,7 @@ interface ActiveTask {
   kind: string
   title: string
   wcId: number
+  safetyCheckpointId?: string
   /** the panel webContents awaiting the result, or null for main-process callers */
   caller: WebContents | null
   callerKey: string
@@ -375,6 +390,13 @@ async function runDocumentAgentCore(
     throw new Error('the delegated task was cancelled before it started')
   }
 
+  const safetyCp = await deps.onBeforeRun?.({
+    tabId: target.tab.id,
+    kind: target.tab.kind,
+    title: target.tab.title,
+    task: task.task,
+  }).catch(() => undefined)
+  const safetyCheckpointId = safetyCp && typeof safetyCp === 'object' ? safetyCp.checkpointId : undefined
   const taskId = `agent-${++taskSeq}`
   const result = new Promise<AgentTaskResult>((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -395,6 +417,7 @@ async function runDocumentAgentCore(
       kind: target.tab.kind,
       title: target.tab.title,
       wcId: wc.id,
+      ...(safetyCheckpointId ? { safetyCheckpointId } : {}),
       caller,
       callerKey,
       ...(onProgress ? { onProgress } : {}),
@@ -540,6 +563,12 @@ export function installDocumentAgentBridge(deps: DocumentAgentBridgeDeps): void 
         ? payload.checkpointId.trim().slice(0, MAX_CHECKPOINT_ID_CHARS)
         : undefined
     settleTask(payload.taskId, (t) => {
+      void deps.onAfterRun?.({
+        tabId: t.tabId,
+        checkpointId: t.safetyCheckpointId,
+        ok: payload.ok === true,
+        summary,
+      })?.catch(() => undefined)
       if (payload.ok === true) {
         const edits = normalizeEdits(payload.edits)
         t.resolve({

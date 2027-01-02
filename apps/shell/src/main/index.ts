@@ -331,6 +331,7 @@ import { TerminalSessionManager } from './terminal/terminal-session-manager'
 import { TerminalWorkspaceManager } from './terminal/terminal-workspace-manager'
 import { registerTerminalIpc } from './terminal/terminal-ipc'
 import { installDocumentAgentBridge } from './document-agent'
+import { installAiCheckpoints } from './ai-checkpoint-ipc'
 import { collectSurfaceTabs, urlOfWith, type SurfaceContextDeps } from './surface-context'
 import { registerSelectionStore, selectionForWebContents } from './selection-store'
 import {
@@ -8301,6 +8302,13 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
     const overlayWc = tabManager?.drawerOverlayWebContents()
     return [shellWc, overlayWc].filter((wc): wc is WebContents => !!wc && !wc.isDestroyed())
   }
+  const aiCheckpointHooks = installAiCheckpoints({
+    storeDir: join(app.getPath('userData'), 'ai-checkpoints'),
+    isTrustedSender: (sender) => askPanelWebContents().some((wc) => wc === sender),
+    resolveTabFilePath: async (tabId) =>
+      (await collectSurfaceTabs(surfaceTabsSource())).find((t) => t.id === tabId)?.filePath,
+    broadcastTargets: askPanelWebContents,
+  })
   installDocumentAgentBridge({
     listDocumentTabs: async () =>
       (await collectSurfaceTabs(surfaceTabsSource())).map(({ id, kind, title, active }) => ({
@@ -8313,6 +8321,7 @@ export async function bootShellCore(handoff?: ShellBootHandoff): Promise<void> {
       tabManager?.webContentsForTab(tabId) ?? detachedWebContentsFor(tabId),
     activateTab: activateSurfaceTab,
     panelWebContents: askPanelWebContents,
+    ...aiCheckpointHooks,
   })
   const workbenchTools = createWorkbenchToolsService({
     aiLineage: () => aiLineage(),

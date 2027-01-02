@@ -1223,7 +1223,10 @@ export type DockNavIntent =
   | { kind: 'custom'; custom: DockCustomItem }
   | { kind: 'player'; action: DockPlayerAction }
 
+import type { AiCheckpointBridgeApi } from './ai-checkpoint-api'
 export interface HomeApi {
+  /** AI Edit Safety Net: unified checkpoints, diff preview, and conflict-guarded rollback */
+  aiCheckpoints?: AiCheckpointBridgeApi
   /** unified recents across document types, newest first (paged) */
   recents(query?: RecentQuery): Promise<RecentPage>
   /** search indexed files by name, folder and content */

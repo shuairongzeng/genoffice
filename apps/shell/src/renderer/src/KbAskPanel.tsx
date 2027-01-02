@@ -186,6 +186,7 @@ import type {
   PiAgentStatusPayload,
 } from '../../shared/pi-agent-api'
 import { getPiEcosystemStrings } from './pi-ecosystem-strings'
+import { AiCheckpointBar } from './AiCheckpointBar'
 
 const PI_CONFIRM_ARGS_MAX = 400
 
@@ -5689,6 +5690,7 @@ export function KbAskPanel({
           </button>
         )}
       </div>
+      <AiCheckpointBar lang={lang} />
       {checkpointTimeline.length > 0 && (
         <div
           className="kb-ask-checkpoints"

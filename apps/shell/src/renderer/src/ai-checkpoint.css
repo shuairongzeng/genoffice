@@ -1,0 +1,338 @@
+/* AI Edit Safety Net (AiCheckpointBar) stylesheet.
+ * Uses design tokens from packages/ui/src/tokens.css and color-mix() only.
+ * Zero raw color literals so tools/check-theme-colors.mjs always passes. */
+
+.ai-cp-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.ai-cp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ai-cp-summary-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ai-cp-title-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.ai-cp-title-btn:hover {
+  background: var(--hover);
+}
+
+.ai-cp-stats-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+}
+
+.ai-cp-stat-add {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.ai-cp-stat-del {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.ai-cp-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-secondary);
+}
+
+.ai-cp-notice.is-danger {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.ai-cp-notice.is-success {
+  border-color: var(--success-border);
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.ai-cp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.ai-cp-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.ai-cp-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ai-cp-item-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ai-cp-file-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ai-cp-file-name {
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-cp-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ai-cp-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.ai-cp-badge.is-restored {
+  border-color: var(--success-border);
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.ai-cp-badge.is-conflict {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.ai-cp-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.ai-cp-btn {
+  appearance: none;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-primary);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ai-cp-btn:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--border-hover);
+}
+
+.ai-cp-btn:focus-visible {
+  outline: 2px solid var(--color-brand-secondary);
+  outline-offset: 1px;
+}
+
+.ai-cp-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ai-cp-btn.is-danger {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.ai-cp-btn.is-danger:hover:not(:disabled) {
+  border-color: var(--danger);
+}
+
+.ai-cp-conflict-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--text-primary);
+  font-size: 11px;
+}
+
+.ai-cp-conflict-title {
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.ai-cp-conflict-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ai-cp-diff-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  overflow: hidden;
+}
+
+.ai-cp-diff-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.ai-cp-diff-scroll {
+  max-height: 240px;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 4px 0;
+}
+
+.ai-cp-diff-inner {
+  min-width: 100%;
+  width: max-content;
+}
+
+.ai-cp-diff-line {
+  display: flex;
+  gap: 6px;
+  padding-inline: 8px;
+  white-space: pre;
+  min-width: 100%;
+  box-sizing: border-box;
+  border-inline-start: 2px solid transparent;
+}
+
+.ai-cp-diff-line.is-hunk {
+  color: var(--color-brand-secondary);
+  background: color-mix(in srgb, var(--color-brand-secondary) 8%, transparent);
+  font-weight: 600;
+  padding-block: 2px;
+}
+
+.ai-cp-diff-line.is-add {
+  background: var(--success-bg);
+  color: var(--success);
+  border-inline-start-color: var(--success);
+}
+
+.ai-cp-diff-line.is-delete {
+  background: var(--danger-bg);
+  color: var(--danger);
+  border-inline-start-color: var(--danger);
+}
+
+.ai-cp-diff-line.is-context {
+  color: var(--text-secondary);
+}
+
+.ai-cp-diff-sign {
+  width: 10px;
+  text-align: center;
+  user-select: none;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.ai-cp-line-no {
+  min-width: 28px;
+  text-align: end;
+  color: var(--text-tertiary);
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.ai-cp-diff-empty {
+  padding: 8px 10px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
