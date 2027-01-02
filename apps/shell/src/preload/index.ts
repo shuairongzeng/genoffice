@@ -9,6 +9,11 @@ import {
 import type { AiSettings, CodexModelCatalog } from '@genoffice/ai-provider/browser'
 import { installDropOpenBridge } from '@genoffice/electron-utils/drop-open'
 import type { UpdateUiState } from '../shared/update-api'
+import {
+  AI_CHECKPOINT_CHANNELS,
+  type AiCheckpointBridgeApi,
+  type AiCheckpointChangeEvent,
+} from '../shared/ai-checkpoint-api'
 import { normalizeMcpAuditSnapshot, type McpApprovalResolveResult } from '../shared/mcp-audit-api'
 import { normalizeAiPanelPrefs } from '@genoffice/ui/ai-panel-prefs'
 import { normalizeAiPermissionMode } from '@genoffice/ui/ai-permission-mode'
@@ -2280,6 +2285,21 @@ const homeApi: HomeApi = {
     return () => ipcRenderer.removeListener(TERMINAL_CHANNELS.tabSessionUpdated, listener)
   },
   ...(bootSnapshot ? { bootSnapshot } : {}),
+  aiCheckpoints: {
+    list: (filter) => ipcRenderer.invoke(AI_CHECKPOINT_CHANNELS.list, filter),
+    snapshot: (req) => ipcRenderer.invoke(AI_CHECKPOINT_CHANNELS.snapshot, req),
+    diff: (checkpointId, opts) => ipcRenderer.invoke(AI_CHECKPOINT_CHANNELS.diff, checkpointId, opts),
+    rollback: (req) => ipcRenderer.invoke(AI_CHECKPOINT_CHANNELS.rollback, req),
+    remove: (checkpointId) => ipcRenderer.invoke(AI_CHECKPOINT_CHANNELS.remove, checkpointId),
+    cancel: (opId) => ipcRenderer.invoke(AI_CHECKPOINT_CHANNELS.cancel, opId).then((r) => r === true),
+    onChanged: (listener) => {
+      const inner = (_event: IpcRendererEvent, payload: unknown) => {
+        if (payload && typeof payload === 'object') listener(payload as AiCheckpointChangeEvent)
+      }
+      ipcRenderer.on(AI_CHECKPOINT_CHANNELS.changed, inner)
+      return () => ipcRenderer.removeListener(AI_CHECKPOINT_CHANNELS.changed, inner)
+    },
+  } satisfies AiCheckpointBridgeApi,
   signalFirstPaint() {
     if (firstPaintSignaled) return
     firstPaintSignaled = true
