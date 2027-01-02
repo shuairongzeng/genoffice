@@ -155,5 +155,16 @@ describe('butler-voice-context-clip', () => {
     expect(res.preview!.truncated).toBe(true)
     expect(res.preview!.excerpt).not.toContain('eyJhbGci')
     expect(res.preview!.charCount).toBeLessThanOrEqual(2000)
+
+    // Glued sk- secret immediately following word characters must still redact cleanly.
+    const glued = `${'x'.repeat(115)}${FAKE_OPENAI_KEY}`
+    const gluedCtrl = createButlerVoiceContextClip({
+      initialConfig: { enabled: true, maxSnippetChars: 120 },
+      readClipboardText: () => glued,
+    })
+    const gluedRes = gluedCtrl.capturePreview()
+    expect(gluedRes.ok).toBe(true)
+    expect(gluedRes.preview!.redactedCount).toBeGreaterThanOrEqual(1)
+    expect(gluedRes.preview!.excerpt).not.toContain('sk-proj')
   })
 })

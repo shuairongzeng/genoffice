@@ -5,7 +5,7 @@
  * - Opt-in clipboard snippet preview chip before sending
  */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type {
   ButlerHotkeyEvent,
@@ -42,6 +42,10 @@ export function ButlerVoiceHudControls(props: ButlerVoiceHudControlsProps): Reac
   const [clip, setClip] = useState<ButlerVoiceClipPreview | null>(props.clip ?? null)
   const [clipNotice, setClipNotice] = useState<string | null>(null)
   const [clipBusy, setClipBusy] = useState(false)
+  const onHotkeyEventRef = useRef(props.onHotkeyEvent)
+  onHotkeyEventRef.current = props.onHotkeyEvent
+  const onEscapeStopRef = useRef(props.onEscapeStop)
+  onEscapeStopRef.current = props.onEscapeStop
 
   useEffect(() => {
     if (props.clip !== undefined) setClip(props.clip)
@@ -60,21 +64,21 @@ export function ButlerVoiceHudControls(props: ButlerVoiceHudControlsProps): Reac
     const off = bridge.onHotkeyEvent?.((ev) => {
       if (!alive || !ev) return
       setHotkeyStatus(ev.status)
-      props.onHotkeyEvent?.(ev)
+      onHotkeyEventRef.current?.(ev)
     })
     return () => {
       alive = false
       off?.()
     }
-  }, [props.onHotkeyEvent])
+  }, [])
 
   useEffect(() => {
     const onKeyDown = (e: globalThis.KeyboardEvent): void => {
-      if (e.key !== 'Escape' || e.isComposing) return
+      if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return
       const bridge = getBridge()
       void bridge?.releaseHotkey?.('escape')
       void bridge?.stopOfflineSapi?.()
-      props.onEscapeStop?.()
+      onEscapeStopRef.current?.()
     }
     const onBlur = (): void => {
       if (hotkeyStatus?.pttActive) {
@@ -87,7 +91,7 @@ export function ButlerVoiceHudControls(props: ButlerVoiceHudControlsProps): Reac
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('blur', onBlur)
     }
-  }, [hotkeyStatus?.pttActive, props.onEscapeStop])
+  }, [hotkeyStatus?.pttActive])
 
   const handleAttachClip = useCallback(async () => {
     const bridge = getBridge()

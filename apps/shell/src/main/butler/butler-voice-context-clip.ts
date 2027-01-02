@@ -35,7 +35,7 @@ const FENCE_TAG_RE = /<\/?\s*(?:clipboard_context|active_document_context|butler
 
 const EXTRA_CLIP_SECRET_PATTERNS: readonly RegExp[] = [
   /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/gi,
-  /\bsk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{8,}\b/g,
+  /sk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{8,}/g,
   /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}\b/gi,
   /\b(?:AIza[0-9A-Za-z\-_]{20,}|AKIA[0-9A-Z]{16}|gh[pousr]_[0-9A-Za-z]{20,}|xox[baprs]-[0-9A-Za-z\-]{10,})\b/g,
 ]

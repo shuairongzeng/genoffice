@@ -70,14 +70,19 @@ const SPECIAL_KEY_CANONICAL: Readonly<Record<string, string>> = {
 const KEY_PART_RE =
   /^([a-z0-9]|f([1-9]|1[0-9]|2[0-4])|num[0-9]|numdec|numadd|numsub|nummult|numdiv|[`\-=[\]\\;',./~])$/i
 
-const RESERVED_OS_CHORDS = new Set([
+const RESERVED_OS_CHORD_SPECS = [
   'alt+f4',
   'ctrl+alt+delete',
+  'commandorcontrol+alt+delete',
   'ctrl+shift+escape',
+  'commandorcontrol+shift+escape',
   'super+l',
+  'meta+l',
   'command+q',
   'command+tab',
-])
+]
+
+const RESERVED_OS_CHORDS = new Set(RESERVED_OS_CHORD_SPECS.map((chord) => canonicalAcceleratorKey(chord)))
 
 export interface HotkeyValidationResult {
   readonly valid: boolean
@@ -229,7 +234,7 @@ export function validateButlerHotkeyAccelerator(raw: unknown): HotkeyValidationR
   }
 
   const normalized = [...normalizedMods, normalizedKey].join('+')
-  if (RESERVED_OS_CHORDS.has(normalized.toLowerCase())) {
+  if (RESERVED_OS_CHORDS.has(canonicalAcceleratorKey(normalized))) {
     return {
       valid: false,
       normalized: null,
@@ -509,6 +514,7 @@ export function createButlerGlobalHotkey(
     async applyConfig(patch: ButlerHotkeyConfigPatch): Promise<ButlerHotkeyStatus> {
       if (disposed) return buildStatus()
 
+      let nextConfig: ButlerHotkeyConfig
       if (patch.accelerator !== undefined) {
         const validation = validateButlerHotkeyAccelerator(patch.accelerator)
         if (!validation.valid || !validation.normalized) {
@@ -517,18 +523,104 @@ export function createButlerGlobalHotkey(
           lastError = validation.error ?? 'Invalid hotkey accelerator'
           return emitStatus()
         }
-        config = normalizeConfig({ ...config, ...patch, accelerator: validation.normalized }, config)
+        nextConfig = normalizeConfig({ ...config, ...patch, accelerator: validation.normalized }, config)
       } else {
-        config = normalizeConfig({ ...config, ...patch }, config)
+        nextConfig = normalizeConfig({ ...config, ...patch }, config)
       }
 
-      if (deps.statePath) {
-        await atomicWriteSecureFile(deps.statePath, `${JSON.stringify(config, null, 2)}\n`)
+      if (!nextConfig.enabled) {
+        config = nextConfig
+        if (deps.statePath) {
+          await atomicWriteSecureFile(deps.statePath, `${JSON.stringify(config, null, 2)}\n`)
+        }
+        return registerCurrent()
       }
+
+      const validation = validateButlerHotkeyAccelerator(nextConfig.accelerator)
+      if (!validation.valid || !validation.normalized) {
+        conflict = true
+        conflictReason = 'invalid'
+        lastError = validation.error ?? 'Invalid hotkey accelerator'
+        return emitStatus()
+      }
+      const normalized = validation.normalized
+
+      // Already registered on the exact same canonical chord: update metadata only.
+      if (
+        registeredAccelerator !== null &&
+        canonicalAcceleratorKey(registeredAccelerator) === canonicalAcceleratorKey(normalized)
+      ) {
+        config = nextConfig
+        if (config.mode !== 'push-to-talk' && pttActive) {
+          releasePushToTalk('mode-switch')
+        }
+        if (deps.statePath) {
+          await atomicWriteSecureFile(deps.statePath, `${JSON.stringify(config, null, 2)}\n`)
+        }
+        conflict = false
+        conflictReason = null
+        lastError = null
+        return emitStatus()
+      }
+
+      // Check conflicts and acquire the new binding BEFORE dropping a working one or persisting.
+      const reservedMatch = hasReservedConflict(normalized)
+      if (reservedMatch) {
+        conflict = true
+        conflictReason = 'reserved'
+        lastError = `Accelerator ${normalized} conflicts with existing shortcut ${reservedMatch}`
+        return emitStatus()
+      }
+
+      let osAlreadyTaken = false
+      try {
+        osAlreadyTaken = Boolean(deps.shortcut.isRegistered?.(normalized))
+      } catch {
+        osAlreadyTaken = false
+      }
+      if (osAlreadyTaken) {
+        conflict = true
+        conflictReason = 'os-conflict'
+        lastError = `Accelerator ${normalized} is already registered by another handler`
+        return emitStatus()
+      }
+
+      try {
+        const ok = deps.shortcut.register(normalized, handleHotkeyPressed)
+        if (!ok) {
+          conflict = true
+          conflictReason = 'os-conflict'
+          lastError = `Operating system refused to register ${normalized}`
+          return emitStatus()
+        }
+      } catch (err) {
+        conflict = true
+        conflictReason = 'register-error'
+        lastError = err instanceof Error ? err.message : String(err)
+        return emitStatus()
+      }
+
+      // Swap cleanly after the new registration succeeded.
+      const prevOwned = registeredAccelerator
+      registeredAccelerator = normalized
+      if (prevOwned !== null) {
+        try {
+          deps.shortcut.unregister(prevOwned)
+        } catch {
+          // Best-effort unregister of prior owned binding.
+        }
+      }
+      config = nextConfig
       if (config.mode !== 'push-to-talk' && pttActive) {
         releasePushToTalk('mode-switch')
       }
-      return registerCurrent()
+      if (deps.statePath) {
+        await atomicWriteSecureFile(deps.statePath, `${JSON.stringify(config, null, 2)}\n`)
+      }
+      conflict = false
+      conflictReason = null
+      lastError = null
+      return emitStatus()
     },
 
     retry(): ButlerHotkeyStatus {

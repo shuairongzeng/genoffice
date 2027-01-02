@@ -325,10 +325,10 @@ export function ButlerHudEntry(): React.JSX.Element {
     setSubmitError(null)
     try {
       const apiClip = clipPreviewRef.current && api.butlerVoiceHud?.attachClip ? await api.butlerVoiceHud.attachClip(trimmed, clipPreviewRef.current.clipId) : null
+      if (apiClip?.attached) { clipPreviewRef.current = null; setClipPreview(null) }
       const result = await api.butlerSubmit(apiClip?.attached ? apiClip.text : trimmed)
       if (!aliveRef.current) return false
       if (result.ok) {
-        if (apiClip?.attached) { clipPreviewRef.current = null; setClipPreview(null) }
         lastCommandRef.current = trimmed
         lastSubmitErrorRef.current = null
         setInput('')

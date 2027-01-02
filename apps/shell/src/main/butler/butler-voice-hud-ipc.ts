@@ -90,7 +90,10 @@ export function registerButlerVoiceHudIpc(deps: ButlerVoiceHudIpcDeps): void {
       if (!deps.voiceClip) {
         return { ok: false, enabled: false, preview: null, reason: 'disabled' }
       }
-      if (rawOpts !== undefined && isButlerVoiceClipConfigPatch(rawOpts)) {
+      if (rawOpts !== undefined) {
+        if (!isButlerVoiceClipConfigPatch(rawOpts)) {
+          throw new Error('Invalid butler clipboard preview options')
+        }
         deps.voiceClip.setConfig(rawOpts)
       }
       return deps.voiceClip.capturePreview('clipboard')

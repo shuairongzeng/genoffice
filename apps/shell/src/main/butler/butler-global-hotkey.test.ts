@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, statSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -125,6 +125,10 @@ describe('butler-global-hotkey', () => {
       'Alt+\u202eSpace',
       'Alt+F4',
       'Ctrl+Alt+Delete',
+      'Alt+Ctrl+Delete',
+      'Shift+Ctrl+Escape',
+      'CommandOrControl+Alt+Delete',
+      'Meta+L',
       'A'.repeat(80),
       'Alt+Ctrl+Shift+Super+Meta+K',
     ]
@@ -169,20 +173,34 @@ describe('butler-global-hotkey', () => {
       expect(statSync(statePath).mode & 0o777).toBe(0o600)
     }
 
-    // Simulate OS rejecting registration on a new chord.
+    // Simulate OS rejecting registration on a new chord while Alt+Space is active:
+    // the previous working shortcut and persisted disk config must stay intact.
     shortcut.setRefuseAll(true)
     const refused = await ctrl.applyConfig({ enabled: true, accelerator: 'Ctrl+Shift+B' })
-    expect(refused.registered).toBe(false)
+    expect(refused.registered).toBe(true)
+    expect(refused.activeAccelerator).toBe('Alt+Space')
     expect(refused.conflict).toBe(true)
     expect(refused.conflictReason).toBe('os-conflict')
+    expect(shortcut.bindings.has('Alt+Space')).toBe(true)
+    expect(JSON.parse(readFileSync(statePath, 'utf8')).accelerator).toBe('Alt+Space')
 
-    // Simulate thrown exception during registration.
+    // Simulate thrown exception during registration on a new chord.
     shortcut.setThrowOnRegister(new Error('RegisterHotKey failed'))
     const errored = await ctrl.applyConfig({ enabled: true, accelerator: 'Ctrl+Shift+Y' })
-    expect(errored.registered).toBe(false)
+    expect(errored.registered).toBe(true)
+    expect(errored.activeAccelerator).toBe('Alt+Space')
     expect(errored.conflict).toBe(true)
     expect(errored.conflictReason).toBe('register-error')
     expect(errored.lastError).toContain('RegisterHotKey failed')
+    expect(JSON.parse(readFileSync(statePath, 'utf8')).accelerator).toBe('Alt+Space')
+
+    // Simulate reserved conflict while Alt+Space is active.
+    const reservedWhileActive = await ctrl.applyConfig({ enabled: true, accelerator: 'Ctrl+Alt+Space' })
+    expect(reservedWhileActive.registered).toBe(true)
+    expect(reservedWhileActive.activeAccelerator).toBe('Alt+Space')
+    expect(reservedWhileActive.conflict).toBe(true)
+    expect(reservedWhileActive.conflictReason).toBe('reserved')
+    expect(JSON.parse(readFileSync(statePath, 'utf8')).accelerator).toBe('Alt+Space')
 
     ctrl.dispose()
   })
